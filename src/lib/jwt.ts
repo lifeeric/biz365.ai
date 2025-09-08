@@ -1,0 +1,96 @@
+import jwt from 'jsonwebtoken';
+import { Request, Response, NextFunction } from 'express';
+
+export interface JWTPayload {
+  userId: string;
+  email: string;
+  orgId: string;
+  role: string;
+}
+
+export class JWTService {
+  private static readonly SECRET = process.env.JWT_SECRET || 'fallback-secret';
+  private static readonly EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+  private static readonly COOKIE_NAME = process.env.JWT_COOKIE_NAME || 'biz365_token';
+
+  static generateToken(payload: Omit<JWTPayload, 'iat' | 'exp'>): string {
+    return jwt.sign(payload, this.SECRET, {
+      expiresIn: this.EXPIRES_IN,
+    } as jwt.SignOptions);
+  }
+
+  static verifyToken(token: string): JWTPayload {
+    try {
+      return jwt.verify(token, this.SECRET) as JWTPayload;
+    } catch (error) {
+      throw new Error('Invalid token');
+    }
+  }
+
+  static getCookieName(): string {
+    return this.COOKIE_NAME;
+  }
+
+  static setTokenCookie(res: Response, token: string): void {
+    const isProduction = process.env.NODE_ENV === 'production';
+    
+    res.cookie(this.COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? 'none' : 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+      path: '/',
+    });
+  }
+
+  static clearTokenCookie(res: Response): void {
+    res.clearCookie(this.COOKIE_NAME, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+      path: '/',
+    });
+  }
+}
+
+export const authenticateToken = (req: Request, res: Response, next: NextFunction): void => {
+  const token = req.cookies[JWTService.getCookieName()];
+
+  if (!token) {
+    res.status(401).json({ error: 'Access token required' });
+    return;
+  }
+
+  try {
+    const payload = JWTService.verifyToken(token);
+    req.user = payload;
+    next();
+  } catch (error) {
+    res.status(403).json({ error: 'Invalid or expired token' });
+  }
+};
+
+export const requireRole = (roles: string[]) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+
+    if (!roles.includes(req.user.role)) {
+      res.status(403).json({ error: 'Insufficient permissions' });
+      return;
+    }
+
+    next();
+  };
+};
+
+// Extend Express Request interface
+declare global {
+  namespace Express {
+    interface Request {
+      user?: JWTPayload;
+    }
+  }
+}
