@@ -36,10 +36,10 @@
 ```env
 NODE_ENV=production
 PORT=3000
-DATABASE_URL=postgresql://user:pass@db:5432/biz365
+DATABASE_URL=postgresql://user:pass@db:5432/corenations
 JWT_SECRET=your-jwt-secret
 JWT_REFRESH_SECRET=your-refresh-secret
-CORS_ORIGINS=https://landing.biz365.ai,https://admin.biz365.ai,https://app.biz365.ai
+CORS_ORIGINS=https://corenations.com,https://admin.corenations.com,https://app.corenations.com
 ```
 
 ### **2. Landing Page Deployment**
@@ -52,8 +52,8 @@ CORS_ORIGINS=https://landing.biz365.ai,https://admin.biz365.ai,https://app.biz36
 **Environment Variables:**
 ```env
 NODE_ENV=production
-VITE_API_URL=https://api.biz365.ai
-VITE_APP_NAME=Biz365
+VITE_API_URL=https://api.corenations.com
+VITE_APP_NAME=CoreNations
 ```
 
 ### **3. Admin Dashboard Deployment**
@@ -66,8 +66,8 @@ VITE_APP_NAME=Biz365
 **Environment Variables:**
 ```env
 NODE_ENV=production
-VITE_API_URL=https://api.biz365.ai
-VITE_APP_NAME=Biz365 Admin
+VITE_API_URL=https://api.corenations.com
+VITE_APP_NAME=CoreNations Admin
 ```
 
 ### **4. User Dashboard Deployment**
@@ -80,8 +80,8 @@ VITE_APP_NAME=Biz365 Admin
 **Environment Variables:**
 ```env
 NODE_ENV=production
-VITE_API_URL=https://api.biz365.ai
-VITE_APP_NAME=Biz365 Dashboard
+VITE_API_URL=https://api.corenations.com
+VITE_APP_NAME=CoreNations Dashboard
 ```
 
 ---
@@ -90,10 +90,10 @@ VITE_APP_NAME=Biz365 Dashboard
 
 ### **DNS Records:**
 ```
-A    landing.biz365.ai    → 147.93.155.38
-A    admin.biz365.ai      → 147.93.155.38
-A    app.biz365.ai        → 147.93.155.38
-A    api.biz365.ai        → 147.93.155.38
+A    corenations.com        → 147.93.155.38
+A    admin.corenations.com  → 147.93.155.38
+A    app.corenations.com    → 147.93.155.38
+A    api.corenations.com    → 147.93.155.38
 ```
 
 ### **SSL Certificates:**
@@ -132,10 +132,10 @@ A    api.biz365.ai        → 147.93.155.38
 ## 📊 **Monitoring & Health Checks**
 
 ### **Health Endpoints:**
-- Backend: `https://api.biz365.ai/health`
-- Landing: `https://landing.biz365.ai/healthz`
-- Admin: `https://admin.biz365.ai/healthz`
-- User Dashboard: `https://app.biz365.ai/healthz`
+- Backend: `https://api.corenations.com/health`
+- Landing: `https://corenations.com/healthz`
+- Admin: `https://admin.corenations.com/healthz`
+- User Dashboard: `https://app.corenations.com/healthz`
 
 ### **Monitoring Setup:**
 - Uptime monitoring
@@ -150,13 +150,13 @@ A    api.biz365.ai        → 147.93.155.38
 ### **PostgreSQL Configuration:**
 ```sql
 -- Create database
-CREATE DATABASE biz365;
+CREATE DATABASE corenations;
 
 -- Create user
-CREATE USER biz365_user WITH PASSWORD 'secure_password';
+CREATE USER corenations_user WITH PASSWORD 'secure_password';
 
 -- Grant permissions
-GRANT ALL PRIVILEGES ON DATABASE biz365 TO biz365_user;
+GRANT ALL PRIVILEGES ON DATABASE corenations TO corenations_user;
 ```
 
 ### **Database Migrations:**

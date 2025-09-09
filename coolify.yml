@@ -23,6 +23,19 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.backend.rule=Host(api.corenations.com)"
+      - "traefik.http.routers.backend.entrypoints=websecure"
+      - "traefik.http.routers.backend.tls=true"
+      - "traefik.http.routers.backend.service=backend"
+      - "traefik.http.services.backend.loadbalancer.server.port=3000"
+      - "traefik.http.routers.backend-health.rule=Host(api.corenations.com) && Path(/health)"
+      - "traefik.http.routers.backend-health.entrypoints=websecure"
+      - "traefik.http.routers.backend-health.tls=true"
+      - "traefik.http.routers.backend-health.priority=1000"
+      - "traefik.http.routers.backend-health.service=backend-health"
+      - "traefik.http.services.backend-health.loadbalancer.server.port=3000"
 
 networks:
   default:
