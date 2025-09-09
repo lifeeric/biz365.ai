@@ -1,6 +1,5 @@
 {
   "name": "biz365-backend",
-  "type": "module",
   "scripts": {
     "dev": "tsx src/server.ts",
     "build": "tsc -p tsconfig.json",
