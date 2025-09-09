@@ -1,4 +1,4 @@
-import jwt from 'jsonwebtoken';
+import * as jwt from 'jsonwebtoken';
 import { Request, Response, NextFunction } from 'express';
 
 export interface JWTPayload {
@@ -14,14 +14,14 @@ export class JWTService {
   private static readonly COOKIE_NAME = process.env.JWT_COOKIE_NAME || 'biz365_token';
 
   static generateToken(payload: Omit<JWTPayload, 'iat' | 'exp'>): string {
-    return jwt.sign(payload, this.SECRET, {
-      expiresIn: this.EXPIRES_IN,
-    } as jwt.SignOptions);
+    return jwt.sign(payload, this.SECRET as jwt.Secret, {
+      expiresIn: this.EXPIRES_IN as any,
+    });
   }
 
   static verifyToken(token: string): JWTPayload {
     try {
-      return jwt.verify(token, this.SECRET) as JWTPayload;
+      return jwt.verify(token, this.SECRET as jwt.Secret) as JWTPayload;
     } catch (error) {
       throw new Error('Invalid token');
     }

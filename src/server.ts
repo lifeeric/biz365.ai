@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
-import pino from 'pino';
 import pinoHttp from 'pino-http';
 import { env } from './config/env';
 import { pingDb, pool } from './db/pg';
@@ -10,9 +9,8 @@ import { router as auth } from './web/auth';
 import { router as redirect } from './web/redirect';
 
 const app = express();
-const log = pino({ level: 'info' });
 
-app.use(pinoHttp({ logger: log }));
+app.use(pinoHttp());
 app.use(helmet());
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
@@ -42,7 +40,7 @@ app.use('/', redirect); // /r/:uid lives here
 app.all('*', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 app.listen(env.port, () => {
-  log.info({ port: env.port, apiUrl: env.apiUrl }, 'API up');
+  console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
 });
 
 // Graceful shutdown (optional)

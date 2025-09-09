@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
+import * as jwt from 'jsonwebtoken';
 import dayjs from 'dayjs';
 import { pool } from '../db/pg';
 import { env } from '../config/env';
@@ -53,7 +53,11 @@ router.post('/verify-otp', async (req, res) => {
   );
   const user = u.rows[0];
 
-  const token = jwt.sign({ uid: user.id, email: user.email }, env.jwtSecret, { expiresIn: env.jwtExpiresIn });
+  const token = jwt.sign(
+    { uid: user.id, email: user.email },
+    env.jwtSecret as jwt.Secret,
+    { expiresIn: env.jwtExpiresIn as any }
+  );
   setSessionCookie(res, token);
   res.json({ ok: true, user });
 });
