@@ -2,7 +2,7 @@
 
 A production-ready Node.js backend API for the Biz365 ecosystem, built with TypeScript, Express, PostgreSQL, and JWT authentication.
 
-## ✨ Features
+## ✨ Features-ssh
 
 - **🔐 Authentication & Authorization**
   - JWT-based authentication with HttpOnly cookies
