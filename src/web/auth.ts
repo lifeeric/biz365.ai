@@ -6,6 +6,8 @@ import { pool } from '../db/pg';
 import { env } from '../config/env';
 import { sendHtml } from '../services/email';
 import { renderOtpEmail } from '../templates/otp';
+import { strictRateLimiter } from '../middleware/rateLimiter';
+import { redisService } from '../services/redis';
 
 export const router = Router();
 
@@ -18,7 +20,7 @@ function setSessionCookie(res: any, token: string) {
   });
 }
 
-router.post('/request-otp', async (req, res) => {
+router.post('/request-otp', strictRateLimiter(5, 15 * 60 * 1000), async (req, res) => {
   const { email, purpose = 'verify_email' } = req.body ?? {};
   if (!email) return res.status(400).json({ error: 'email required' });
   const code = (Math.floor(100000 + Math.random()*900000)).toString();
@@ -33,7 +35,7 @@ router.post('/request-otp', async (req, res) => {
   res.json({ ok: true });
 });
 
-router.post('/verify-otp', async (req, res) => {
+router.post('/verify-otp', strictRateLimiter(10, 5 * 60 * 1000), async (req, res) => {
   const { email, code } = req.body ?? {};
   if (!email || !code) return res.status(400).json({ error: 'email & code required' });
 

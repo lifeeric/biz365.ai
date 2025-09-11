@@ -7,6 +7,7 @@
     "migrate": "tsx scripts/migrate.ts",
     "seed:minimal": "tsx scripts/seed-minimal.ts",
     "seed:nfc": "tsx scripts/seed_nfc_bstack.ts",
+    "optimize": "tsx scripts/optimize-database.ts",
     "health": "curl -s http://localhost:3000/health"
   },
   "dependencies": {
@@ -16,12 +17,14 @@
     "dayjs": "^1.11.11",
     "dotenv": "^17.2.2",
     "express": "^4.19.2",
+    "express-rate-limit": "^7.1.5",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "nodemailer": "^6.9.14",
     "pg": "^8.11.3",
     "pino": "^9.2.0",
-    "pino-http": "^9.0.0"
+    "pino-http": "^9.0.0",
+    "redis": "^4.6.12"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -32,6 +35,7 @@
     "@types/node": "^20.12.12",
     "@types/nodemailer": "^7.0.1",
     "@types/pg": "^8.15.5",
+    "@types/redis": "^4.0.11",
     "tsx": "^4.15.7",
     "typescript": "^5.5.4"
   }

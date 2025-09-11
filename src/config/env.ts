@@ -27,6 +27,10 @@ export const env = {
 
   databaseUrl: required('DATABASE_URL'),
 
+  redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
+  redisPassword: process.env.REDIS_PASSWORD ?? '',
+  redisDb: Number(process.env.REDIS_DB ?? 0),
+
   smtp: {
     host: required('SMTP_HOST'),
     port: Number(required('SMTP_PORT')),

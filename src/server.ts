@@ -7,6 +7,8 @@ import { env } from './config/env';
 import { pingDb, pool } from './db/pg';
 import { router as auth } from './web/auth';
 import { router as redirect } from './web/redirect';
+import { redisService } from './services/redis';
+import { rateLimiter } from './middleware/rateLimiter';
 
 const app = express();
 
@@ -14,6 +16,9 @@ app.use(pinoHttp());
 app.use(helmet());
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+
+// Apply rate limiting to all routes
+app.use(rateLimiter);
 
 // CORS (no wildcard with credentials!)
 app.use(cors({
@@ -27,7 +32,17 @@ app.use(cors({
 
 // Health
 app.get('/health', async (_req, res) => {
-  try { await pingDb(); res.json({ ok: true, version: 'p1', time: new Date().toISOString() }); }
+  try { 
+    await pingDb(); 
+    const redisHealth = await redisService.healthCheck();
+    res.json({ 
+      ok: true, 
+      version: 'p1', 
+      time: new Date().toISOString(),
+      database: 'healthy',
+      redis: redisHealth
+    }); 
+  }
   catch (e) { res.status(500).json({ ok: false, error: String(e) }); }
 });
 
@@ -39,9 +54,16 @@ app.use('/', redirect); // /r/:uid lives here
 // Do NOT use '/:*/...' patterns. For catch-alls, use app.all('*', handler) LAST:
 app.all('*', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
+// Initialize Redis connection
+redisService.connect().catch(console.error);
+
 app.listen(env.port, () => {
   console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
 });
 
-// Graceful shutdown (optional)
-process.on('SIGTERM', async () => { await pool.end(); process.exit(0); });
+// Graceful shutdown
+process.on('SIGTERM', async () => { 
+  await pool.end(); 
+  await redisService.disconnect();
+  process.exit(0); 
+});
