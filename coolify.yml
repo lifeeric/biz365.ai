@@ -1,3 +1,6 @@
+# Backend API Deployment Configuration
+# Deploy to: api.biz365.ai
+
 version: '3.8'
 
 services:
@@ -5,39 +8,81 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    ports:
-      - "3000:3000"
+    container_name: biz365-backend
+    restart: unless-stopped
     environment:
       - NODE_ENV=production
       - PORT=3000
       - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=${REDIS_URL}
       - JWT_SECRET=${JWT_SECRET}
-      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
-      - CORS_ORIGINS=${CORS_ORIGINS}
-    volumes:
-      - ./db/migrations:/app/db/migrations
-    restart: unless-stopped
+      - BASE_DOMAIN=biz365.ai
+      - API_SUBDOMAIN=api
+      - APP_SUBDOMAIN=app
+      - ADMIN_SUBDOMAIN=admin
+      - PUBLIC_API_URL=https://api.biz365.ai
+      - PUBLIC_APP_URL=https://app.biz365.ai
+      - PUBLIC_ADMIN_URL=https://admin.biz365.ai
+      - FRONTEND_ORIGINS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - EMAIL_FROM_NAME=Biz365
+      - EMAIL_FROM_ADDRESS=no-reply@biz365.ai
+    ports:
+      - "3000:3000"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 40s
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.backend.rule=Host(api.biz365.ai)"
-      - "traefik.http.routers.backend.entrypoints=websecure"
-      - "traefik.http.routers.backend.tls=true"
-      - "traefik.http.routers.backend.service=backend"
-      - "traefik.http.services.backend.loadbalancer.server.port=3000"
-      - "traefik.http.routers.backend-health.rule=Host(api.biz365.ai) && Path(/health)"
-      - "traefik.http.routers.backend-health.entrypoints=websecure"
-      - "traefik.http.routers.backend-health.tls=true"
-      - "traefik.http.routers.backend-health.priority=1000"
-      - "traefik.http.routers.backend-health.service=backend-health"
-      - "traefik.http.services.backend-health.loadbalancer.server.port=3000"
+      start_period: 60s
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - biz365-network
+    volumes:
+      - ./logs:/app/logs
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: biz365-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: biz365_prod
+      POSTGRES_USER: biz365_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - biz365-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: biz365-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - biz365-network
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
 
 networks:
-  default:
-    external: true
-    name: coolify
+  biz365-network:
+    driver: bridge
