@@ -7,7 +7,7 @@ import { env } from './config/env';
 import { pingDb, pool } from './db/pg';
 import { router as auth } from './web/auth';
 import { router as redirect } from './web/redirect';
-import { redisService } from './services/redis';
+import { smartRedisService } from './services/smart-redis';
 import { rateLimiter } from './middleware/rateLimiter';
 
 const app = express();
@@ -34,7 +34,7 @@ app.use(cors({
 app.get('/health', async (_req, res) => {
   try { 
     await pingDb(); 
-    const redisHealth = await redisService.healthCheck();
+    const redisHealth = await smartRedisService.healthCheck();
     res.json({ 
       ok: true, 
       version: 'p1', 
@@ -55,7 +55,7 @@ app.use('/', redirect); // /r/:uid lives here
 app.all('*', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Initialize Redis connection
-redisService.connect().catch(console.error);
+smartRedisService.initialize().catch(console.error);
 
 app.listen(env.port, () => {
   console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
@@ -64,6 +64,6 @@ app.listen(env.port, () => {
 // Graceful shutdown
 process.on('SIGTERM', async () => { 
   await pool.end(); 
-  await redisService.disconnect();
+  await smartRedisService.disconnect();
   process.exit(0); 
 });

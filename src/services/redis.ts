@@ -3,11 +3,14 @@
  * Handles caching, session storage, and rate limiting
  */
 
-import { createClient, RedisClientType } from 'redis';
+import { createClient } from 'redis';
 import { env } from '../config/env';
+import { fallbackRedisService } from './redis-fallback';
+
+type RedisClient = ReturnType<typeof createClient>;
 
 class RedisService {
-  private client: RedisClientType;
+  private client: RedisClient;
   private isConnected: boolean = false;
 
   constructor() {
@@ -45,7 +48,13 @@ class RedisService {
    */
   async connect(): Promise<void> {
     if (!this.isConnected) {
-      await this.client.connect();
+      try {
+        await this.client.connect();
+      } catch (error) {
+        console.warn('Redis connection failed, using fallback service:', error);
+        // Use fallback service when Redis is not available
+        return fallbackRedisService.connect();
+      }
     }
   }
 

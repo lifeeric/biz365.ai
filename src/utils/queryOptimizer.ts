@@ -4,7 +4,7 @@
  */
 
 import { pool } from '../db/pg';
-import { redisService } from '../services/redis';
+import { smartRedisService } from '../services/smart-redis';
 
 interface QueryOptions {
   cache?: boolean;
@@ -50,9 +50,9 @@ export class QueryOptimizer {
     const cacheKey = `query:${Buffer.from(query + JSON.stringify(params)).toString('base64')}`;
     
     // Try to get from cache first
-    if (cache && redisService.isRedisConnected()) {
+    if (cache && smartRedisService.isRedisConnected()) {
       try {
-        const cached = await redisService.getCache(cacheKey);
+        const cached = await smartRedisService.getCache(cacheKey);
         if (cached) {
           return {
             ...cached,
@@ -81,9 +81,9 @@ export class QueryOptimizer {
       };
       
       // Cache the result if caching is enabled
-      if (cache && redisService.isRedisConnected()) {
+      if (cache && smartRedisService.isRedisConnected()) {
         try {
-          await redisService.setCache(cacheKey, queryResult, cacheTtl);
+          await smartRedisService.setCache(cacheKey, queryResult, cacheTtl);
         } catch (error) {
           console.warn('Cache write error:', error);
         }
@@ -368,9 +368,9 @@ export class QueryMonitor {
       });
       
       // Store slow query metrics
-      if (redisService.isRedisConnected()) {
-        await redisService.incrementCounter('slow_queries', 1);
-        await redisService.setCache(
+      if (smartRedisService.isRedisConnected()) {
+        await smartRedisService.incrementCounter('slow_queries', 1);
+        await smartRedisService.setCache(
           `slow_query:${Date.now()}`,
           { query, params, executionTime: result.executionTime },
           3600
@@ -386,10 +386,10 @@ export class QueryMonitor {
    */
   async getPerformanceMetrics(): Promise<any> {
     const metrics = {
-      slowQueries: await redisService.getCounter('slow_queries'),
-      totalQueries: await redisService.getCounter('total_queries'),
-      cacheHits: await redisService.getCounter('cache_hits'),
-      cacheMisses: await redisService.getCounter('cache_misses')
+      slowQueries: await smartRedisService.getCounter('slow_queries'),
+      totalQueries: await smartRedisService.getCounter('total_queries'),
+      cacheHits: await smartRedisService.getCounter('cache_hits'),
+      cacheMisses: await smartRedisService.getCounter('cache_misses')
     };
     
     return metrics;

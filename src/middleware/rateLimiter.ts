@@ -4,7 +4,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { redisService } from '../services/redis';
+import { smartRedisService } from '../services/smart-redis';
 
 interface RateLimitConfig {
   windowMs: number;
@@ -99,13 +99,13 @@ export function rateLimiter(req: Request, res: Response, next: NextFunction): vo
   const config = getRateLimitConfig(path);
   
   // Skip rate limiting if Redis is not available
-  if (!redisService.isRedisConnected()) {
+  if (!smartRedisService.isRedisConnected()) {
     console.warn('Redis not connected, skipping rate limiting');
     return next();
   }
   
   // Check rate limit
-  redisService.checkRateLimit(clientIP, config.maxRequests, config.windowMs)
+  smartRedisService.checkRateLimit(clientIP, config.maxRequests, config.windowMs)
     .then(({ allowed, remaining, resetTime }) => {
       // Set rate limit headers
       res.set({
@@ -142,11 +142,11 @@ export function strictRateLimiter(maxRequests: number = 5, windowMs: number = 15
   return (req: Request, res: Response, next: NextFunction): void => {
     const clientIP = getClientIP(req);
     
-    if (!redisService.isRedisConnected()) {
+    if (!smartRedisService.isRedisConnected()) {
       return next();
     }
     
-    redisService.checkRateLimit(clientIP, maxRequests, windowMs)
+    smartRedisService.checkRateLimit(clientIP, maxRequests, windowMs)
       .then(({ allowed, remaining, resetTime }) => {
         res.set({
           'X-RateLimit-Limit': maxRequests.toString(),
@@ -180,11 +180,11 @@ export function ipRateLimiter(keyPrefix: string, maxRequests: number, windowMs: 
     const clientIP = getClientIP(req);
     const key = `${keyPrefix}:${clientIP}`;
     
-    if (!redisService.isRedisConnected()) {
+    if (!smartRedisService.isRedisConnected()) {
       return next();
     }
     
-    redisService.checkRateLimit(key, maxRequests, windowMs)
+    smartRedisService.checkRateLimit(key, maxRequests, windowMs)
       .then(({ allowed, remaining, resetTime }) => {
         res.set({
           'X-RateLimit-Limit': maxRequests.toString(),
@@ -223,11 +223,11 @@ export function userRateLimiter(maxRequests: number, windowMs: number) {
     
     const key = `user:${user.id}`;
     
-    if (!redisService.isRedisConnected()) {
+    if (!smartRedisService.isRedisConnected()) {
       return next();
     }
     
-    redisService.checkRateLimit(key, maxRequests, windowMs)
+    smartRedisService.checkRateLimit(key, maxRequests, windowMs)
       .then(({ allowed, remaining, resetTime }) => {
         res.set({
           'X-RateLimit-Limit': maxRequests.toString(),

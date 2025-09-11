@@ -8,6 +8,7 @@
     "seed:minimal": "tsx scripts/seed-minimal.ts",
     "seed:nfc": "tsx scripts/seed_nfc_bstack.ts",
     "optimize": "tsx scripts/optimize-database.ts",
+    "test:redis": "tsx src/test-redis.ts",
     "health": "curl -s http://localhost:3000/health"
   },
   "dependencies": {
@@ -24,7 +25,7 @@
     "pg": "^8.11.3",
     "pino": "^9.2.0",
     "pino-http": "^9.0.0",
-    "redis": "^4.6.12"
+    "redis": "^4.7.1"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
