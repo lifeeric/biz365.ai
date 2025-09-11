@@ -25,12 +25,12 @@ services:
       start_period: 40s
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.backend.rule=Host(api.corenations.com)"
+      - "traefik.http.routers.backend.rule=Host(api.biz365.ai)"
       - "traefik.http.routers.backend.entrypoints=websecure"
       - "traefik.http.routers.backend.tls=true"
       - "traefik.http.routers.backend.service=backend"
       - "traefik.http.services.backend.loadbalancer.server.port=3000"
-      - "traefik.http.routers.backend-health.rule=Host(api.corenations.com) && Path(/health)"
+      - "traefik.http.routers.backend-health.rule=Host(api.biz365.ai) && Path(/health)"
       - "traefik.http.routers.backend-health.entrypoints=websecure"
       - "traefik.http.routers.backend-health.tls=true"
       - "traefik.http.routers.backend-health.priority=1000"
