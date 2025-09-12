@@ -1,0 +1,112 @@
+# Backend API Docker Compose
+# Deploy to: api.biz365.ai
+
+version: '3.8'
+
+services:
+  backend-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: biz365-backend-api
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=postgresql://biz365_user:${POSTGRES_PASSWORD}@postgres:5432/biz365_prod
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=315d9888830a05e474b5fc657b0c96cb5b7e8130f84dbf5c4ab550a938ac1e8af7be0f301f82a07ac720420875b7b979e8e0d62
+      - BASE_DOMAIN=biz365.ai
+      - API_SUBDOMAIN=api
+      - APP_SUBDOMAIN=app
+      - ADMIN_SUBDOMAIN=admin
+      - PUBLIC_API_URL=https://api.biz365.ai
+      - PUBLIC_APP_URL=https://app.biz365.ai
+      - PUBLIC_ADMIN_URL=https://admin.biz365.ai
+      - FRONTEND_ORIGINS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai
+      - SMTP_HOST=smtp.gmail.com
+      - SMTP_PORT=587
+      - SMTP_USER=dev@biz365.ai
+      - SMTP_PASS=pyzituzkmowryxls
+      - SMTP_ENCRYPTION=tls
+      - SMTP_FROM=noreply@biz365.ai
+      - MAIL_FROM_EMAIL=noreply@biz365.ai
+      - MAIL_FROM_NAME=Biz365
+      - WELCOME_EMAIL_ENABLED=true
+      - WELCOME_EMAIL_DELAY=0
+      - EMAIL_FROM_NAME=Biz365
+      - EMAIL_FROM_ADDRESS=noreply@biz365.ai
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - biz365-network
+    volumes:
+      - ./logs:/app/logs
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: biz365-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: biz365_prod
+      POSTGRES_USER: biz365_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../database/init-scripts:/docker-entrypoint-initdb.d
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U biz365_user -d biz365_prod"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - biz365-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: biz365-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - biz365-network
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  biz365-network:
+    driver: bridge
