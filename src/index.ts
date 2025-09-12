@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
 import Database from './lib/database';
+import { health } from './health';
 
 // Import routes
 import authRoutes from './routes/auth';
@@ -17,7 +18,8 @@ import importRoutes from './routes/import';
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || "0.0.0.0";
 
 // Security middleware
 app.use(helmet({
@@ -72,14 +74,7 @@ app.use((req, res, next) => {
 });
 
 // Health check endpoint
-app.get('/health', (req, res) => {
-  res.json({ 
-    status: 'healthy', 
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    environment: process.env.NODE_ENV || 'development'
-  });
-});
+app.get('/health', health);
 
 // API routes
 app.use('/api/auth', authRoutes);
@@ -150,8 +145,8 @@ process.on('SIGINT', async () => {
 });
 
 // Start server
-app.listen(PORT, () => {
-  console.log(`🚀 Biz365 API server running on port ${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`🚀 Biz365 API server running on http://${HOST}:${PORT}`);
   console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log(`🔗 API Base URL: ${process.env.API_BASE_URL || `http://localhost:${PORT}`}`);
   console.log(`🌐 Allowed Origins: ${allowedOrigins.join(', ')}`);

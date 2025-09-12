@@ -13,6 +13,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - HOST=0.0.0.0
       - DATABASE_URL=postgresql://biz365_user:${POSTGRES_PASSWORD}@postgres:5432/biz365_prod
       - REDIS_URL=redis://redis:6379
       - JWT_SECRET=315d9888830a05e474b5fc657b0c96cb5b7e8130f84dbf5c4ab550a938ac1e8af7be0f301f82a07ac720420875b7b979e8e0d62
@@ -39,15 +40,17 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
     ports:
       - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    depends_on:
-      - postgres
-      - redis
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 25s
     networks:
       - biz365-network
     volumes:
@@ -77,10 +80,9 @@ services:
       - "5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U biz365_user -d biz365_prod"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
+      interval: 5s
+      timeout: 3s
+      retries: 10
     networks:
       - biz365-network
 
@@ -94,10 +96,10 @@ services:
     ports:
       - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
     networks:
       - biz365-network
 
