@@ -1,29 +1,29 @@
-# ---------- deps: install all node modules ----------
+# ---------- deps ----------
 FROM node:20-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
 COPY package.json package-lock.json* ./
+# Uses your committed lockfile
 RUN npm ci
 
-# ---------- build: compile TS -> dist ----------
+# ---------- build ----------
 FROM node:20-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-# Copy EVERYTHING (don't assume src/ or scripts/ exist)
 COPY . .
-# Build should emit to ./dist (ensure your package.json "build" compiles TS)
 RUN npm run build
 
-# ---------- runtime: slim node with prod deps + dist ----------
+# ---------- runtime ----------
 FROM node:20-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-
-# Install only production deps in final image
+# Copy package manifests for tooling (optional)
 COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev
-
-# Bring compiled app only
+# Reuse already-installed modules from deps…
+COPY --from=deps /app/node_modules ./node_modules
+# …then drop dev deps to slim image
+RUN npm prune --omit=dev
+# ship compiled code only
 COPY --from=build /app/dist ./dist
 
 # Copy database migrations and scripts if they exist
