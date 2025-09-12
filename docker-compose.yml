@@ -14,9 +14,9 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOST=0.0.0.0
-      - DATABASE_URL=postgresql://postgres:asdfghjkl@bizsupabase-db:5432/postgres
-      - REDIS_URL=redis://default:mdUSNjZ09ZoqE4axT0PgRV4GBKMRMMwEjN843HeFBocHy52znPGa0h4muaoKbA9G@redis-database-rckcckgscc8ws0004ksk4wcw:6379/0
-      - JWT_SECRET=315d9888830a05e474b5fc657b0c96cb5b7e8130f84dbf5c4ab550a938ac1e8af7be0f301f82a07ac720420875b7b979e8e0d62
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
+      - JWT_SECRET=${JWT_SECRET}
       - BASE_DOMAIN=biz365.ai
       - API_SUBDOMAIN=api
       - APP_SUBDOMAIN=app
@@ -28,7 +28,7 @@ services:
       - SMTP_HOST=smtp.gmail.com
       - SMTP_PORT=587
       - SMTP_USER=dev@biz365.ai
-      - SMTP_PASS=pyzituzkmowryxls
+      - SMTP_PASS=${SMTP_PASSWORD}
       - SMTP_ENCRYPTION=tls
       - SMTP_FROM=noreply@biz365.ai
       - MAIL_FROM_EMAIL=noreply@biz365.ai
@@ -37,9 +37,6 @@ services:
       - WELCOME_EMAIL_DELAY=0
       - EMAIL_FROM_NAME=Biz365
       - EMAIL_FROM_ADDRESS=noreply@biz365.ai
-      - POSTGRES_PASSWORD=asdfghjkl
-      - REDIS_PASSWORD=mdUSNjZ09ZoqE4axT0PgRV4GBKMRMMwEjN843HeFBocHy52znPGa0h4muaoKbA9G
-      - SMTP_PASSWORD=pyzituzkmowryxls
     ports:
       - "3000:3000"
     depends_on:
@@ -67,13 +64,13 @@ services:
           cpus: '0.25'
 
   postgres:
-    image: postgres:15-alpine
+    image: postgres:16-alpine
     container_name: biz365-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: postgres
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: asdfghjkl
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
       POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -81,10 +78,12 @@ services:
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      # Use the in-container env; $$ prevents compose from expanding on the host
+      test: ["CMD-SHELL", "pg_isready -q -U $$POSTGRES_USER -d $$POSTGRES_DB -h 127.0.0.1"]
       interval: 5s
-      timeout: 3s
-      retries: 10
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     networks:
       - biz365-network
 
@@ -92,13 +91,13 @@ services:
     image: redis:7-alpine
     container_name: biz365-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass mdUSNjZ09ZoqE4axT0PgRV4GBKMRMMwEjN843HeFBocHy52znPGa0h4muaoKbA9G
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     ports:
       - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "mdUSNjZ09ZoqE4axT0PgRV4GBKMRMMwEjN843HeFBocHy52znPGa0h4muaoKbA9G", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 5s
       timeout: 2s
       retries: 10
