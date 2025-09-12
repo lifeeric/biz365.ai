@@ -1,60 +1,47 @@
-# Multi-stage Docker build for Biz365 Backend
-FROM node:20-alpine AS base
-
-# Install dependencies only when needed
-FROM base AS deps
-RUN apk add --no-cache libc6-compat
+# ---------- deps: install all node modules ----------
+FROM node:20-alpine AS deps
 WORKDIR /app
-
-# Install dependencies based on the preferred package manager
+RUN apk add --no-cache libc6-compat
 COPY package.json package-lock.json* ./
 RUN npm ci
 
-# Rebuild the source code only when needed
-FROM base AS builder
+# ---------- build: compile TS -> dist ----------
+FROM node:20-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json package-lock.json* ./
-COPY tsconfig.json ./
-COPY src/ ./src/
-
-# Build the application
+# Copy EVERYTHING (don't assume src/ or scripts/ exist)
+COPY . .
+# Build should emit to ./dist (ensure your package.json "build" compiles TS)
 RUN npm run build
 
-# Production image, copy all the files and run the app
-FROM base AS runner
+# ---------- runtime: slim node with prod deps + dist ----------
+FROM node:20-alpine AS runtime
 WORKDIR /app
-
 ENV NODE_ENV=production
 
-# Create a non-root user
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nodejs
+# Install only production deps in final image
+COPY package.json package-lock.json* ./
+RUN npm ci --omit=dev
 
-# Copy the built application
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
+# Bring compiled app only
+COPY --from=build /app/dist ./dist
 
-# Copy migration files and scripts
-COPY db/ ./db/
-COPY scripts/ ./scripts/
+# Copy database migrations and scripts if they exist
+COPY --from=build /app/db ./db
+COPY --from=build /app/scripts ./scripts
 
-# Make startup script executable
-RUN chmod +x ./scripts/start.sh
+# Make startup script executable if it exists
+RUN if [ -f "./scripts/start.sh" ]; then chmod +x ./scripts/start.sh; fi
 
 # Create logs directory
-RUN mkdir -p /app/logs && chown nodejs:nodejs /app/logs
-
-# Switch to non-root user
-USER nodejs
+RUN mkdir -p /app/logs
 
 # Expose port
 EXPOSE 3000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-  CMD curl -f http://localhost:3000/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1
 
-# Start the application with migrations
-CMD ["./scripts/start.sh"]
+# Start the application (use start.sh if it exists, otherwise direct node)
+CMD if [ -f "./scripts/start.sh" ]; then ./scripts/start.sh; else node dist/server.js; fi
