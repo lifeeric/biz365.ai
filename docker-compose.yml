@@ -64,7 +64,7 @@ services:
           cpus: '0.25'
 
   postgres:
-    image: postgres:16-alpine
+    image: supabase/postgres:17.4.1.032
     container_name: biz365-postgres
     restart: unless-stopped
     environment:
@@ -86,6 +86,14 @@ services:
       start_period: 10s
     networks:
       - biz365-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
 
   redis:
     image: redis:7-alpine
