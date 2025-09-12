@@ -36,6 +36,13 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 
+# Copy migration files and scripts
+COPY db/ ./db/
+COPY scripts/ ./scripts/
+
+# Make startup script executable
+RUN chmod +x ./scripts/start.sh
+
 # Create logs directory
 RUN mkdir -p /app/logs && chown nodejs:nodejs /app/logs
 
@@ -49,5 +56,5 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD curl -f http://localhost:3000/health || exit 1
 
-# Start the application
-CMD ["node", "dist/server.js"]
+# Start the application with migrations
+CMD ["./scripts/start.sh"]
