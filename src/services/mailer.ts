@@ -4,7 +4,7 @@ type Mail = { to: string; subject: string; html: string; text?: string };
 
 const enabled = String(process.env.EMAIL_ENABLED || '').toLowerCase() === 'true';
 
-const transporter = enabled ? nodemailer.createTransporter({
+const transporter = enabled ? nodemailer.createTransport({
   host: process.env.SMTP_HOST!,
   port: Number(process.env.SMTP_PORT || 587),
   secure: String(process.env.SMTP_SECURE || 'false') === 'true',
