@@ -3,546 +3,134 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="color-scheme" content="light dark">
-    <meta name="supported-color-schemes" content="light dark">
     <title>BIZ365 OTP Verification</title>
-    <!--[if mso]>
-    <noscript>
-        <xml>
-            <o:OfficeDocumentSettings>
-                <o:PixelsPerInch>96</o:PixelsPerInch>
-            </o:OfficeDocumentSettings>
-        </xml>
-    </noscript>
-    <![endif]-->
     <style>
-        /* Reset and base styles */
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body, table, td, p, a, li, blockquote { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
-        table, td { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
-        img { border: 0; height: auto; line-height: 100%; outline: none; text-decoration: none; -ms-interpolation-mode: bicubic; }
-        
-        /* Base typography */
         body {
-            font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-            font-size: 15px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             line-height: 1.6;
             margin: 0;
             padding: 0;
-            background-color: #FFFFFF;
-            color: #111827;
+            background-color: #f8fafc;
+            color: #334155;
         }
-        
-        h1 {
-            font-size: 26px;
-            line-height: 1.25;
-            font-weight: 800;
-            margin: 0 0 16px 0;
-            color: #111827;
-        }
-        
-        .small-text {
-            font-size: 12px;
-            line-height: 1.5;
-        }
-        
-        .muted {
-            color: #374151;
-        }
-        
-        /* Container */
-        .email-container {
+        .container {
             max-width: 600px;
             margin: 0 auto;
-            background-color: #FFFFFF;
-        }
-        
-        /* Preheader */
-        .preheader {
-            display: none;
-            font-size: 1px;
-            color: transparent;
-            line-height: 1px;
-            max-height: 0;
-            max-width: 0;
-            opacity: 0;
+            background-color: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
             overflow: hidden;
         }
-        
-        /* Header */
         .header {
-            padding: 24px 20px 20px 20px;
+            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+            padding: 32px 24px;
             text-align: center;
-            background-color: #FFFFFF;
         }
-        
-        .header img {
-            display: block;
-            margin: 0 auto;
-            width: 160px;
-            height: auto;
+        .logo {
+            color: #ffffff;
+            font-size: 28px;
+            font-weight: 800;
+            margin: 0;
         }
-        
-        .gradient-line {
-            height: 2px;
-            background: linear-gradient(90deg, #8B5CF6, #22D3EE);
-            margin: 16px 0 0 0;
+        .content {
+            padding: 40px 24px;
         }
-        
-        /* Logo management for dark mode */
-        .logo-light { display: block; }
-        .logo-dark { display: none; }
-        
-        /* Main content */
-        .main-content {
-            padding: 32px 20px;
-            background-color: #FFFFFF;
+        .title {
+            font-size: 24px;
+            font-weight: 700;
+            color: #1e293b;
+            margin: 0 0 16px 0;
+            text-align: center;
         }
-        
-        .content-section {
-            margin-bottom: 32px;
+        .subtitle {
+            font-size: 16px;
+            color: #64748b;
+            margin: 0 0 32px 0;
+            text-align: center;
         }
-        
-        .text-center { text-align: center; }
-        
-        /* OTP Block */
         .otp-container {
-            background-color: #F5F7FA;
-            border: 2px solid #E5E7EB;
+            background-color: #f1f5f9;
+            border: 2px solid #e2e8f0;
             border-radius: 12px;
             padding: 24px;
-            margin: 24px 0;
             text-align: center;
+            margin: 32px 0;
         }
-        
+        .otp-code {
+            font-size: 36px;
+            font-weight: 800;
+            color: #1e293b;
+            letter-spacing: 8px;
+            margin: 0;
+            font-family: 'Courier New', monospace;
+        }
         .otp-label {
             font-size: 14px;
-            font-weight: 600;
-            color: #374151;
-            margin-bottom: 12px;
-            display: block;
+            color: #64748b;
+            margin: 8px 0 0 0;
         }
-        
-        .otp-code {
-            font-family: "Courier New", Courier, monospace;
-            font-size: 32px;
-            font-weight: 700;
-            letter-spacing: 8px;
-            color: #111827;
-            background-color: #FFFFFF;
-            border: 2px solid #8B5CF6;
-            border-radius: 8px;
-            padding: 16px 24px;
-            display: inline-block;
-            margin: 0 auto;
-            text-align: center;
-            min-width: 200px;
-        }
-        
-        /* Buttons */
-        .button-container {
-            text-align: center;
-            margin: 24px 0;
-        }
-        
-        .cta-button {
-            display: inline-block;
-            background-color: #FFFFFF;
-            color: #111827;
-            text-decoration: none;
-            font-weight: 600;
-            font-size: 15px;
-            padding: 14px 32px;
-            border: 1px solid #111827;
-            border-radius: 9999px;
-            box-shadow: 2px 2px 0 #000000;
-            transition: all 0.2s ease;
-            min-height: 44px;
-            line-height: 1.2;
-        }
-        
-        .cta-button:hover {
-            transform: translateY(-1px);
-            box-shadow: 3px 3px 0 #000000;
-        }
-        
-        /* Security notice */
-        .security-notice {
-            background-color: #FEF3C7;
-            border: 1px solid #F59E0B;
-            border-radius: 8px;
-            padding: 16px;
-            margin: 24px 0;
-        }
-        
-        .security-notice p {
-            margin: 0;
-            font-size: 14px;
-            color: #92400E;
-            font-weight: 500;
-        }
-        
-        /* Warning text */
-        .warning-text {
-            text-align: center;
-            margin: 24px 0;
-            padding: 16px;
-            background-color: #F5F7FA;
-            border-radius: 8px;
-        }
-        
-        .warning-text p {
-            margin: 0;
-            font-size: 14px;
-            color: #374151;
-        }
-        
-        .warning-text a {
-            color: #8B5CF6;
-            text-decoration: none;
-            background-image: linear-gradient(90deg, #8B5CF6, #22D3EE);
-            background-size: 100% 2px;
-            background-position: 0 100%;
-            background-repeat: no-repeat;
-        }
-        
-        /* Support section */
-        .support-section {
-            text-align: center;
-            padding: 24px 0;
-            border-top: 1px solid #E5E7EB;
-        }
-        
-        .support-section p {
-            margin: 0;
-            font-size: 14px;
-            color: #374151;
-        }
-        
-        .support-section a {
-            color: #8B5CF6;
-            text-decoration: none;
-            background-image: linear-gradient(90deg, #8B5CF6, #22D3EE);
-            background-size: 100% 2px;
-            background-position: 0 100%;
-            background-repeat: no-repeat;
-        }
-        
-        /* Footer */
         .footer {
-            background-color: #0B0B0C;
-            padding: 32px 20px 24px 20px;
+            background-color: #f8fafc;
+            padding: 24px;
             text-align: center;
+            border-top: 1px solid #e2e8f0;
         }
-        
-        .footer-logo {
-            margin-bottom: 16px;
-        }
-        
-        .footer-logo img {
-            width: 140px;
-            height: auto;
-        }
-        
-        .footer-icon {
-            margin: 16px 0;
-        }
-        
-        .footer-icon img {
-            width: 24px;
-            height: auto;
-        }
-        
-        .footer-links {
-            margin: 16px 0;
-        }
-        
-        .footer-links a {
-            color: #E5E7EB;
-            text-decoration: none;
+        .footer-text {
             font-size: 14px;
-            margin: 0 8px;
-            background-image: linear-gradient(90deg, #8B5CF6, #22D3EE);
-            background-size: 100% 2px;
-            background-position: 0 100%;
-            background-repeat: no-repeat;
+            color: #64748b;
+            margin: 0;
         }
-        
-        .footer-address {
-            color: #E5E7EB;
+        .warning {
+            background-color: #fef3c7;
+            border: 1px solid #f59e0b;
+            border-radius: 8px;
+            padding: 16px;
+            margin: 24px 0;
+        }
+        .warning-text {
             font-size: 14px;
-            margin: 12px 0;
+            color: #92400e;
+            margin: 0;
         }
-        
-        .footer-legal {
-            color: #B9BDC5;
-            font-size: 12px;
-            margin: 12px 0;
-        }
-        
-        .social-links {
-            margin: 16px 0 8px 0;
-        }
-        
-        .social-links a {
-            color: #E5E7EB;
-            text-decoration: none;
-            font-size: 12px;
-            margin: 0 8px;
-            background-image: linear-gradient(90deg, #8B5CF6, #22D3EE);
-            background-size: 100% 2px;
-            background-position: 0 100%;
-            background-repeat: no-repeat;
-        }
-        
-        /* Mobile responsive */
-        @media only screen and (max-width: 600px) {
-            .email-container {
-                width: 100% !important;
-            }
-            
-            .main-content {
-                padding: 24px 16px !important;
-            }
-            
-            .header {
-                padding: 20px 16px !important;
-            }
-            
-            .footer {
-                padding: 24px 16px !important;
-            }
-            
-            h1 {
-                font-size: 22px !important;
-            }
-            
-            .otp-code {
-                font-size: 24px !important;
-                letter-spacing: 4px !important;
-                min-width: 160px !important;
-                padding: 12px 16px !important;
-            }
-            
-            .cta-button {
-                padding: 12px 24px !important;
-                font-size: 14px !important;
-            }
-            
-            .footer-links a {
-                display: inline-block;
-                margin: 4px 8px !important;
-            }
-            
-            .social-links a {
-                display: inline-block;
-                margin: 4px 6px !important;
-            }
-        }
-        
-        /* Dark mode */
-        @media (prefers-color-scheme: dark) {
-            body {
-                background-color: #0B0B0C !important;
-                color: #E6E8EC !important;
-            }
-            
-            .email-container {
-                background-color: #0B0B0C !important;
-            }
-            
-            .header {
-                background-color: #0B0B0C !important;
-            }
-            
-            .main-content {
-                background-color: #0B0B0C !important;
-            }
-            
-            h1 {
-                color: #FFFFFF !important;
-            }
-            
-            .logo-light { 
-                display: none !important; 
-            }
-            
-            .logo-dark { 
-                display: block !important; 
-            }
-            
-            .otp-container {
-                background-color: #161618 !important;
-                border-color: #2B2B31 !important;
-            }
-            
-            .otp-code {
-                background-color: #161618 !important;
-                color: #FFFFFF !important;
-                border-color: #8B5CF6 !important;
-            }
-            
-            .otp-label {
-                color: #B9BDC5 !important;
-            }
-            
-            .muted {
-                color: #B9BDC5 !important;
-            }
-            
-            .security-notice {
-                background-color: #2B1F17 !important;
-                border-color: #F59E0B !important;
-            }
-            
-            .security-notice p {
-                color: #FCD34D !important;
-            }
-            
-            .warning-text {
-                background-color: #161618 !important;
-            }
-            
-            .warning-text p {
-                color: #B9BDC5 !important;
-            }
-            
-            .support-section {
-                border-color: #2B2B31 !important;
-            }
-            
-            .support-section p {
-                color: #B9BDC5 !important;
-            }
-        }
-        
-        /* Outlook VML button fallback */
-        <!--[if mso]>
-        .outlook-button {
-            width: 200px;
-            height: 44px;
-        }
-        <![endif]-->
     </style>
-    
-    <!--[if mso]>
-    <xml>
-        <o:OfficeDocumentSettings>
-            <o:AllowPNG/>
-            <o:PixelsPerInch>96</o:PixelsPerInch>
-        </o:OfficeDocumentSettings>
-    </xml>
-    <![endif]-->
 </head>
 <body>
-    <!-- Preheader -->
-    <div class="preheader">
-        Use this code to verify—expires in {{OTP_VALID_MIN}} minutes.
-    </div>
-    
-    <!-- Email Container -->
-    <div class="email-container">
+    <div class="container">
         <!-- Header -->
         <div class="header">
-            <img src="https://raw.githubusercontent.com/CoreBiz365/Biz365Asset/main/logos/black_full_biz365.png" 
-                 alt="BIZ365" 
-                 width="160" 
-                 class="logo-light">
-            <img src="https://raw.githubusercontent.com/CoreBiz365/Biz365Asset/main/logos/white_full_biz365.png" 
-                 alt="BIZ365" 
-                 width="160" 
-                 class="logo-dark"
-                 style="display: none;">
-            <div class="gradient-line"></div>
+            <h1 class="logo">BIZ365</h1>
         </div>
         
-        <!-- Main Content -->
-        <div class="main-content">
-            <!-- Title Section -->
-            <div class="content-section text-center">
-                <h1>Verify Your Account</h1>
-                <p>Use this One-Time Password to continue. It expires in <strong>{{OTP_VALID_MIN}} minutes</strong>.</p>
+        <!-- Content -->
+        <div class="content">
+            <h2 class="title">Verify Your Account</h2>
+            <p class="subtitle">
+                Use this One-Time Password to continue. It expires in <strong>{{OTP_VALID_MIN}} minutes</strong>.
+            </p>
+            
+            <!-- OTP Code -->
+            <div class="otp-container">
+                <div class="otp-code">{{OTP_CODE}}</div>
+                <p class="otp-label">Your verification code</p>
             </div>
             
-            <!-- OTP Section -->
-            <div class="content-section">
-                <div class="otp-container">
-                    <span class="otp-label">Your verification code</span>
-                    <div class="otp-code">{{OTP_CODE}}</div>
-                </div>
+            <!-- Warning -->
+            <div class="warning">
+                <p class="warning-text">
+                    <strong>Security Notice:</strong> Never share this code with anyone. BIZ365 will never ask for your verification code.
+                </p>
             </div>
             
-            <!-- CTA Button -->
-            <div class="button-container">
-                <!--[if mso]>
-                <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" 
-                             xmlns:w="urn:schemas-microsoft-com:office:word" 
-                             href="{{VERIFY_URL}}" 
-                             style="height:44px;v-text-anchor:middle;width:200px;" 
-                             arcsize="50%" 
-                             stroke="t" 
-                             strokecolor="#111827" 
-                             fillcolor="#FFFFFF" 
-                             class="outlook-button">
-                    <w:anchorlock/>
-                    <center style="color:#111827;font-family:ui-sans-serif,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:15px;font-weight:600;">
-                        Verify account
-                    </center>
-                </v:roundrect>
-                <![endif]-->
-                <!--[if !mso]><!-->
-                <a href="{{VERIFY_URL}}" class="cta-button">Verify account</a>
-                <!--<![endif]-->
-            </div>
-            
-            <!-- Security Notice -->
-            <div class="security-notice">
-                <p><strong>Security Notice:</strong> Never share this code with anyone. BIZ365 will never ask for your verification code via phone or email.</p>
-            </div>
-            
-            <!-- Didn't Request Warning -->
-            <div class="warning-text">
-                <p><strong>Didn't request this?</strong> If you didn't try to verify your account, please <a href="mailto:support@biz365.ai">contact our support team</a> immediately.</p>
-            </div>
-            
-            <!-- Support Section -->
-            <div class="support-section">
-                <p>Need help? Email <a href="mailto:support@biz365.ai">support@biz365.ai</a></p>
-            </div>
+            <p style="text-align: center; color: #64748b; font-size: 14px;">
+                Didn't request this code? You can safely ignore this email.
+            </p>
         </div>
         
         <!-- Footer -->
         <div class="footer">
-            <div class="gradient-line"></div>
-            
-            <div class="footer-logo">
-                <img src="https://raw.githubusercontent.com/CoreBiz365/Biz365Asset/main/logos/white_full_biz365.png" alt="BIZ365" width="140">
-            </div>
-            
-            <div class="footer-icon">
-                <img src="https://raw.githubusercontent.com/CoreBiz365/Biz365Asset/main/logos/white_icon_biz365.png" alt="BIZ365" width="24">
-            </div>
-            
-            <div class="footer-links">
-                <a href="https://biz365.ai/privacy">Privacy Policy</a> •
-                <a href="https://biz365.ai/terms">Terms of Service</a> •
-                <a href="https://biz365.ai/contact">Contact Us</a>
-            </div>
-            
-            <div class="footer-address">
-                Pennsylvania, USA • support@biz365.ai
-            </div>
-            
-            <div class="social-links">
-                <a href="https://www.tiktok.com/@biz365.ai?lang=en">TikTok</a> •
-                <a href="https://www.instagram.com/getbiz365?igsh=b3d1empmNHNvMDU=">Instagram</a> •
-                <a href="https://www.facebook.com/profile.php?id=61580249515668">Facebook</a> •
-                <a href="https://www.youtube.com/@biz365_ai">YouTube</a>
-            </div>
-            
-            <div class="footer-legal">
-                © 2025 Biz365. All rights reserved. Powered by CoreMentors
-            </div>
+            <p class="footer-text">
+                This email was sent by BIZ365. If you have any questions, please contact our support team.
+            </p>
         </div>
     </div>
 </body>

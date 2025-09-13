@@ -13,8 +13,8 @@ router.get('/r/:uid', async (req, res) => {
   if (!url) return res.status(404).send('Tag not configured');
 
   await pool.query(
-    `insert into app.nfc_redirects(nfc_tag_id, resolved_url, client_ip, user_agent)
-     values ($1,$2,$3,$4)`,
+    `insert into app.nfc_scans(nfc_tag_id, resolved_url, client_ip, user_agent, scan_timestamp)
+     values ($1,$2,$3,$4, NOW())`,
     [tag.id, url, req.ip, req.headers['user-agent'] ?? null]
   );
   return res.redirect(302, url);

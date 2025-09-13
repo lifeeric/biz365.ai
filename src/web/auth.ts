@@ -91,7 +91,7 @@ router.post('/verify-otp', strictRateLimiter(10, 5 * 60 * 1000), async (req, res
   // Upsert user (no duplicates)
   const u = await pool.query(
     `insert into app.users(email, email_verified_at) values ($1, now())
-     on conflict (lower(email)) where deleted_at is null do update set email_verified_at=coalesce(app.users.email_verified_at, now())
+     on conflict (email) where deleted_at is null do update set email_verified_at=coalesce(app.users.email_verified_at, now())
      returning id, email`, [email]
   );
   const user = u.rows[0];
@@ -110,7 +110,7 @@ router.get('/me', async (req, res) => {
   if (!token) return res.json({ user: null });
   try {
     const payload = jwt.verify(token, env.jwtSecret) as any;
-    const { rows } = await pool.query(`select id, email, name, avatar_url from app.users where id=$1 and deleted_at is null`, [payload.uid]);
+    const { rows } = await pool.query(`select id, email, first_name, last_name, full_name, avatar_url from app.users where id=$1 and deleted_at is null`, [payload.uid]);
     res.json({ user: rows[0] ?? null });
   } catch {
     res.json({ user: null });
