@@ -52,7 +52,6 @@ services:
     volumes:
       - redis_data:/data
     # remove host port exposure; not needed internally
-    ports: []
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "PING"]
       interval: 5s
