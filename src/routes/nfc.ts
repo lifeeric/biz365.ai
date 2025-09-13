@@ -99,7 +99,7 @@ router.get('/tags', authenticateToken, async (req: Request, res: Response) => {
     }
 
     const tagsResult = await db.query(`
-      SELECT n.id, n.uid, n.redirect_url, n.title, n.description, n.is_active, 
+      SELECT n.id, n.uid, n.bizcode, n.redirect_url, n.title, n.description, n.is_active, 
              n.click_count, n.last_clicked, n.created_at, n.updated_at
       FROM nfc_tags n
       ${whereClause}
@@ -134,7 +134,7 @@ router.get('/tags/:id', authenticateToken, async (req: Request, res: Response) =
     const { id } = req.params;
 
     const tagResult = await db.query(`
-      SELECT n.id, n.uid, n.redirect_url, n.title, n.description, n.is_active, 
+      SELECT n.id, n.uid, n.bizcode, n.redirect_url, n.title, n.description, n.is_active, 
              n.click_count, n.last_clicked, n.created_at, n.updated_at
       FROM nfc_tags n
       WHERE n.id = $1 AND n.org_id = $2
@@ -154,10 +154,10 @@ router.get('/tags/:id', authenticateToken, async (req: Request, res: Response) =
 // Create NFC tag
 router.post('/tags', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const { uid, redirectUrl, title, description } = req.body;
+    const { uid, bizcode, redirectUrl, title, description } = req.body;
 
-    if (!uid || !redirectUrl) {
-      return res.status(400).json({ error: 'UID and redirect URL are required' });
+    if (!uid || !bizcode || !redirectUrl || !title) {
+      return res.status(400).json({ error: 'UID, BizCode, redirect URL, and title are required' });
     }
 
     // Check if UID already exists
@@ -167,10 +167,10 @@ router.post('/tags', authenticateToken, async (req: Request, res: Response) => {
     }
 
     const tagResult = await db.query(`
-      INSERT INTO nfc_tags (org_id, uid, redirect_url, title, description)
-      VALUES ($1, $2, $3, $4, $5)
-      RETURNING id, uid, redirect_url, title, description, is_active, click_count, created_at, updated_at
-    `, [req.user!.orgId, uid, redirectUrl, title, description]);
+      INSERT INTO nfc_tags (org_id, uid, bizcode, redirect_url, title, description)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING id, uid, bizcode, redirect_url, title, description, is_active, click_count, created_at, updated_at
+    `, [req.user!.orgId, uid, bizcode, redirectUrl, title, description]);
 
     res.status(201).json({
       message: 'NFC tag created successfully',
@@ -186,7 +186,7 @@ router.post('/tags', authenticateToken, async (req: Request, res: Response) => {
 router.put('/tags/:id', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { uid, redirectUrl, title, description, isActive } = req.body;
+    const { uid, bizcode, redirectUrl, title, description, isActive } = req.body;
 
     // Check if tag exists and belongs to organization
     const tagResult = await db.query(`
@@ -212,6 +212,19 @@ router.put('/tags/:id', authenticateToken, async (req: Request, res: Response) =
       }
       updateFields.push(`uid = $${paramCount++}`);
       values.push(uid);
+    }
+
+    if (bizcode !== undefined) {
+      // Check if bizcode is already taken by another tag
+      const existingByBizcode = await db.query(`
+        SELECT id FROM nfc_tags WHERE bizcode = $1 AND id != $2
+      `, [bizcode, id]);
+      
+      if (existingByBizcode.rows.length > 0) {
+        return res.status(409).json({ error: 'BizCode is already taken by another tag' });
+      }
+      updateFields.push(`bizcode = $${paramCount++}`);
+      values.push(bizcode);
     }
 
     if (redirectUrl !== undefined) {
@@ -245,7 +258,7 @@ router.put('/tags/:id', authenticateToken, async (req: Request, res: Response) =
       UPDATE nfc_tags 
       SET ${updateFields.join(', ')}
       WHERE id = $${paramCount}
-      RETURNING id, uid, redirect_url, title, description, is_active, click_count, last_clicked, created_at, updated_at
+      RETURNING id, uid, bizcode, redirect_url, title, description, is_active, click_count, last_clicked, created_at, updated_at
     `;
 
     const result = await db.query(query, values);
@@ -299,11 +312,11 @@ router.post('/tags/bulk-import', authenticateToken, async (req: Request, res: Re
 
       for (let i = 0; i < tags.length; i++) {
         const tag = tags[i];
-        const { uid, redirectUrl, title, description } = tag;
+        const { uid, bizcode, redirectUrl, title, description } = tag;
 
         try {
-          if (!uid || !redirectUrl) {
-            errors.push({ index: i, error: 'UID and redirect URL are required' });
+          if (!uid || !bizcode || !redirectUrl || !title) {
+            errors.push({ index: i, error: 'UID, BizCode, redirect URL, and title are required' });
             continue;
           }
 
@@ -315,10 +328,10 @@ router.post('/tags/bulk-import', authenticateToken, async (req: Request, res: Re
           }
 
           const tagResult = await client.query(`
-            INSERT INTO nfc_tags (org_id, uid, redirect_url, title, description)
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, uid, redirect_url, title, description
-          `, [req.user!.orgId, uid, redirectUrl, title, description]);
+            INSERT INTO nfc_tags (org_id, uid, bizcode, redirect_url, title, description)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id, uid, bizcode, redirect_url, title, description
+          `, [req.user!.orgId, uid, bizcode, redirectUrl, title, description]);
 
           created.push({ index: i, tag: tagResult.rows[0] });
         } catch (error) {
