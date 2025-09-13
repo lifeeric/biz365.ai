@@ -149,7 +149,7 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     `, [user.id, id, email, name, picture, access_token]);
 
     // Generate JWT token
-    const token = jwt.sign(
+    const token = (jwt.sign as any)(
       { 
         uid: user.id, 
         email: user.email,
@@ -157,7 +157,7 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
         role: user.role
       },
       env.jwtSecret,
-      { expiresIn: env.jwtExpiresIn as string }
+      { expiresIn: env.jwtExpiresIn }
     );
 
     // Set session cookie
@@ -281,7 +281,7 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
     `, [user.id, appleUserId, email, access_token]);
 
     // Generate JWT token
-    const token = jwt.sign(
+    const token = (jwt.sign as any)(
       { 
         uid: user.id, 
         email: user.email,
@@ -289,7 +289,7 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
         role: user.role
       },
       env.jwtSecret,
-      { expiresIn: env.jwtExpiresIn as string }
+      { expiresIn: env.jwtExpiresIn }
     );
 
     // Set session cookie
