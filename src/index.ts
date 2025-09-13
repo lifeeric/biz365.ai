@@ -36,14 +36,15 @@ app.use(helmet({
 
 // CORS configuration
 const allowedOrigins = process.env.FRONTEND_URLS?.split(',') || [
-  'https://lp.biz365.ai',
-  'https://db.biz365.ai',
-  'https://ap.biz365.ai',
-  'https://mp.biz365.ai',
-  'http://localhost:5173', // Landing page dev
-  'http://localhost:5174', // User dashboard dev
-  'http://localhost:5175', // Admin dashboard dev
-  'http://localhost:3000', // Backend dev
+  'https://biz365.ai',           // Landing page
+  'https://app.biz365.ai',       // User dashboard
+  'https://admin.biz365.ai',     // Admin dashboard
+  'https://api.biz365.ai',       // API domain
+  'https://get.biz365.ai',       // NFC links
+  'http://localhost:5173',       // Landing page dev
+  'http://localhost:5174',       // User dashboard dev
+  'http://localhost:5175',       // Admin dashboard dev
+  'http://localhost:3000',       // Backend dev
 ];
 
 app.use(cors({
