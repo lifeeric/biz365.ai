@@ -1,7 +1,8 @@
-# Backend API Docker Compose
-# Deploy to: api.biz365.ai
-
 version: '3.8'
+
+networks:
+  coolify:
+    external: true
 
 services:
   backend-api:
@@ -11,55 +12,37 @@ services:
     container_name: biz365-backend-api
     restart: unless-stopped
     environment:
-      NODE_ENV: production
-      PORT: 3000
-      HOST: 0.0.0.0
-      # use Coolify env pointing to supabase-db
-      DATABASE_URL: ${DATABASE_URL}
-      # keep local redis; include username + DB index
-      REDIS_URL: redis://default:${REDIS_PASSWORD}@redis:6379/0
-      JWT_SECRET: ${JWT_SECRET}
-      BASE_DOMAIN: biz365.ai
-      API_SUBDOMAIN: api
-      APP_SUBDOMAIN: app
-      ADMIN_SUBDOMAIN: admin
-      PUBLIC_API_URL: https://api.biz365.ai
-      PUBLIC_APP_URL: https://app.biz365.ai
-      PUBLIC_ADMIN_URL: https://admin.biz365.ai
-      FRONTEND_ORIGINS: https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai
-      SMTP_HOST: smtp.gmail.com
-      SMTP_PORT: 587
-      SMTP_USER: dev@biz365.ai
-      SMTP_PASS: ${SMTP_PASSWORD}
-      SMTP_ENCRYPTION: tls
-      SMTP_FROM: noreply@biz365.ai
-      MAIL_FROM_EMAIL: noreply@biz365.ai
-      MAIL_FROM_NAME: Biz365
-      WELCOME_EMAIL_ENABLED: "true"
-      WELCOME_EMAIL_DELAY: "0"
-      EMAIL_FROM_NAME: Biz365
-      EMAIL_FROM_ADDRESS: noreply@biz365.ai
+      - NODE_ENV=production
+      - PORT=3000
+      - HOST=0.0.0.0
+      - DATABASE_URL=${DATABASE_URL}         # already set in Coolify env
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - JWT_SECRET=${JWT_SECRET}
+      - CORS_ORIGIN=${CORS_ORIGIN}
+      - SMTP_HOST=smtp.gmail.com
+      - SMTP_PORT=587
+      - SMTP_USER=dev@biz365.ai
+      - SMTP_PASS=${SMTP_PASSWORD}
+      - SMTP_FROM=noreply@biz365.ai
     ports:
       - "3000:3000"
     depends_on:
       redis:
         condition: service_healthy
     healthcheck:
-      # avoid wget; use Node's fetch
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/health',{cache:'no-store'}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 12
       start_period: 30s
-    networks: [biz365-network]
+    networks:
+      - coolify
     volumes:
       - ./logs:/app/logs
     deploy:
       resources:
         limits: { memory: 512M, cpus: '0.5' }
         reservations: { memory: 256M, cpus: '0.25' }
-
-  # ⛔️ removed the local postgres service
 
   redis:
     image: redis:7-alpine
@@ -68,16 +51,15 @@ services:
     command: ["redis-server","--appendonly","yes","--requirepass","${REDIS_PASSWORD}"]
     volumes:
       - redis_data:/data
+    # remove host port exposure; not needed internally
+    ports: []
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "PING"]
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [biz365-network]
+    networks:
+      - coolify
 
 volumes:
   redis_data:
-
-networks:
-  biz365-network:
-    driver: bridge
