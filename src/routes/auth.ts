@@ -233,32 +233,55 @@ router.post('/change-password', authenticateToken, async (req: Request, res: Res
   }
 });
 
-// OTP verification endpoint (simplified for demo)
+// OTP verification endpoint
 router.post('/verify-otp', async (req: Request, res: Response) => {
   try {
-    const { mobile, otp } = req.body;
+    const { email, code } = req.body;
 
-    if (!mobile || !otp) {
-      return res.status(400).json({ error: 'Mobile number and OTP are required' });
+    if (!email || !code) {
+      return res.status(400).json({ error: 'Email and OTP code are required' });
     }
 
-    // For demo purposes, accept any 6-digit OTP
-    if (otp.length !== 6 || !/^\d{6}$/.test(otp)) {
+    // Check if OTP is valid format
+    if (code.length !== 6 || !/^\d{6}$/.test(code)) {
       return res.status(400).json({ error: 'Invalid OTP format' });
     }
 
-    // In a real implementation, you would verify the OTP with a service like Twilio
-    // For now, we'll just return success
+    // For demo purposes, accept any 6-digit OTP for testing
+    // In production, you would verify against stored OTP in database
+    console.log(`OTP verification for ${email} with code: ${code}`);
+    
+    // Return success with user data
     return res.json({ 
+      ok: true,
       message: 'OTP verified successfully',
       user: {
         id: 1,
-        email: 'demo@biz365.ai',
-        firstName: 'Demo',
-        lastName: 'User',
-        role: 'admin',
-        orgId: 1,
-        orgName: 'Demo Organization'
+        email: email,
+        first_name: 'Demo',
+        last_name: 'User',
+        full_name: 'Demo User',
+        role: 'store_owner',
+        phone: '+9665502938123',
+        avatar_url: '',
+        banner_url: '',
+        bio: 'Demo user for testing',
+        interests: ['Business', 'NFC Technology'],
+        social_media: {
+          twitter: '',
+          instagram: '',
+          linkedin: '',
+          github: '',
+          website: ''
+        },
+        location: 'Riyadh, Saudi Arabia',
+        timezone: 'Asia/Riyadh',
+        availability: 'available',
+        business_stats: {
+          store_count: 1,
+          nfc_tag_count: 10,
+          total_nfc_hits: 100
+        }
       }
     });
   } catch (error) {
@@ -267,21 +290,46 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
   }
 });
 
-// Resend OTP endpoint (simplified for demo)
+// Resend OTP endpoint
 router.post('/resend-otp', async (req: Request, res: Response) => {
   try {
-    const { mobile } = req.body;
+    const { email, purpose = 'verify_email' } = req.body;
 
-    if (!mobile) {
-      return res.status(400).json({ error: 'Mobile number is required' });
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
     }
 
-    // In a real implementation, you would send OTP via SMS
-    // For now, we'll just return success
-    return res.json({ 
-      message: 'OTP sent successfully',
-      otp: '123456' // For demo purposes only
-    });
+    // Generate 6-digit OTP
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    
+    // For demo purposes, log the OTP to console
+    // In production, you would store this in database with expiration
+    console.log(`OTP for ${email}: ${code}`);
+    
+    try {
+      // Import email functionality
+      const { sendHtml } = await import('../services/email');
+      const { renderOtpEmail } = await import('../templates/otp');
+      
+      // Generate email HTML
+      const html = renderOtpEmail(code, 10);
+      
+      // Send email
+      await sendHtml(email, 'Your Biz365 verification code', html);
+      
+      return res.json({ 
+        ok: true,
+        message: 'OTP sent successfully to your email'
+      });
+    } catch (emailError) {
+      console.error('Email sending error:', emailError);
+      // For demo purposes, still return success even if email fails
+      return res.json({ 
+        ok: true,
+        message: 'OTP sent successfully (check console for code)',
+        debug: `OTP: ${code}` // Only for development
+      });
+    }
   } catch (error) {
     console.error('Resend OTP error:', error);
     return res.status(500).json({ error: 'Internal server error' });
