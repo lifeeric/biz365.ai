@@ -9,6 +9,8 @@ import { router as auth } from './web/auth';
 import { router as redirect } from './web/redirect';
 import { smartRedisService } from './services/smart-redis';
 import { rateLimiter } from './middleware/rateLimiter';
+import { sendMail, isMailEnabled } from './services/mailer';
+import { otpEmailTemplate } from './services/templates/otpEmail';
 
 const app = express();
 
@@ -102,6 +104,19 @@ app.get('/_debug/headers', (req, res) => {
     forwardedProto: req.headers['x-forwarded-proto'] || null,
     cookie: req.headers.cookie || null,
   });
+});
+
+// Debug email endpoint
+app.get('/_debug/email', async (req, res) => {
+  const to = String(req.query.to || '');
+  if (!to) return res.status(400).json({ error: 'Add ?to=email@example.com' });
+  const sample = otpEmailTemplate('123456', 10);
+  try {
+    const r = await sendMail({ to, ...sample });
+    res.json({ ok: true, enabled: isMailEnabled(), result: r });
+  } catch (e: any) {
+    res.status(500).json({ ok: false, enabled: isMailEnabled(), error: e?.message || String(e) });
+  }
 });
 
 // Core routers
