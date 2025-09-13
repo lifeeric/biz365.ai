@@ -14,10 +14,16 @@ export const router = Router();
 const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
 function setSessionCookie(res: any, token: string) {
-  res.cookie(env.jwtCookieName, token, {
-    httpOnly: true, secure: true, sameSite: 'none',
-    domain: `.${env.baseDomain}`, path: '/', maxAge: 7*24*3600*1000
-  });
+  const cookieOpts = {
+    httpOnly: true,
+    secure: true,       // SameSite=None requires Secure over HTTPS
+    sameSite: 'none' as const,
+    domain: `.${env.baseDomain}`, // e.g. .biz365.ai
+    path: '/',
+    maxAge: 7*24*3600*1000
+  };
+  
+  res.cookie(env.jwtCookieName, token, cookieOpts);
 }
 
 // Extract request-otp handler for reuse
@@ -87,6 +93,13 @@ router.get('/me', async (req, res) => {
 });
 
 router.post('/logout', async (_req, res) => {
-  res.clearCookie(env.jwtCookieName, { domain: `.${env.baseDomain}`, path: '/' });
+  const cookieOpts = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    domain: `.${env.baseDomain}`,
+    path: '/'
+  };
+  res.clearCookie(env.jwtCookieName, cookieOpts);
   res.json({ ok: true });
 });
