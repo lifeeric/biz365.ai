@@ -62,7 +62,7 @@ export const env = {
           appleAllowedRedirects: parseCors(process.env.APPLE_ALLOWED_REDIRECTS),
 
           // OAuth Redirect URLs
-          oauthSuccessRedirect: process.env.OAUTH_SUCCESS_REDIRECT ?? `${env.appUrl}/dashboard`,
-          oauthErrorRedirect: process.env.OAUTH_ERROR_REDIRECT ?? `${env.appUrl}/auth/error`,
-          oauthOnboardingRedirect: process.env.OAUTH_ONBOARDING_REDIRECT ?? `${env.appUrl}/onboarding/step1`,
+          oauthSuccessRedirect: process.env.OAUTH_SUCCESS_REDIRECT ?? 'https://app.biz365.ai/dashboard',
+          oauthErrorRedirect: process.env.OAUTH_ERROR_REDIRECT ?? 'https://app.biz365.ai/auth/error',
+          oauthOnboardingRedirect: process.env.OAUTH_ONBOARDING_REDIRECT ?? 'https://app.biz365.ai/onboarding/step1',
 };
