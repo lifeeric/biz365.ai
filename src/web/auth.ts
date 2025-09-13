@@ -20,7 +20,8 @@ function setSessionCookie(res: any, token: string) {
   });
 }
 
-router.post('/request-otp', strictRateLimiter(5, 15 * 60 * 1000), async (req, res) => {
+// Extract request-otp handler for reuse
+const requestOtpHandler = async (req: any, res: any) => {
   const { email, purpose = 'verify_email' } = req.body ?? {};
   if (!email) return res.status(400).json({ error: 'email required' });
   const code = (Math.floor(100000 + Math.random()*900000)).toString();
@@ -33,6 +34,15 @@ router.post('/request-otp', strictRateLimiter(5, 15 * 60 * 1000), async (req, re
   const html = renderOtpEmail(code, 10);
   await sendHtml(email, 'Your Biz365 verification code', html);
   res.json({ ok: true });
+};
+
+router.post('/request-otp', strictRateLimiter(5, 15 * 60 * 1000), requestOtpHandler);
+
+// Backward-compatible alias for /auth/signup
+router.post('/signup', strictRateLimiter(5, 15 * 60 * 1000), (req, res) => {
+  // internally call the same handler as request-otp
+  req.body.purpose = 'signup';
+  return requestOtpHandler(req, res);
 });
 
 router.post('/verify-otp', strictRateLimiter(10, 5 * 60 * 1000), async (req, res) => {

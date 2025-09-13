@@ -6,6 +6,11 @@ const required = (k: string) => {
   return v;
 };
 
+const parseCorsOrigins = (origins?: string): string[] => {
+  if (!origins) return ['http://localhost:3000'];
+  return origins.split(',').map(s => s.trim()).filter(Boolean);
+};
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 3000),
@@ -19,7 +24,7 @@ export const env = {
   appUrl: process.env.PUBLIC_APP_URL ?? `https://${process.env.APP_SUBDOMAIN}.${process.env.BASE_DOMAIN}`,
   adminUrl: process.env.PUBLIC_ADMIN_URL ?? `https://${process.env.ADMIN_SUBDOMAIN}.${process.env.BASE_DOMAIN}`,
 
-  corsOrigins: (process.env.FRONTEND_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean),
+  corsOrigins: parseCorsOrigins(process.env.FRONTEND_ORIGINS),
 
   jwtCookieName: process.env.JWT_COOKIE_NAME ?? 'bz_sess',
   jwtSecret: required('JWT_SECRET'),

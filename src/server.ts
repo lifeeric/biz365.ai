@@ -25,9 +25,11 @@ app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);
     if (env.corsOrigins.includes(origin)) return cb(null, true);
+    console.warn(`CORS rejected origin: ${origin}. Allowed origins:`, env.corsOrigins);
     return cb(new Error('Not allowed by CORS'));
   },
-  credentials: true
+  credentials: true,
+  optionsSuccessStatus: 204 // Ensure OPTIONS returns 204
 }));
 
 // Health
@@ -44,6 +46,14 @@ app.get('/health', async (_req, res) => {
     }); 
   }
   catch (e) { res.status(500).json({ ok: false, error: String(e) }); }
+});
+
+// Debug endpoint for CORS troubleshooting
+app.get('/_debug/cors', (_req, res) => {
+  res.json({ 
+    corsOrigins: env.corsOrigins,
+    timestamp: new Date().toISOString()
+  });
 });
 
 // Core routers
