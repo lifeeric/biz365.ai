@@ -30,8 +30,8 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/db ./db
 COPY --from=build /app/scripts ./scripts
 
-# Make startup script executable if it exists
-RUN if [ -f "./scripts/start.sh" ]; then chmod +x ./scripts/start.sh; fi
+# Make scripts executable
+RUN chmod +x ./scripts/*.sh || true
 
 # Create logs directory
 RUN mkdir -p /app/logs

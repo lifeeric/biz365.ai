@@ -1,8 +1,57 @@
 # Backend API Deployment Configuration
 # Deploy to: api.biz365.ai
-# Uses: docker-compose.yml
 
 version: '3.8'
 
-# This coolify.yml references the docker-compose.yml file
-# Coolify will use the docker-compose.yml for deployment
+services:
+  backend-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: biz365-backend-api
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=postgresql://postgres:asdfghjkl@bizsupabase-db:5432/postgres
+      - REDIS_URL=redis://default:mdUSNjZ09ZoqE4axT0PgRV4GBKMRMMwEjN843HeFBocHy52znPGa0h4muaoKbA9G@redis-database-rckcckgscc8ws0004ksk4wcw:6379/0
+      - JWT_SECRET=315d9888830a05e474b5fc657b0c96cb5b7e8130f84dbf5c4ab550a938ac1e8af7be0f301f82a07ac720420875b7b979e8e0d62
+      - BASE_DOMAIN=biz365.ai
+      - API_SUBDOMAIN=api
+      - APP_SUBDOMAIN=app
+      - ADMIN_SUBDOMAIN=admin
+      - PUBLIC_API_URL=https://api.biz365.ai
+      - PUBLIC_APP_URL=https://app.biz365.ai
+      - PUBLIC_ADMIN_URL=https://admin.biz365.ai
+      - FRONTEND_ORIGINS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai
+      - SMTP_HOST=smtp.gmail.com
+      - SMTP_PORT=587
+      - SMTP_USER=dev@biz365.ai
+      - SMTP_PASS=pyzituzkmowryxls
+      - SMTP_ENCRYPTION=tls
+      - SMTP_FROM=noreply@biz365.ai
+      - MAIL_FROM_EMAIL=noreply@biz365.ai
+      - MAIL_FROM_NAME=Biz365
+      - WELCOME_EMAIL_ENABLED=true
+      - WELCOME_EMAIL_DELAY=0
+      - EMAIL_FROM_NAME=Biz365
+      - EMAIL_FROM_ADDRESS=noreply@biz365.ai
+      - GOOGLE_CLIENT_ID=837428872880-5kslhpqp6uqb8hml51aatvrfapqr21a2.apps.googleusercontent.com
+      - GOOGLE_CLIENT_SECRET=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
+      - GOOGLE_ALLOWED_REDIRECTS=https://biz365.ai/oauth/google/callback,https://app.biz365.ai/oauth/google/callback,https://admin.biz365.ai/oauth/google/callback
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
