@@ -9,10 +9,13 @@ const db = Database;
 // Register endpoint
 router.post('/register', async (req: Request, res: Response) => {
   try {
+    console.log('Register request received:', { body: req.body, headers: req.headers });
+    
     const { email, password, firstName, lastName, organizationName } = req.body;
 
     // Validate required fields
     if (!email || !password || !firstName || !lastName || !organizationName) {
+      console.log('Missing required fields:', { email: !!email, password: !!password, firstName: !!firstName, lastName: !!lastName, organizationName: !!organizationName });
       return res.status(400).json({ 
         error: 'Email, password, first name, last name, and organization name are required' 
       });
@@ -28,12 +31,15 @@ router.post('/register', async (req: Request, res: Response) => {
     }
 
     // Check if user already exists
+    console.log('Checking if user exists for email:', email);
     const existingUser = await db.query('SELECT id FROM users WHERE email = $1', [email]);
     if (existingUser.rows.length > 0) {
+      console.log('User already exists');
       return res.status(409).json({ error: 'User with this email already exists' });
     }
 
     // Create organization and user in a transaction
+    console.log('Starting transaction to create user and organization');
     const result = await db.transaction(async (client: any) => {
       // Create organization
       const orgResult = await client.query(
@@ -78,6 +84,22 @@ router.post('/register', async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error('Registration error:', error);
+    console.error('Error details:', {
+      message: error instanceof Error ? error.message : 'Unknown error',
+      stack: error instanceof Error ? error.stack : undefined,
+      name: error instanceof Error ? error.name : undefined
+    });
+    
+    // Check if it's a database connection error
+    if (error instanceof Error && error.message.includes('ECONNREFUSED')) {
+      return res.status(503).json({ error: 'Database connection failed. Please try again later.' });
+    }
+    
+    // Check if it's a unique constraint violation
+    if (error instanceof Error && error.message.includes('duplicate key')) {
+      return res.status(409).json({ error: 'User with this email already exists' });
+    }
+    
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
