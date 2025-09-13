@@ -6,16 +6,17 @@ const required = (k: string) => {
   return v;
 };
 
-const parseCorsOrigins = (origins?: string): string[] => {
-  if (!origins) return ['http://localhost:3000'];
-  return origins.split(',').map(s => s.trim()).filter(Boolean);
-};
+const parseCors = (v?: string) =>
+  (v ?? '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
 
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 3000),
 
-  baseDomain: required('BASE_DOMAIN'),
+  baseDomain: process.env.BASE_DOMAIN || 'localhost',
   appSub: process.env.APP_SUBDOMAIN ?? 'app',
   adminSub: process.env.ADMIN_SUBDOMAIN ?? 'admin',
   apiSub: process.env.API_SUBDOMAIN ?? 'api',
@@ -24,9 +25,9 @@ export const env = {
   appUrl: process.env.PUBLIC_APP_URL ?? `https://${process.env.APP_SUBDOMAIN}.${process.env.BASE_DOMAIN}`,
   adminUrl: process.env.PUBLIC_ADMIN_URL ?? `https://${process.env.ADMIN_SUBDOMAIN}.${process.env.BASE_DOMAIN}`,
 
-  corsOrigins: parseCorsOrigins(process.env.FRONTEND_ORIGINS),
+  corsOrigins: parseCors(process.env.FRONTEND_ORIGINS) ?? ['http://localhost:3000'],
 
-  jwtCookieName: process.env.JWT_COOKIE_NAME ?? 'bz_sess',
+  jwtCookieName: process.env.JWT_COOKIE_NAME || 'session',
   jwtSecret: required('JWT_SECRET'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
 

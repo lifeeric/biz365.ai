@@ -12,30 +12,51 @@ import { rateLimiter } from './middleware/rateLimiter';
 
 const app = express();
 
-// Trust proxy for proper IP and protocol detection
+// Trust proxy for cookies behind CF/Nginx
 app.set('trust proxy', 1);
+
+// CORS logging middleware - FIRST
+app.use((req, _res, next) => {
+  // one-time boot log is elsewhere; here we log each preflight for /auth/*
+  if (req.method === 'OPTIONS' && req.path.startsWith('/auth')) {
+    console.warn('[CORS-OPTIONS]', {
+      origin: req.headers.origin,
+      path: req.path,
+      allowlist: env.corsOrigins,
+    });
+  }
+  next();
+});
 
 // CORS FIRST - before any other middleware
 app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);
-    if (env.corsOrigins.includes(origin)) return cb(null, true);
-    console.warn(`CORS rejected origin: ${origin}. Allowed origins:`, env.corsOrigins);
-    return cb(new Error('Not allowed by CORS'));
+    const ok = env.corsOrigins.includes(origin);
+    if (ok) return cb(null, true);
+    return cb(new Error(`Not allowed by CORS: ${origin}`));
   },
   credentials: true,
-  optionsSuccessStatus: 204 // Ensure OPTIONS returns 204
+  optionsSuccessStatus: 204,
 }));
 
-// Explicit OPTIONS handling as ultra-safe guard
-app.options('*', (req, res) => {
-  res.set({
-    'Access-Control-Allow-Origin': req.headers.origin || '',
-    'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
-  });
-  res.sendStatus(204);
+// belt-and-suspenders preflight handler just for auth
+app.options('/auth/*', (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const ok = env.corsOrigins.includes(origin);
+  if (ok) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
+      'Vary': 'Origin',
+    });
+    return res.sendStatus(204);
+  } else {
+    console.warn('[CORS-BLOCKED-OPTIONS]', { origin, allowlist: env.corsOrigins });
+    return res.status(403).send('CORS: origin not allowed');
+  }
 });
 
 app.use(pinoHttp());
@@ -70,6 +91,19 @@ app.get('/_debug/cors', (_req, res) => {
   });
 });
 
+// Debug headers endpoint
+app.get('/_debug/headers', (req, res) => {
+  res.json({
+    method: req.method,
+    path: req.path,
+    origin: req.headers.origin || null,
+    corsAllowlist: env.corsOrigins,
+    host: req.headers.host,
+    forwardedProto: req.headers['x-forwarded-proto'] || null,
+    cookie: req.headers.cookie || null,
+  });
+});
+
 // Core routers
 app.use('/auth', auth);
 app.use('/', redirect); // /r/:uid lives here
@@ -83,9 +117,8 @@ smartRedisService.initialize().catch(console.error);
 
 app.listen(env.port, () => {
   console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
-  console.info('[BOOT] corsOrigins:', env.corsOrigins);
-  console.info('[BOOT] baseDomain:', env.baseDomain);
-  console.info('[BOOT] jwtCookieName:', env.jwtCookieName);
+  console.info('[BOOT] FRONTEND_ORIGINS allowlist:', env.corsOrigins);
+  console.info('[BOOT] BASE_DOMAIN:', env.baseDomain, 'COOKIE:', env.jwtCookieName);
 });
 
 // Graceful shutdown
