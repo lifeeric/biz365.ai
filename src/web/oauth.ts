@@ -157,7 +157,7 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
         role: user.role
       },
       env.jwtSecret,
-      { expiresIn: env.jwtExpiresIn }
+      { expiresIn: env.jwtExpiresIn as string }
     );
 
     // Set session cookie
@@ -289,7 +289,7 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
         role: user.role
       },
       env.jwtSecret,
-      { expiresIn: env.jwtExpiresIn }
+      { expiresIn: env.jwtExpiresIn as string }
     );
 
     // Set session cookie
