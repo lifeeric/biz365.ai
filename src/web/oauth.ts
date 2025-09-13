@@ -1,0 +1,395 @@
+/**
+ * OAUTH AUTHENTICATION ROUTES
+ * Google and Apple OAuth callback handlers
+ */
+
+import { Router, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env';
+import { pool } from '../db/pg';
+import { setSessionCookie } from '../web/auth';
+
+export const router = Router();
+
+// OAuth state validation
+function generateOAuthState(): string {
+  return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+}
+
+function validateOAuthState(state: string, sessionState: string): boolean {
+  return state === sessionState;
+}
+
+// Google OAuth callback
+router.get('/google/callback', async (req: Request, res: Response) => {
+  try {
+    const { code, state, error } = req.query;
+
+    // Handle OAuth errors
+    if (error) {
+      console.error('Google OAuth error:', error);
+      return res.redirect(`${env.appUrl}/auth/error?message=oauth_cancelled`);
+    }
+
+    if (!code || !state) {
+      return res.redirect(`${env.appUrl}/auth/error?message=invalid_callback`);
+    }
+
+    // Validate state parameter
+    const sessionState = req.session?.oauthState;
+    if (!validateOAuthState(state as string, sessionState)) {
+      return res.redirect(`${env.appUrl}/auth/error?message=invalid_state`);
+    }
+
+    // Exchange code for access token
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        client_id: env.googleClientId,
+        client_secret: env.googleClientSecret,
+        code: code as string,
+        grant_type: 'authorization_code',
+        redirect_uri: `${env.apiUrl}/oauth/google/callback`,
+      }),
+    });
+
+    if (!tokenResponse.ok) {
+      console.error('Token exchange failed:', await tokenResponse.text());
+      return res.redirect(`${env.appUrl}/auth/error?message=token_exchange_failed`);
+    }
+
+    const tokenData = await tokenResponse.json();
+    const { access_token } = tokenData;
+
+    // Get user info from Google
+    const userResponse = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+      headers: {
+        Authorization: `Bearer ${access_token}`,
+      },
+    });
+
+    if (!userResponse.ok) {
+      console.error('User info fetch failed:', await userResponse.text());
+      return res.redirect(`${env.appUrl}/auth/error?message=user_info_failed`);
+    }
+
+    const googleUser = await userResponse.json();
+    const { id, email, name, picture } = googleUser;
+
+    // Find or create user
+    const userResult = await pool.query(`
+      SELECT u.*, om.organization_id, om.role 
+      FROM app.users u
+      LEFT JOIN app.organization_members om ON om.user_id = u.id AND om.status = 'active'
+      WHERE u.email = $1 AND u.deleted_at IS NULL
+    `, [email]);
+
+    let user = userResult.rows[0];
+
+    if (!user) {
+      // Create new user
+      const newUserResult = await pool.query(`
+        INSERT INTO app.users (email, name, avatar_url, email_verified_at, onboarding_completed)
+        VALUES ($1, $2, $3, NOW(), FALSE)
+        RETURNING *
+      `, [email, name, picture]);
+
+      user = newUserResult.rows[0];
+
+      // Create default organization for new user
+      const orgResult = await pool.query(`
+        INSERT INTO app.organizations (name, slug, is_demo)
+        VALUES ($1, $2, TRUE)
+        RETURNING *
+      `, [`${name}'s Organization`, `org-${user.id.substring(0, 8)}`]);
+
+      const organization = orgResult.rows[0];
+
+      // Add user as owner of organization
+      await pool.query(`
+        INSERT INTO app.organization_members (organization_id, user_id, role, status, joined_at)
+        VALUES ($1, $2, 'owner', 'active', NOW())
+      `, [organization.id, user.id]);
+
+      user.organization_id = organization.id;
+      user.role = 'owner';
+    }
+
+    // Upsert OAuth account
+    await pool.query(`
+      INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, email_at_provider, name_at_provider, avatar_url, access_token, linked_at, last_used_at)
+      VALUES ($1, 'google', $2, $3, $4, $5, $6, NOW(), NOW())
+      ON CONFLICT (provider, provider_user_id) 
+      DO UPDATE SET 
+        access_token = EXCLUDED.access_token,
+        last_used_at = NOW()
+    `, [user.id, id, email, name, picture, access_token]);
+
+    // Generate JWT token
+    const token = jwt.sign(
+      { 
+        uid: user.id, 
+        email: user.email,
+        organization_id: user.organization_id,
+        role: user.role
+      },
+      env.jwtSecret,
+      { expiresIn: env.jwtExpiresIn }
+    );
+
+    // Set session cookie
+    setSessionCookie(res, token);
+
+    // Update user login info
+    await pool.query(`
+      UPDATE app.users 
+      SET last_login_at = NOW(), login_count = login_count + 1
+      WHERE id = $1
+    `, [user.id]);
+
+    // Determine redirect URL based on onboarding status
+    const redirectUrl = user.onboarding_completed 
+      ? `${env.appUrl}/dashboard`
+      : `${env.appUrl}/onboarding/step1`;
+
+    return res.redirect(redirectUrl);
+
+  } catch (error) {
+    console.error('Google OAuth callback error:', error);
+    return res.redirect(`${env.appUrl}/auth/error?message=oauth_error`);
+  }
+});
+
+// Apple OAuth callback
+router.get('/apple/callback', async (req: Request, res: Response) => {
+  try {
+    const { code, state, error } = req.query;
+
+    // Handle OAuth errors
+    if (error) {
+      console.error('Apple OAuth error:', error);
+      return res.redirect(`${env.appUrl}/auth/error?message=oauth_cancelled`);
+    }
+
+    if (!code || !state) {
+      return res.redirect(`${env.appUrl}/auth/error?message=invalid_callback`);
+    }
+
+    // Validate state parameter
+    const sessionState = req.session?.oauthState;
+    if (!validateOAuthState(state as string, sessionState)) {
+      return res.redirect(`${env.appUrl}/auth/error?message=invalid_state`);
+    }
+
+    // Exchange code for access token (Apple specific)
+    const tokenResponse = await fetch('https://appleid.apple.com/auth/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        client_id: env.appleClientId,
+        client_secret: generateAppleClientSecret(),
+        code: code as string,
+        grant_type: 'authorization_code',
+        redirect_uri: `${env.apiUrl}/oauth/apple/callback`,
+      }),
+    });
+
+    if (!tokenResponse.ok) {
+      console.error('Apple token exchange failed:', await tokenResponse.text());
+      return res.redirect(`${env.appUrl}/auth/error?message=token_exchange_failed`);
+    }
+
+    const tokenData = await tokenResponse.json();
+    const { access_token, id_token } = tokenData;
+
+    // Decode ID token to get user info
+    const idTokenPayload = jwt.decode(id_token) as any;
+    const { sub: appleUserId, email } = idTokenPayload;
+
+    // Find or create user
+    const userResult = await pool.query(`
+      SELECT u.*, om.organization_id, om.role 
+      FROM app.users u
+      LEFT JOIN app.organization_members om ON om.user_id = u.id AND om.status = 'active'
+      WHERE u.email = $1 AND u.deleted_at IS NULL
+    `, [email]);
+
+    let user = userResult.rows[0];
+
+    if (!user) {
+      // Create new user (Apple doesn't provide name in callback)
+      const newUserResult = await pool.query(`
+        INSERT INTO app.users (email, email_verified_at, onboarding_completed)
+        VALUES ($1, NOW(), FALSE)
+        RETURNING *
+      `, [email]);
+
+      user = newUserResult.rows[0];
+
+      // Create default organization
+      const orgResult = await pool.query(`
+        INSERT INTO app.organizations (name, slug, is_demo)
+        VALUES ($1, $2, TRUE)
+        RETURNING *
+      `, [`${email.split('@')[0]}'s Organization`, `org-${user.id.substring(0, 8)}`]);
+
+      const organization = orgResult.rows[0];
+
+      // Add user as owner
+      await pool.query(`
+        INSERT INTO app.organization_members (organization_id, user_id, role, status, joined_at)
+        VALUES ($1, $2, 'owner', 'active', NOW())
+      `, [organization.id, user.id]);
+
+      user.organization_id = organization.id;
+      user.role = 'owner';
+    }
+
+    // Upsert OAuth account
+    await pool.query(`
+      INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, email_at_provider, access_token, linked_at, last_used_at)
+      VALUES ($1, 'apple', $2, $3, $4, NOW(), NOW())
+      ON CONFLICT (provider, provider_user_id) 
+      DO UPDATE SET 
+        access_token = EXCLUDED.access_token,
+        last_used_at = NOW()
+    `, [user.id, appleUserId, email, access_token]);
+
+    // Generate JWT token
+    const token = jwt.sign(
+      { 
+        uid: user.id, 
+        email: user.email,
+        organization_id: user.organization_id,
+        role: user.role
+      },
+      env.jwtSecret,
+      { expiresIn: env.jwtExpiresIn }
+    );
+
+    // Set session cookie
+    setSessionCookie(res, token);
+
+    // Update user login info
+    await pool.query(`
+      UPDATE app.users 
+      SET last_login_at = NOW(), login_count = login_count + 1
+      WHERE id = $1
+    `, [user.id]);
+
+    // Determine redirect URL
+    const redirectUrl = user.onboarding_completed 
+      ? `${env.appUrl}/dashboard`
+      : `${env.appUrl}/onboarding/step1`;
+
+    return res.redirect(redirectUrl);
+
+  } catch (error) {
+    console.error('Apple OAuth callback error:', error);
+    return res.redirect(`${env.appUrl}/auth/error?message=oauth_error`);
+  }
+});
+
+// Generate Apple client secret (JWT)
+function generateAppleClientSecret(): string {
+  const header = {
+    alg: 'ES256',
+    kid: env.appleKeyId,
+  };
+
+  const payload = {
+    iss: env.appleTeamId,
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + 86400 * 180, // 6 months
+    aud: 'https://appleid.apple.com',
+    sub: env.appleClientId,
+  };
+
+  return jwt.sign(payload, env.applePrivateKey, { 
+    algorithm: 'ES256',
+    header: { ...header, kid: env.appleKeyId }
+  });
+}
+
+// OAuth initiation routes
+router.get('/google/initiate', (req: Request, res: Response) => {
+  const state = generateOAuthState();
+  req.session!.oauthState = state;
+
+  const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  authUrl.searchParams.set('client_id', env.googleClientId);
+  authUrl.searchParams.set('redirect_uri', `${env.apiUrl}/oauth/google/callback`);
+  authUrl.searchParams.set('scope', 'openid email profile');
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('state', state);
+
+  res.redirect(authUrl.toString());
+});
+
+router.get('/apple/initiate', (req: Request, res: Response) => {
+  const state = generateOAuthState();
+  req.session!.oauthState = state;
+
+  const authUrl = new URL('https://appleid.apple.com/auth/authorize');
+  authUrl.searchParams.set('client_id', env.appleClientId);
+  authUrl.searchParams.set('redirect_uri', `${env.apiUrl}/oauth/apple/callback`);
+  authUrl.searchParams.set('scope', 'name email');
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('state', state);
+  authUrl.searchParams.set('response_mode', 'form_post');
+
+  res.redirect(authUrl.toString());
+});
+
+// OAuth status check
+router.get('/status', async (req: Request, res: Response) => {
+  try {
+    const token = req.cookies?.[env.jwtCookieName];
+    if (!token) {
+      return res.json({ authenticated: false });
+    }
+
+    const payload = jwt.verify(token, env.jwtSecret) as any;
+    
+    // Get user with OAuth accounts
+    const userResult = await pool.query(`
+      SELECT u.*, 
+             json_agg(
+               CASE WHEN oa.provider IS NOT NULL 
+               THEN json_build_object('provider', oa.provider, 'linked_at', oa.linked_at)
+               ELSE NULL END
+             ) FILTER (WHERE oa.provider IS NOT NULL) as oauth_accounts
+      FROM app.users u
+      LEFT JOIN app.oauth_accounts oa ON oa.user_id = u.id
+      WHERE u.id = $1 AND u.deleted_at IS NULL
+      GROUP BY u.id
+    `, [payload.uid]);
+
+    if (userResult.rows.length === 0) {
+      return res.json({ authenticated: false });
+    }
+
+    const user = userResult.rows[0];
+    return res.json({
+      authenticated: true,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        avatar_url: user.avatar_url,
+        onboarding_completed: user.onboarding_completed,
+        oauth_accounts: user.oauth_accounts || []
+      }
+    });
+
+  } catch (error) {
+    return res.json({ authenticated: false, error: 'Invalid token' });
+  }
+});
+
+export default router;

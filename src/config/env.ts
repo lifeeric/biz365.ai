@@ -47,6 +47,22 @@ export const env = {
     fromAddress: required('EMAIL_FROM_ADDRESS'),
   },
 
-  openaiKey: process.env.OPENAI_API_KEY ?? '',
-  openaiModel: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
+          openaiKey: process.env.OPENAI_API_KEY ?? '',
+          openaiModel: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
+
+          // OAuth Configuration
+          googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
+          googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+          googleAllowedRedirects: parseCors(process.env.GOOGLE_ALLOWED_REDIRECTS),
+
+          appleTeamId: process.env.APPLE_TEAM_ID ?? '',
+          appleKeyId: process.env.APPLE_KEY_ID ?? '',
+          applePrivateKey: process.env.APPLE_PRIVATE_KEY ?? '',
+          appleClientId: process.env.APPLE_CLIENT_ID ?? '',
+          appleAllowedRedirects: parseCors(process.env.APPLE_ALLOWED_REDIRECTS),
+
+          // OAuth Redirect URLs
+          oauthSuccessRedirect: process.env.OAUTH_SUCCESS_REDIRECT ?? `${env.appUrl}/dashboard`,
+          oauthErrorRedirect: process.env.OAUTH_ERROR_REDIRECT ?? `${env.appUrl}/auth/error`,
+          oauthOnboardingRedirect: process.env.OAUTH_ONBOARDING_REDIRECT ?? `${env.appUrl}/onboarding/step1`,
 };
