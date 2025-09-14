@@ -132,11 +132,43 @@ app.all('*', (_req, res) => res.status(404).json({ error: 'Not found' }));
 // Initialize Redis connection
 smartRedisService.initialize().catch(console.error);
 
-app.listen(env.port, () => {
-  console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
-  console.info('[BOOT] FRONTEND_ORIGINS allowlist:', env.corsOrigins);
-  console.info('[BOOT] BASE_DOMAIN:', env.baseDomain, 'COOKIE:', env.jwtCookieName);
-});
+// Test database connection on startup
+async function testDatabaseConnection() {
+  console.log("🔍 Testing database connection on startup...");
+  console.log("DATABASE_URL:", env.databaseUrl);
+  
+  try {
+    await pingDb();
+    console.log("✅ Startup database connection successful!");
+    return true;
+  } catch (error: any) {
+    console.error("❌ Startup database connection failed:");
+    console.error("Error message:", error.message);
+    console.error("Error code:", error.code);
+    console.error("Error detail:", error.detail);
+    console.error("Error hint:", error.hint);
+    console.error("Full error:", error);
+    return false;
+  }
+}
+
+// Start server with database connection test
+async function startServer() {
+  const dbConnected = await testDatabaseConnection();
+  
+  if (!dbConnected) {
+    console.log("⚠️  Starting server anyway - database will be tested on each request");
+  }
+
+  app.listen(env.port, () => {
+    console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
+    console.info('[BOOT] FRONTEND_ORIGINS allowlist:', env.corsOrigins);
+    console.info('[BOOT] BASE_DOMAIN:', env.baseDomain, 'COOKIE:', env.jwtCookieName);
+    console.log(`🗄️  Database Status: ${dbConnected ? 'Connected' : 'Failed - will retry on requests'}`);
+  });
+}
+
+startServer().catch(console.error);
 
 // Graceful shutdown
 process.on('SIGTERM', async () => { 
