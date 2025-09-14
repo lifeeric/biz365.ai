@@ -25,13 +25,30 @@ class DatabaseConnection {
   private pool: Pool;
 
   private constructor() {
+    // Parse DATABASE_URL if individual variables are not set
+    let host = env.dbHost;
+    let port = env.dbPort;
+    let database = env.dbName;
+    let user = env.dbUser;
+    let password = env.dbPassword;
+
+    // If individual variables are undefined, parse from DATABASE_URL
+    if (!host || !port || !database || !user) {
+      const url = new URL(env.databaseUrl);
+      host = host || url.hostname;
+      port = port || Number(url.port) || 5432;
+      database = database || url.pathname.slice(1); // Remove leading slash
+      user = user || url.username;
+      password = password || url.password;
+    }
+
     this.config = {
-      host: env.dbHost || 'localhost',
-      port: env.dbPort || 5432,
-      database: env.dbName || 'biz365',
-      user: env.dbUser || 'biz365_user',
-      password: env.dbPassword || '',
-      ssl: env.nodeEnv === 'production' ? { rejectUnauthorized: false } : false,
+      host: host || 'localhost',
+      port: port || 5432,
+      database: database || 'biz365',
+      user: user || 'biz365_user',
+      password: password || '',
+      ssl: false, // Disable SSL - server doesn't support it
       maxConnections: 20
     };
 
