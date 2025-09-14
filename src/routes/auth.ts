@@ -579,12 +579,12 @@ router.post('/test-insert', async (req: Request, res: Response) => {
   try {
     const testEmail = `test-${Date.now()}@example.com`;
     
-    // Try to insert a test user
+    // Try to insert a test user (let trigger handle name sync)
     const result = await db.query(`
-      INSERT INTO app.users (email, first_name, last_name, name, created_at) 
-      VALUES ($1, $2, $3, $4, NOW())
-      RETURNING id, email, first_name, last_name
-    `, [testEmail, 'Test', 'User', 'Test User']);
+      INSERT INTO app.users (email, first_name, last_name, created_at) 
+      VALUES ($1, $2, $3, NOW())
+      RETURNING id, email, first_name, last_name, name
+    `, [testEmail, 'Test', 'User']);
     
     if (result.rows.length > 0) {
       // Clean up the test user
@@ -605,6 +605,46 @@ router.post('/test-insert', async (req: Request, res: Response) => {
     res.status(500).json({ 
       ok: false, 
       error: 'Database insert failed',
+      details: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? error.code : undefined
+    });
+  }
+});
+
+// Test database connection and schema
+router.get('/test-db', async (req: Request, res: Response) => {
+  try {
+    // Test basic connection
+    const connectionTest = await db.query('SELECT NOW() as current_time');
+    
+    // Test table exists and columns
+    const tableInfo = await db.query(`
+      SELECT column_name, data_type, is_nullable 
+      FROM information_schema.columns 
+      WHERE table_schema = 'app' AND table_name = 'users'
+      ORDER BY ordinal_position
+    `);
+    
+    // Test RLS status
+    const rlsStatus = await db.query(`
+      SELECT relname, relrowsecurity 
+      FROM pg_class 
+      WHERE relnamespace = 'app'::regnamespace 
+        AND relname = 'users'
+    `);
+    
+    res.json({
+      ok: true,
+      connection: connectionTest.rows[0],
+      tableInfo: tableInfo.rows,
+      rlsStatus: rlsStatus.rows[0],
+      message: 'Database connection and schema check completed'
+    });
+  } catch (error) {
+    console.error('Database test failed:', error);
+    res.status(500).json({ 
+      ok: false, 
+      error: 'Database test failed',
       details: error instanceof Error ? error.message : String(error)
     });
   }
