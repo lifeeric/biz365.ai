@@ -26,10 +26,11 @@ async function checkRateLimit(email: string, purpose: string, action: 'send' | '
   
   try {
     // Check recent attempts
+    const windowSeconds = windowMs / 1000;
     const result = await db.query(`
       SELECT COUNT(*) as count, MAX(created_at) as last_attempt
       FROM app.otp_requests 
-      WHERE email = $1 AND purpose = $2 AND created_at > NOW() - INTERVAL '${windowMs / 1000} seconds'
+      WHERE email = $1 AND purpose = $2 AND created_at > NOW() - INTERVAL '${windowSeconds} seconds'
     `, [email, purpose]);
     
     const count = parseInt(result.rows[0].count);
