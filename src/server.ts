@@ -32,11 +32,23 @@ app.use((req, _res, next) => {
 });
 
 // CORS FIRST - before any other middleware
+console.log('🌐 CORS Configuration Debug:');
+console.log('Allowed origins:', env.corsOrigins);
+console.log('Base domain:', env.baseDomain);
+
 app.use(cors({
   origin: (origin, cb) => {
-    if (!origin) return cb(null, true);
+    console.log(`🔍 CORS Check - Origin: ${origin}, Allowed: ${env.corsOrigins.join(', ')}`);
+    if (!origin) {
+      console.log('✅ CORS: No origin (mobile app, etc.) - allowing');
+      return cb(null, true);
+    }
     const ok = env.corsOrigins.includes(origin);
-    if (ok) return cb(null, true);
+    if (ok) {
+      console.log(`✅ CORS: Origin ${origin} is allowed`);
+      return cb(null, true);
+    }
+    console.log(`❌ CORS: Origin ${origin} is NOT allowed`);
     return cb(new Error(`Not allowed by CORS: ${origin}`));
   },
   credentials: true,

@@ -1,5 +1,11 @@
 import 'dotenv/config';
 
+// Debug logging for environment variables
+console.log('🔍 Environment Debug:');
+console.log('NODE_ENV:', process.env.NODE_ENV);
+console.log('FRONTEND_ORIGINS:', process.env.FRONTEND_ORIGINS);
+console.log('BASE_DOMAIN:', process.env.BASE_DOMAIN);
+
 const required = (k: string) => {
   const v = process.env[k];
   if (!v) throw new Error(`Missing env ${k}`);
