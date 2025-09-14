@@ -574,4 +574,40 @@ router.post('/change-password', authenticateToken, async (req: Request, res: Res
   }
 });
 
+// Test database insert capability
+router.post('/test-insert', async (req: Request, res: Response) => {
+  try {
+    const testEmail = `test-${Date.now()}@example.com`;
+    
+    // Try to insert a test user
+    const result = await db.query(`
+      INSERT INTO app.users (email, first_name, last_name, name, created_at) 
+      VALUES ($1, $2, $3, $4, NOW())
+      RETURNING id, email, first_name, last_name
+    `, [testEmail, 'Test', 'User', 'Test User']);
+    
+    if (result.rows.length > 0) {
+      // Clean up the test user
+      await db.query('DELETE FROM app.users WHERE email = $1', [testEmail]);
+      res.json({ 
+        ok: true, 
+        message: 'Database insert works', 
+        testUser: result.rows[0] 
+      });
+    } else {
+      res.status(500).json({ 
+        ok: false, 
+        error: 'Insert succeeded but no rows returned' 
+      });
+    }
+  } catch (error) {
+    console.error('Database insert test failed:', error);
+    res.status(500).json({ 
+      ok: false, 
+      error: 'Database insert failed',
+      details: error.message 
+    });
+  }
+});
+
 export default router;
