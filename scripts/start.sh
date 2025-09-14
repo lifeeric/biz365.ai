@@ -35,17 +35,8 @@ pool.query('SELECT 1')
   sleep 2
 done
 
-# Run database migrations
-echo "🔄 Running database migrations..."
-npm run migrate
-
-# Check if migrations were successful
-if [ $? -eq 0 ]; then
-  echo "✅ Database migrations completed successfully"
-else
-  echo "❌ Database migrations failed"
-  exit 1
-fi
+# Skip database migrations - database already set up with explicit SQL
+echo "⏭️  Skipping database migrations - database already configured"
 
 # Start the server
 echo "🚀 Starting server..."
