@@ -650,4 +650,17 @@ router.get('/test-db', async (req: Request, res: Response) => {
   }
 });
 
+// Simple database test
+router.get('/simple-test', async (req: Request, res: Response) => {
+  try {
+    const result = await db.query('SELECT 1 as test');
+    res.json({ ok: true, test: result.rows[0].test });
+  } catch (error) {
+    res.status(500).json({ 
+      ok: false, 
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
 export default router;
