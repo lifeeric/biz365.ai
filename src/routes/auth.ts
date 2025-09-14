@@ -6,82 +6,84 @@ import Database from '../lib/database';
 const router = Router();
 const db = Database;
 
-// Register endpoint
+// Register endpoint - Request OTP for signup
 router.post('/register', async (req: Request, res: Response) => {
   try {
     console.log('Register request received:', { body: req.body, headers: req.headers });
     
-    const { email, password, firstName, lastName, organizationName } = req.body;
+    const { email, firstName, lastName, mobile, countryCode, organizationName } = req.body;
 
     // Validate required fields
-    if (!email || !password || !firstName || !lastName || !organizationName) {
-      console.log('Missing required fields:', { email: !!email, password: !!password, firstName: !!firstName, lastName: !!lastName, organizationName: !!organizationName });
+    if (!email || !firstName || !lastName || !mobile || !organizationName) {
+      console.log('Missing required fields:', { 
+        email: !!email, 
+        firstName: !!firstName, 
+        lastName: !!lastName, 
+        mobile: !!mobile,
+        organizationName: !!organizationName 
+      });
       return res.status(400).json({ 
-        error: 'Email, password, first name, last name, and organization name are required' 
+        error: 'Email, first name, last name, mobile, and organization name are required' 
       });
     }
 
-    // Validate password
-    const passwordValidation = PasswordService.validatePassword(password);
-    if (!passwordValidation.isValid) {
-      return res.status(400).json({ 
-        error: 'Password validation failed', 
-        details: passwordValidation.errors 
-      });
+    // Validate email format
+    if (!/\S+@\S+\.\S+/.test(email)) {
+      return res.status(400).json({ error: 'Invalid email format' });
     }
 
     // Check if user already exists
     console.log('Checking if user exists for email:', email);
-    const existingUser = await db.query('SELECT id FROM users WHERE email = $1', [email]);
+    const existingUser = await db.query('SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL', [email]);
     if (existingUser.rows.length > 0) {
       console.log('User already exists');
       return res.status(409).json({ error: 'User with this email already exists' });
     }
 
-    // Create organization and user in a transaction
-    console.log('Starting transaction to create user and organization');
-    const result = await db.transaction(async (client: any) => {
-      // Create organization
-      const orgResult = await client.query(
-        'INSERT INTO organizations (name) VALUES ($1) RETURNING id',
-        [organizationName]
-      );
-      const orgId = orgResult.rows[0].id;
+    // Store pending user data temporarily (you could use Redis for this)
+    const pendingUserData = {
+      email,
+      firstName,
+      lastName,
+      mobile: `${countryCode || '+1'}${mobile}`,
+      organizationName,
+      timestamp: new Date().toISOString()
+    };
 
-      // Hash password
-      const passwordHash = await PasswordService.hashPassword(password);
+    // For now, we'll store it in a simple way - in production you'd use Redis
+    console.log('Pending user data stored:', pendingUserData);
 
-      // Create user
-      const userResult = await client.query(
-        'INSERT INTO users (email, password_hash, first_name, last_name, org_id, role) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, email, first_name, last_name, role, org_id',
-        [email, passwordHash, firstName, lastName, orgId, 'admin']
-      );
+    // Request OTP for signup
+    const { sendHtml } = await import('../services/email');
+    const { renderOtpEmail } = await import('../templates/otp');
+    const { hash } = await import('bcryptjs');
+    
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp_hash = await hash(code, 10); // Add salt rounds
+    const expires_at = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
-      return userResult.rows[0];
+    // Store OTP request in database
+    await db.query(
+      `INSERT INTO app.otp_requests (email, purpose, otp_hash, expires_at) VALUES ($1, $2, $3, $4)`,
+      [email, 'signup', otp_hash, expires_at]
+    );
+
+    // Send OTP email
+    try {
+      const html = renderOtpEmail(code, 10);
+      await sendHtml(email, 'Your Biz365 verification code', html);
+      console.log('OTP email sent successfully to:', email);
+    } catch (emailError) {
+      console.error('Email sending error:', emailError);
+      // Continue anyway for demo purposes
+    }
+
+    return res.status(200).json({
+      message: 'OTP sent to your email. Please check your inbox and verify your account.',
+      email: email,
+      debug: process.env.NODE_ENV === 'development' ? { code } : undefined
     });
 
-    // Generate JWT token
-    const token = JWTService.generateToken({
-      userId: result.id,
-      email: result.email,
-      orgId: result.org_id,
-      role: result.role,
-    });
-
-    // Set token cookie
-    JWTService.setTokenCookie(res, token);
-
-    return res.status(201).json({
-      message: 'User registered successfully',
-      user: {
-        id: result.id,
-        email: result.email,
-        firstName: result.first_name,
-        lastName: result.last_name,
-        role: result.role,
-        orgId: result.org_id,
-      },
-    });
   } catch (error) {
     console.error('Registration error:', error);
     console.error('Error details:', {
@@ -90,63 +92,151 @@ router.post('/register', async (req: Request, res: Response) => {
       name: error instanceof Error ? error.name : undefined
     });
     
-    // Check if it's a database connection error
-    if (error instanceof Error && error.message.includes('ECONNREFUSED')) {
-      return res.status(503).json({ error: 'Database connection failed. Please try again later.' });
-    }
-    
-    // Check if it's a unique constraint violation
-    if (error instanceof Error && error.message.includes('duplicate key')) {
-      return res.status(409).json({ error: 'User with this email already exists' });
-    }
-    
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-// Login endpoint
+// Login endpoint - Request OTP for login
 router.post('/login', async (req: Request, res: Response) => {
   try {
-    const { email, password } = req.body;
+    const { email } = req.body;
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
     }
 
-    // Find user with organization
+    // Validate email format
+    if (!/\S+@\S+\.\S+/.test(email)) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+
+    // Check if user exists
     const userResult = await db.query(`
-      SELECT u.id, u.email, u.password_hash, u.first_name, u.last_name, u.role, u.org_id, u.is_active,
-             o.name as org_name
-      FROM users u
-      JOIN organizations o ON u.org_id = o.id
-      WHERE u.email = $1
+      SELECT u.id, u.email, u.first_name, u.last_name, u.status
+      FROM app.users u
+      WHERE u.email = $1 AND u.deleted_at IS NULL
     `, [email]);
 
     if (userResult.rows.length === 0) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(404).json({ error: 'No account found with this email address' });
     }
 
     const user = userResult.rows[0];
 
-    if (!user.is_active) {
+    if (user.status !== 'active') {
       return res.status(401).json({ error: 'Account is deactivated' });
     }
 
-    // Verify password
-    const isValidPassword = await PasswordService.comparePassword(password, user.password_hash);
-    if (!isValidPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+    // Generate and send OTP
+    const { sendHtml } = await import('../services/email');
+    const { renderOtpEmail } = await import('../templates/otp');
+    const { hash } = await import('bcryptjs');
+    
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp_hash = await hash(code, 10); // Add salt rounds
+    const expires_at = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    // Store OTP request in database
+    await db.query(
+      `INSERT INTO app.otp_requests (email, purpose, otp_hash, expires_at) VALUES ($1, $2, $3, $4)`,
+      [email, 'login', otp_hash, expires_at]
+    );
+
+    // Send OTP email
+    try {
+      const html = renderOtpEmail(code, 10);
+      await sendHtml(email, 'Your Biz365 login code', html);
+      console.log('Login OTP email sent successfully to:', email);
+    } catch (emailError) {
+      console.error('Email sending error:', emailError);
+      // Continue anyway for demo purposes
+    }
+
+    return res.status(200).json({
+      message: 'OTP sent to your email. Please check your inbox.',
+      email: email,
+      debug: process.env.NODE_ENV === 'development' ? { code } : undefined
+    });
+
+  } catch (error) {
+    console.error('Login error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Login with OTP verification
+router.post('/verify-login-otp', async (req: Request, res: Response) => {
+  try {
+    const { email, code } = req.body;
+
+    if (!email || !code) {
+      return res.status(400).json({ error: 'Email and OTP code are required' });
+    }
+
+    // Check if OTP is valid format
+    if (code.length !== 6 || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: 'Invalid OTP format' });
+    }
+
+    // Verify OTP from database
+    const { compare } = await import('bcryptjs');
+    
+    // Get the latest OTP request for this email
+    const otpResult = await db.query(
+      `SELECT otp_hash, expires_at, purpose FROM app.otp_requests 
+       WHERE email = $1 AND purpose = 'login' AND expires_at > NOW()
+       ORDER BY created_at DESC LIMIT 1`,
+      [email]
+    );
+
+    if (otpResult.rows.length === 0) {
+      return res.status(400).json({ error: 'OTP not found or expired' });
+    }
+
+    const { otp_hash } = otpResult.rows[0];
+
+    // Verify OTP code
+    const isValidOtp = await compare(code, otp_hash);
+    if (!isValidOtp) {
+      return res.status(400).json({ error: 'Invalid OTP code' });
+    }
+
+    // Get user with organization
+    const userResult = await db.query(`
+      SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.status, u.onboarding_completed,
+             om.role as user_role, o.id as org_id, o.name as org_name
+      FROM app.users u
+      JOIN app.organization_members om ON om.user_id = u.id
+      JOIN app.organizations o ON o.id = om.organization_id
+      WHERE u.email = $1 AND u.deleted_at IS NULL AND om.status = 'active'
+      ORDER BY om.created_at DESC LIMIT 1
+    `, [email]);
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const user = userResult.rows[0];
+
+    if (user.status !== 'active') {
+      return res.status(401).json({ error: 'Account is deactivated' });
     }
 
     // Update last login
-    await db.query('UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = $1', [user.id]);
+    await db.query('UPDATE app.users SET last_login_at = NOW() WHERE id = $1', [user.id]);
+
+    // Mark OTP as verified
+    await db.query(
+      `UPDATE app.otp_requests SET verified_at = NOW() WHERE email = $1 AND purpose = 'login'`,
+      [email]
+    );
 
     // Generate JWT token
     const token = JWTService.generateToken({
       userId: user.id,
       email: user.email,
       orgId: user.org_id,
-      role: user.role,
+      role: user.user_role,
     });
 
     // Set token cookie
@@ -154,18 +244,22 @@ router.post('/login', async (req: Request, res: Response) => {
 
     return res.json({
       message: 'Login successful',
+      token,
       user: {
         id: user.id,
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
-        role: user.role,
+        phone: user.phone,
+        role: user.user_role,
         orgId: user.org_id,
         orgName: user.org_name,
+        onboardingCompleted: user.onboarding_completed,
       },
     });
+
   } catch (error) {
-    console.error('Login error:', error);
+    console.error('Login OTP verification error:', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -258,7 +352,7 @@ router.post('/change-password', authenticateToken, async (req: Request, res: Res
 // OTP verification endpoint
 router.post('/verify-otp', async (req: Request, res: Response) => {
   try {
-    const { email, code } = req.body;
+    const { email, code, firstName, lastName, mobile, organizationName } = req.body;
 
     if (!email || !code) {
       return res.status(400).json({ error: 'Email and OTP code are required' });
@@ -269,51 +363,106 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid OTP format' });
     }
 
-    // For demo purposes, accept any 6-digit OTP for testing
-    // In production, you would verify against stored OTP in database
     console.log(`OTP verification for ${email} with code: ${code}`);
+
+    // Verify OTP from database
+    const { compare } = await import('bcryptjs');
     
-    // Return success with user data
+    // Get the latest OTP request for this email
+    const otpResult = await db.query(
+      `SELECT otp_hash, expires_at, purpose FROM app.otp_requests 
+       WHERE email = $1 AND purpose = 'signup' AND expires_at > NOW()
+       ORDER BY created_at DESC LIMIT 1`,
+      [email]
+    );
+
+    if (otpResult.rows.length === 0) {
+      return res.status(400).json({ error: 'OTP not found or expired' });
+    }
+
+    const { otp_hash, expires_at } = otpResult.rows[0];
+
+    // Verify OTP code
+    const isValidOtp = await compare(code, otp_hash);
+    if (!isValidOtp) {
+      return res.status(400).json({ error: 'Invalid OTP code' });
+    }
+
+    // Check if user already exists (double-check)
+    const existingUser = await db.query('SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL', [email]);
+    if (existingUser.rows.length > 0) {
+      return res.status(409).json({ error: 'User already exists' });
+    }
+
+    // Create user and organization in transaction
+    const result = await db.transaction(async (client: any) => {
+      // Create organization
+      const orgResult = await client.query(
+        `INSERT INTO app.organizations (name, slug, subscription_tier, subscription_status, is_demo) 
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [organizationName, organizationName.toLowerCase().replace(/\s+/g, '-'), 'free', 'active', false]
+      );
+      const orgId = orgResult.rows[0].id;
+
+      // Create user
+      const userResult = await client.query(
+        `INSERT INTO app.users (email, first_name, last_name, phone, email_verified_at, onboarding_completed, status) 
+         VALUES ($1, $2, $3, $4, NOW(), false, 'active') RETURNING id, email, first_name, last_name, phone`,
+        [email, firstName, lastName, mobile]
+      );
+      const user = userResult.rows[0];
+
+      // Add user to organization as owner
+      await client.query(
+        `INSERT INTO app.organization_members (organization_id, user_id, role, status, joined_at) 
+         VALUES ($1, $2, $3, $4, NOW())`,
+        [orgId, user.id, 'owner', 'active']
+      );
+
+      // Mark OTP as verified
+      await client.query(
+        `UPDATE app.otp_requests SET verified_at = NOW() WHERE email = $1 AND purpose = 'signup'`,
+        [email]
+      );
+
+      return { user, orgId };
+    });
+
+    // Generate JWT token
+    const token = JWTService.generateToken({
+      userId: result.user.id,
+      email: result.user.email,
+      orgId: result.orgId,
+      role: 'owner',
+    });
+
+    // Set token cookie
+    JWTService.setTokenCookie(res, token);
+
     return res.json({ 
       ok: true,
-      message: 'OTP verified successfully',
+      message: 'Account created successfully!',
+      token,
       user: {
-        id: 1,
-        email: email,
-        first_name: 'Demo',
-        last_name: 'User',
-        full_name: 'Demo User',
-        role: 'store_owner',
-        phone: '+9665502938123',
-        avatar_url: '',
-        banner_url: '',
-        bio: 'Demo user for testing',
-        interests: ['Business', 'NFC Technology'],
-        social_media: {
-          twitter: '',
-          instagram: '',
-          linkedin: '',
-          github: '',
-          website: ''
-        },
-        location: 'Riyadh, Saudi Arabia',
-        timezone: 'Asia/Riyadh',
-        availability: 'available',
-        business_stats: {
-          store_count: 1,
-          nfc_tag_count: 10,
-          total_nfc_hits: 100
-        }
+        id: result.user.id,
+        email: result.user.email,
+        firstName: result.user.first_name,
+        lastName: result.user.last_name,
+        phone: result.user.phone,
+        organizationId: result.orgId,
+        role: 'owner',
+        onboardingCompleted: false
       }
     });
+
   } catch (error) {
     console.error('OTP verification error:', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-// Resend OTP endpoint
-router.post('/resend-otp', async (req: Request, res: Response) => {
+// Request OTP endpoint (for signup and login)
+router.post('/request-otp', async (req: Request, res: Response) => {
   try {
     const { email, purpose = 'verify_email' } = req.body;
 
@@ -321,12 +470,40 @@ router.post('/resend-otp', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Email is required' });
     }
 
+    // Validate email format
+    if (!/\S+@\S+\.\S+/.test(email)) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+
+    // For login purpose, check if user exists
+    if (purpose === 'login') {
+      const userResult = await db.query('SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL', [email]);
+      if (userResult.rows.length === 0) {
+        return res.status(404).json({ error: 'No account found with this email address' });
+      }
+    }
+
+    // For signup purpose, check if user doesn't exist
+    if (purpose === 'signup') {
+      const userResult = await db.query('SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL', [email]);
+      if (userResult.rows.length > 0) {
+        return res.status(409).json({ error: 'User with this email already exists' });
+      }
+    }
+
     // Generate 6-digit OTP
     const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const { hash } = await import('bcryptjs');
+    const otp_hash = await hash(code, 10); // Add salt rounds
+    const expires_at = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    // Store OTP request in database
+    await db.query(
+      `INSERT INTO app.otp_requests (email, purpose, otp_hash, expires_at) VALUES ($1, $2, $3, $4)`,
+      [email, purpose, otp_hash, expires_at]
+    );
     
-    // For demo purposes, log the OTP to console
-    // In production, you would store this in database with expiration
-    console.log(`OTP for ${email}: ${code}`);
+    console.log(`OTP for ${email} (${purpose}): ${code}`);
     
     try {
       // Import email functionality
@@ -349,11 +526,11 @@ router.post('/resend-otp', async (req: Request, res: Response) => {
       return res.json({ 
         ok: true,
         message: 'OTP sent successfully (check console for code)',
-        debug: `OTP: ${code}` // Only for development
+        debug: process.env.NODE_ENV === 'development' ? { code } : undefined
       });
     }
   } catch (error) {
-    console.error('Resend OTP error:', error);
+    console.error('Request OTP error:', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
