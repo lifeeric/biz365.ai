@@ -3,7 +3,7 @@
  * PostgreSQL database connection system using pg library
  */
 
-import { Pool, PoolClient, QueryResult } from 'pg';
+import { Pool, PoolClient, QueryResult as PGQueryResult } from 'pg';
 import { env } from '../config/env';
 
 export interface DatabaseConfig {
@@ -12,14 +12,12 @@ export interface DatabaseConfig {
   database: string;
   user: string;
   password: string;
-  ssl?: boolean;
+  ssl?: boolean | { rejectUnauthorized: boolean };
   maxConnections?: number;
 }
 
-export interface DatabaseClient extends PoolClient {
-  query(text: string, params?: any[]): Promise<QueryResult>;
-  release(): void;
-}
+export type QueryResult = PGQueryResult;
+export type DatabaseClient = PoolClient;
 
 class DatabaseConnection {
   private static instance: DatabaseConnection;

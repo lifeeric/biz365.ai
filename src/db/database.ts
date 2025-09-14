@@ -9,13 +9,16 @@ import { config } from 'dotenv';
 // Load environment variables
 config();
 
-// Use the new database connection
-export const pool = db;
+// Export the PostgreSQL pool for compatibility
+export const pool = db.getPool();
+
+// Get pool reference for internal use
+const pgPool = db.getPool();
 
 /**
  * Execute a query with error handling
  */
-export async function query(text: string, params: any[] = []): Promise<QueryResult<any>> {
+export async function query(text: string, params: any[] = []): Promise<QueryResult> {
   const start = Date.now();
   try {
     const res = await db.query(text, params);
@@ -61,9 +64,9 @@ export async function testConnection() {
       timestamp: result.rows[0]?.current_time || new Date().toISOString(),
       version: result.rows[0]?.postgres_version || 'PostgreSQL Database',
       pool: {
-        totalCount: pool.totalCount,
-        idleCount: pool.idleCount,
-        waitingCount: pool.waitingCount
+        totalCount: pgPool.totalCount,
+        idleCount: pgPool.idleCount,
+        waitingCount: pgPool.waitingCount
       }
     };
   } catch (error: any) {
@@ -109,9 +112,9 @@ export async function getHealthStatus() {
       database_size: sizeResult.rows[0].database_size,
       active_connections: parseInt(connResult.rows[0].active_connections),
       pool_stats: {
-        total: pool.totalCount,
-        idle: pool.idleCount,
-        waiting: pool.waitingCount
+        total: pgPool.totalCount,
+        idle: pgPool.idleCount,
+        waiting: pgPool.waitingCount
       },
       entity_counts: tableCounts.rows[0],
       timestamp: new Date().toISOString()
