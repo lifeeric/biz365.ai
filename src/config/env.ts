@@ -31,7 +31,15 @@ export const env = {
   appUrl: process.env.PUBLIC_APP_URL ?? `https://${process.env.APP_SUBDOMAIN}.${process.env.BASE_DOMAIN}`,
   adminUrl: process.env.PUBLIC_ADMIN_URL ?? `https://${process.env.ADMIN_SUBDOMAIN}.${process.env.BASE_DOMAIN}`,
 
-  corsOrigins: parseCors(process.env.FRONTEND_ORIGINS) ?? ['http://localhost:3000'],
+  corsOrigins: parseCors(process.env.FRONTEND_ORIGINS).length > 0 
+    ? parseCors(process.env.FRONTEND_ORIGINS) 
+    : [
+        'http://localhost:3000',
+        'https://biz365.ai',
+        'https://app.biz365.ai',
+        'https://admin.biz365.ai',
+        'https://get.biz365.ai'
+      ],
 
   jwtCookieName: process.env.JWT_COOKIE_NAME || 'session',
   jwtSecret: required('JWT_SECRET'),
