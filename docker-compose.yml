@@ -29,6 +29,12 @@ services:
       - EMAIL_FROM_NAME=BIZ365
       - EMAIL_FROM_ADDRESS=noreply@biz365.ai
       - BASE_DOMAIN=biz365.ai
+      - PUBLIC_API_URL=https://api.biz365.ai
+      - PUBLIC_APP_URL=https://app.biz365.ai
+      - PUBLIC_ADMIN_URL=https://admin.biz365.ai
+      - API_SUBDOMAIN=api
+      - APP_SUBDOMAIN=app
+      - ADMIN_SUBDOMAIN=admin
     ports:
       - "3000:3000"
     depends_on:
