@@ -59,15 +59,15 @@ router.post('/request-otp', async (req: Request, res: Response) => {
       return res.status(400).json({ ok: false, error: 'Valid email is required' });
     }
     
-    // Check rate limiting
-    const rateLimit = await checkRateLimit(email, purpose, 'send');
-    if (!rateLimit.allowed) {
-      return res.status(429).json({ 
-        ok: false, 
-        code: 'cooldown', 
-        secondsRemaining: rateLimit.secondsRemaining 
-      });
-    }
+    // Rate limiting disabled for better user experience
+    // const rateLimit = await checkRateLimit(email, purpose, 'send');
+    // if (!rateLimit.allowed) {
+    //   return res.status(429).json({ 
+    //     ok: false, 
+    //     code: 'cooldown', 
+    //     secondsRemaining: rateLimit.secondsRemaining 
+    //   });
+    // }
     
     // For login: require user exists
     if (purpose === 'login') {
@@ -158,10 +158,11 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     const otpRecord = otpResult.rows[0];
     
+    // Rate limiting disabled for better user experience
     // Check if too many attempts
-    if (otpRecord.attempts >= OTP_VERIFY_LIMIT) {
-      return res.status(429).json({ ok: false, code: 'too_many_attempts' });
-    }
+    // if (otpRecord.attempts >= OTP_VERIFY_LIMIT) {
+    //   return res.status(429).json({ ok: false, code: 'too_many_attempts' });
+    // }
     
     // Verify the code
     const isValid = await bcrypt.compare(code, otpRecord.otp_hash);
