@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { JWTService, authenticateToken } from '../lib/jwt';
 import { PasswordService } from '../lib/password';
 import Database from '../lib/database';
-import bcrypt from 'bcryptjs';
+import * as bcrypt from 'bcryptjs';
 import { sendHtml } from '../services/email';
 import { renderOtpEmail } from '../templates/otp';
 
