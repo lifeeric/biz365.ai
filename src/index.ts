@@ -156,12 +156,48 @@ process.on('SIGINT', async () => {
   }
 });
 
-// Start server
-app.listen(PORT, HOST, () => {
-  console.log(`🚀 Biz365 API server running on http://${HOST}:${PORT}`);
-  console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`🔗 API Base URL: ${process.env.API_BASE_URL || `http://localhost:${PORT}`}`);
-  console.log(`🌐 Allowed Origins: ${allowedOrigins.join(', ')}`);
-});
+// Test database connection on startup
+async function testDatabaseConnection() {
+  console.log("🔍 Testing database connection on startup...");
+  console.log("DATABASE_URL:", process.env.DATABASE_URL);
+  console.log("DB_HOST:", process.env.DB_HOST);
+  console.log("DB_PORT:", process.env.DB_PORT);
+  console.log("DB_NAME:", process.env.DB_NAME);
+  console.log("DB_USER:", process.env.DB_USER);
+  
+  try {
+    const Database = (await import('./lib/database')).default;
+    await Database.query('SELECT 1 as test');
+    console.log("✅ Database connection successful!");
+    return true;
+  } catch (error: any) {
+    console.error("❌ Database connection failed:");
+    console.error("Error message:", error.message);
+    console.error("Error code:", error.code);
+    console.error("Error detail:", error.detail);
+    console.error("Error hint:", error.hint);
+    console.error("Full error:", error);
+    return false;
+  }
+}
+
+// Start server with database connection test
+async function startServer() {
+  const dbConnected = await testDatabaseConnection();
+  
+  if (!dbConnected) {
+    console.log("⚠️  Starting server anyway - database will be tested on each request");
+  }
+  
+  app.listen(PORT, HOST, () => {
+    console.log(`🚀 Biz365 API server running on http://${HOST}:${PORT}`);
+    console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
+    console.log(`🔗 API Base URL: ${process.env.API_BASE_URL || `http://localhost:${PORT}`}`);
+    console.log(`🌐 Allowed Origins: ${allowedOrigins.join(', ')}`);
+    console.log(`🗄️  Database Status: ${dbConnected ? 'Connected' : 'Failed - will retry on requests'}`);
+  });
+}
+
+startServer().catch(console.error);
 
 export default app;
