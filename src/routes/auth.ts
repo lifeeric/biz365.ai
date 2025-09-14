@@ -79,7 +79,7 @@ router.post('/request-otp', async (req: Request, res: Response) => {
     // For signup: require user does NOT exist
     if (purpose === 'signup') {
       const userResult = await db.query(
-        'SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL',
+        'SELECT id FROM app.users WHERE email = $1',
         [email]
       );
       
