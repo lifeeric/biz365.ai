@@ -68,6 +68,14 @@ export const env = {
     fromAddress: required('EMAIL_FROM_ADDRESS'),
   },
 
+  // OTP Configuration
+  otp: {
+    windowSec: Number(process.env.OTP_WINDOW_SEC) || 600, // 10 minutes
+    resendWindowSec: Number(process.env.OTP_RESEND_WINDOW_SEC) || 45, // 45 seconds
+    sendLimit: Number(process.env.OTP_SEND_LIMIT) || 3, // 3 sends per window
+    verifyLimit: Number(process.env.OTP_VERIFY_LIMIT) || 5, // 5 verify attempts
+  },
+
           openaiKey: process.env.OPENAI_API_KEY ?? '',
           openaiModel: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
 
