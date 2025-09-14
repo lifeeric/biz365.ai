@@ -26,7 +26,7 @@ async function checkRateLimit(email: string, action: 'send' | 'verify'): Promise
       SELECT COUNT(*) as count, MAX(created_at) as last_attempt
       FROM app.otp_requests 
       WHERE email = $1 AND purpose = $2 AND created_at > NOW() - INTERVAL '${windowMs / 1000} seconds'
-    `, [email, action === 'send' ? 'login' : 'verify']);
+    `, [email, action === 'send' ? 'login' : 'login']);
     
     const count = parseInt(result.rows[0].count);
     const lastAttempt = result.rows[0].last_attempt;
@@ -140,9 +140,9 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // Get latest unexpired OTP for this email
     const otpResult = await db.query(`
-      SELECT id, email, purpose, otp_hash, expires_at, attempts, verified_at
+      SELECT id, email, purpose, otp_hash, expires_at, attempts
       FROM app.otp_requests 
-      WHERE email = $1 AND expires_at > NOW() AND verified_at IS NULL
+      WHERE email = $1 AND expires_at > NOW()
       ORDER BY created_at DESC 
       LIMIT 1
     `, [email]);
@@ -172,10 +172,9 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       return res.status(400).json({ ok: false, code: 'invalid_or_expired' });
     }
     
-    // Mark OTP as verified
+    // Mark OTP as used by deleting it (since no verified_at column exists)
     await db.query(`
-      UPDATE app.otp_requests 
-      SET verified_at = NOW() 
+      DELETE FROM app.otp_requests 
       WHERE id = $1
     `, [otpRecord.id]);
     
@@ -184,15 +183,15 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       // Update user login time and email verification
       await db.query(`
         UPDATE app.users 
-        SET last_login_at = NOW(), 
+        SET last_login = NOW(), 
             email_verified_at = COALESCE(email_verified_at, NOW())
         WHERE email = $1
       `, [email]);
       
       // Get user data
       const userResult = await db.query(`
-        SELECT id, email, first_name, last_name, mobile, organization_name, 
-               email_verified_at, created_at, last_login_at
+        SELECT id, email, first_name, last_name, name, 
+               email_verified_at, created_at, last_login
         FROM app.users 
         WHERE email = $1 AND deleted_at IS NULL
       `, [email]);
@@ -207,7 +206,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       const token = JWTService.generateToken({
         userId: user.id.toString(),
         email: user.email,
-        orgId: user.organization_name,
+        orgId: user.name || 'default',
         role: 'user'
       });
       
@@ -222,11 +221,10 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
           email: user.email,
           firstName: user.first_name,
           lastName: user.last_name,
-          mobile: user.mobile,
-          organizationName: user.organization_name,
+          name: user.name,
           emailVerified: !!user.email_verified_at,
           createdAt: user.created_at,
-          lastLoginAt: user.last_login_at
+          lastLoginAt: user.last_login
         }
       });
     }
@@ -293,8 +291,8 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // Find user
     const userResult = await db.query(`
-      SELECT id, email, password_hash, first_name, last_name, mobile, organization_name,
-             email_verified_at, created_at, last_login_at
+      SELECT id, email, password_hash, first_name, last_name, name,
+             email_verified_at, created_at, last_login
       FROM app.users 
       WHERE email = $1 AND deleted_at IS NULL
     `, [email]);
@@ -314,7 +312,7 @@ router.post('/login', async (req: Request, res: Response) => {
     // Update last login
     await db.query(`
       UPDATE app.users 
-      SET last_login_at = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
+      SET last_login = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
       WHERE id = $1
     `, [user.id]);
 
@@ -322,7 +320,7 @@ router.post('/login', async (req: Request, res: Response) => {
     const token = JWTService.generateToken({
       userId: user.id.toString(),
       email: user.email,
-      orgId: user.organization_name,
+      orgId: user.name || 'default',
       role: 'user'
     });
 
@@ -337,11 +335,10 @@ router.post('/login', async (req: Request, res: Response) => {
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
-        mobile: user.mobile,
-        organizationName: user.organization_name,
+        name: user.name,
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
-        lastLoginAt: user.last_login_at
+        lastLoginAt: user.last_login
       }
     });
   } catch (error) {
@@ -392,19 +389,18 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid OTP' });
     }
 
-    // Mark as verified
+    // Mark as used by deleting the OTP
     await db.query(`
-      UPDATE app.otp_requests 
-      SET verified_at = NOW() 
+      DELETE FROM app.otp_requests 
       WHERE id = $1
     `, [otpRecord.id]);
 
     // Update user
     const userResult = await db.query(`
       UPDATE app.users 
-      SET last_login_at = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
+      SET last_login = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
       WHERE email = $1
-      RETURNING id, email, first_name, last_name, mobile, organization_name, email_verified_at, created_at, last_login_at
+      RETURNING id, email, first_name, last_name, name, email_verified_at, created_at, last_login
     `, [email]);
 
     if (userResult.rows.length === 0) {
@@ -417,7 +413,7 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
     const token = JWTService.generateToken({
       userId: user.id.toString(),
       email: user.email,
-      orgId: user.organization_name,
+      orgId: user.name || 'default',
       role: 'user'
     });
 
@@ -431,11 +427,10 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
-        mobile: user.mobile,
-        organizationName: user.organization_name,
+        name: user.name,
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
-        lastLoginAt: user.last_login_at
+        lastLoginAt: user.last_login
       }
     });
   } catch (error) {
@@ -462,8 +457,8 @@ router.get('/me', authenticateToken, async (req: Request, res: Response) => {
     const userId = (req as any).userId;
     
     const userResult = await db.query(`
-      SELECT id, email, first_name, last_name, mobile, organization_name,
-             email_verified_at, created_at, last_login_at
+      SELECT id, email, first_name, last_name, name,
+             email_verified_at, created_at, last_login
       FROM app.users 
       WHERE id = $1 AND deleted_at IS NULL
     `, [userId]);
@@ -480,11 +475,10 @@ router.get('/me', authenticateToken, async (req: Request, res: Response) => {
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
-        mobile: user.mobile,
-        organizationName: user.organization_name,
+        name: user.name,
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
-        lastLoginAt: user.last_login_at
+        lastLoginAt: user.last_login
       }
     });
   } catch (error) {
