@@ -74,7 +74,7 @@ Write-Host "`n5. Testing rate limiting..." -ForegroundColor Yellow
 Write-Host "   Making multiple requests to test rate limiting..." -ForegroundColor White
 
 for ($i = 1; $i -le 5; $i++) {
-    Write-Host "   Request $i:" -ForegroundColor White
+    Write-Host "   Request $($i):" -ForegroundColor White
     try {
         $rateLimitBody = @{
             email = "ratelimit@test.com"
