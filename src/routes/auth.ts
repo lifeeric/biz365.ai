@@ -236,12 +236,12 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       const email = otpRecord.email;
       const emailName = email.split('@')[0];
       
-      // Create user account
+      // Create user account (name will be auto-synced by trigger)
       const userResult = await db.query(`
-        INSERT INTO app.users (email, first_name, last_name, name, email_verified_at, created_at)
-        VALUES ($1, $2, $3, $4, NOW(), NOW())
+        INSERT INTO app.users (email, first_name, last_name, email_verified_at, created_at)
+        VALUES ($1, $2, $3, NOW(), NOW())
         RETURNING id, email, first_name, last_name, name, email_verified_at, created_at, last_login
-      `, [email, emailName, 'User', emailName]);
+      `, [email, emailName, 'User']);
       
       if (userResult.rows.length === 0) {
         return res.status(500).json({ ok: false, error: 'Failed to create user account' });
