@@ -229,8 +229,52 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       });
     }
     
-    // For signup purpose, just return success (user creation handled elsewhere)
-    return res.json({ ok: true, message: 'OTP verified successfully' });
+    // For signup purpose, create the user account
+    if (otpRecord.purpose === 'signup') {
+      // Get the pending user data from the request (this would need to be stored temporarily)
+      // For now, we'll extract basic info from the email
+      const email = otpRecord.email;
+      const emailName = email.split('@')[0];
+      
+      // Create user account
+      const userResult = await db.query(`
+        INSERT INTO app.users (email, first_name, last_name, name, email_verified_at, created_at)
+        VALUES ($1, $2, $3, $4, NOW(), NOW())
+        RETURNING id, email, first_name, last_name, name, email_verified_at, created_at, last_login
+      `, [email, emailName, 'User', emailName]);
+      
+      if (userResult.rows.length === 0) {
+        return res.status(500).json({ ok: false, error: 'Failed to create user account' });
+      }
+      
+      const user = userResult.rows[0];
+      
+      // Generate JWT token
+      const token = JWTService.generateToken({
+        userId: user.id.toString(),
+        email: user.email,
+        orgId: user.name || 'default',
+        role: 'user'
+      });
+      
+      // Set JWT cookie
+      JWTService.setTokenCookie(res, token);
+      
+      return res.json({
+        ok: true,
+        token,
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.first_name,
+          lastName: user.last_name,
+          name: user.name,
+          emailVerified: !!user.email_verified_at,
+          createdAt: user.created_at,
+          lastLoginAt: user.last_login
+        }
+      });
+    }
     
   } catch (error) {
     console.error('Verify OTP error:', error);
