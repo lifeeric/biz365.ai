@@ -26,11 +26,12 @@ pool.query('SELECT 1')
     console.error('Error code:', err.code);
     console.error('Error detail:', err.detail);
     console.error('Error hint:', err.hint);
-    console.error('Full error:', err);
+    console.error('Full error:', JSON.stringify(err, null, 2));
+    console.error('Stack trace:', err.stack);
     console.log('⏳ Database not ready yet, retrying in 2 seconds...');
     process.exit(1);
   });
-" 2>/dev/null; do
+"; do
   sleep 2
 done
 
