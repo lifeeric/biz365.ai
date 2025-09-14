@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { JWTService, authenticateToken } from '../lib/jwt';
 import { PasswordService } from '../lib/password';
 import Database from '../lib/database';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { sendHtml } from '../services/email';
 import { renderOtpEmail } from '../templates/otp';
 
@@ -205,9 +205,10 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       
       // Generate JWT token
       const token = JWTService.generateToken({
-        userId: user.id,
+        userId: user.id.toString(),
         email: user.email,
-        organizationName: user.organization_name
+        orgId: user.organization_name,
+        role: 'user'
       });
       
       // Set JWT cookie
@@ -305,7 +306,7 @@ router.post('/login', async (req: Request, res: Response) => {
     const user = userResult.rows[0];
 
     // Verify password
-    const isValidPassword = await PasswordService.verifyPassword(password, user.password_hash);
+    const isValidPassword = await PasswordService.comparePassword(password, user.password_hash);
     if (!isValidPassword) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
@@ -319,9 +320,10 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // Generate JWT token
     const token = JWTService.generateToken({
-      userId: user.id,
+      userId: user.id.toString(),
       email: user.email,
-      organizationName: user.organization_name
+      orgId: user.organization_name,
+      role: 'user'
     });
 
     // Set JWT cookie
@@ -413,9 +415,10 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
 
     // Generate JWT
     const token = JWTService.generateToken({
-      userId: user.id,
+      userId: user.id.toString(),
       email: user.email,
-      organizationName: user.organization_name
+      orgId: user.organization_name,
+      role: 'user'
     });
 
     JWTService.setTokenCookie(res, token);
@@ -509,7 +512,7 @@ router.post('/change-password', authenticateToken, async (req: Request, res: Res
     }
 
     // Verify current password
-    const isValidPassword = await PasswordService.verifyPassword(
+    const isValidPassword = await PasswordService.comparePassword(
       currentPassword, 
       userResult.rows[0].password_hash
     );
