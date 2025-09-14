@@ -55,15 +55,15 @@ export async function closePool(): Promise<void> {
  */
 export async function testConnection() {
   try {
-    const result = await query('SELECT NOW() as current_time, version() as database_version');
+    const result = await query('SELECT NOW() as current_time, version() as postgres_version');
     return {
       connected: true,
       timestamp: result.rows[0]?.current_time || new Date().toISOString(),
-      version: result.rows[0]?.database_version || 'Biz365 Database v1.0',
+      version: result.rows[0]?.postgres_version || 'PostgreSQL Database',
       pool: {
-        totalCount: 1,
-        idleCount: 0,
-        waitingCount: 0
+        totalCount: pool.totalCount,
+        idleCount: pool.idleCount,
+        waitingCount: pool.waitingCount
       }
     };
   } catch (error: any) {
@@ -82,29 +82,36 @@ export async function getHealthStatus() {
     // Test basic connectivity
     await query('SELECT 1');
     
-    // Get database size (mock for now)
-    const sizeResult = { rows: [{ database_size: '10 MB' }] };
+    // Get database size
+    const sizeResult = await query(`
+      SELECT pg_size_pretty(pg_database_size(current_database())) as database_size
+    `);
     
-    // Get connection count (mock for now)
-    const connResult = { rows: [{ active_connections: '1' }] };
+    // Get connection count
+    const connResult = await query(`
+      SELECT count(*) as active_connections 
+      FROM pg_stat_activity 
+      WHERE state = 'active'
+    `);
     
-    // Get table counts for key entities (mock for now)
-    const tableCounts = { rows: [{
-      organizations: 1,
-      users: 0,
-      stores: 0,
-      nfc_tags: 0,
-      campaigns: 0
-    }] };
+    // Get table counts for key entities
+    const tableCounts = await query(`
+      SELECT 
+        (SELECT count(*) FROM app.organizations WHERE deleted_at IS NULL) as organizations,
+        (SELECT count(*) FROM app.users WHERE deleted_at IS NULL) as users,
+        (SELECT count(*) FROM app.stores WHERE deleted_at IS NULL) as stores,
+        (SELECT count(*) FROM app.nfc_tags WHERE deleted_at IS NULL) as nfc_tags,
+        (SELECT count(*) FROM app.campaigns WHERE deleted_at IS NULL) as campaigns
+    `);
     
     return {
       status: 'healthy',
       database_size: sizeResult.rows[0].database_size,
       active_connections: parseInt(connResult.rows[0].active_connections),
       pool_stats: {
-        total: 1,
-        idle: 0,
-        waiting: 0
+        total: pool.totalCount,
+        idle: pool.idleCount,
+        waiting: pool.waitingCount
       },
       entity_counts: tableCounts.rows[0],
       timestamp: new Date().toISOString()

@@ -1,8 +1,9 @@
 /**
  * BIZ365 DATABASE CONNECTION
- * Generic database connection system (replaces pg)
+ * PostgreSQL database connection system using pg library
  */
 
+import { Pool, PoolClient, QueryResult } from 'pg';
 import { env } from '../config/env';
 
 export interface DatabaseConfig {
@@ -15,21 +16,15 @@ export interface DatabaseConfig {
   maxConnections?: number;
 }
 
-export interface QueryResult {
-  rows: any[];
-  rowCount: number;
-  fields?: any[];
-}
-
-export interface DatabaseClient {
+export interface DatabaseClient extends PoolClient {
   query(text: string, params?: any[]): Promise<QueryResult>;
-  release?(): void;
+  release(): void;
 }
 
 class DatabaseConnection {
   private static instance: DatabaseConnection;
   private config: DatabaseConfig;
-  private connection: any = null;
+  private pool: Pool;
 
   private constructor() {
     this.config = {
@@ -38,9 +33,34 @@ class DatabaseConnection {
       database: env.dbName || 'biz365',
       user: env.dbUser || 'biz365_user',
       password: env.dbPassword || '',
-      ssl: env.nodeEnv === 'production',
+      ssl: env.nodeEnv === 'production' ? { rejectUnauthorized: false } : false,
       maxConnections: 20
     };
+
+    // Create PostgreSQL connection pool
+    this.pool = new Pool({
+      host: this.config.host,
+      port: this.config.port,
+      database: this.config.database,
+      user: this.config.user,
+      password: this.config.password,
+      ssl: this.config.ssl,
+      max: this.config.maxConnections,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 2000,
+      statement_timeout: 30000,
+      query_timeout: 25000,
+    });
+
+    // Handle pool errors
+    this.pool.on('error', (err: Error, client: PoolClient) => {
+      console.error('Unexpected error on idle client', err);
+      process.exit(-1);
+    });
+
+    this.pool.on('connect', (client: PoolClient) => {
+      console.log('New client connected to PostgreSQL database');
+    });
   }
 
   public static getInstance(): DatabaseConnection {
@@ -52,7 +72,7 @@ class DatabaseConnection {
 
   public async connect(): Promise<void> {
     try {
-      console.log("🔍 Connecting to database...");
+      console.log("🔍 Connecting to PostgreSQL database...");
       console.log("Database config:", {
         host: this.config.host,
         port: this.config.port,
@@ -61,84 +81,64 @@ class DatabaseConnection {
         ssl: this.config.ssl
       });
 
-      // For now, we'll create a mock connection
-      // You can replace this with your preferred database driver
-      this.connection = {
-        connected: true,
-        config: this.config
-      };
+      // Test the connection
+      const client = await this.pool.connect();
+      await client.query('SELECT 1');
+      client.release();
 
-      console.log("✅ Database connection successful!");
+      console.log("✅ PostgreSQL database connection successful!");
     } catch (error: any) {
-      console.error("❌ Database connection failed:");
+      console.error("❌ PostgreSQL database connection failed:");
       console.error("Error message:", error.message);
       console.error("Error code:", error.code);
+      console.error("Error detail:", error.detail);
+      console.error("Error hint:", error.hint);
       throw error;
     }
   }
 
   public async query(text: string, params: any[] = []): Promise<QueryResult> {
-    if (!this.connection) {
-      await this.connect();
-    }
-
     try {
-      console.log("🔍 Executing query:", text.substring(0, 100));
+      console.log("🔍 Executing PostgreSQL query:", text.substring(0, 100));
       
-      // Mock query result - replace with actual database query
-      const mockResult = {
-        rows: [],
-        rowCount: 0,
-        fields: []
-      };
-
-      // Handle specific queries
-      if (text.includes('SELECT 1') || text.includes('SELECT NOW()')) {
-        mockResult.rows = [{ result: 1, current_time: new Date().toISOString() }];
-        mockResult.rowCount = 1;
-      } else if (text.includes('SELECT version()')) {
-        mockResult.rows = [{ version: 'Biz365 Database v1.0' }];
-        mockResult.rowCount = 1;
-      }
-
-      console.log("✅ Query executed successfully!");
-      return mockResult;
+      const result = await this.pool.query(text, params);
+      
+      console.log("✅ PostgreSQL query executed successfully!");
+      return result;
     } catch (error: any) {
-      console.error("❌ Query execution failed:");
+      console.error("❌ PostgreSQL query execution failed:");
       console.error("Error message:", error.message);
+      console.error("Error code:", error.code);
       console.error("Query:", text);
       throw error;
     }
   }
 
   public async getClient(): Promise<DatabaseClient> {
-    if (!this.connection) {
-      await this.connect();
-    }
-    return this.connection;
+    return await this.pool.connect();
   }
 
   public async transaction<T>(callback: (client: DatabaseClient) => Promise<T>): Promise<T> {
     const client = await this.getClient();
     try {
-      // Mock transaction begin
-      console.log("🔄 Starting transaction");
+      console.log("🔄 Starting PostgreSQL transaction");
+      await client.query('BEGIN');
       const result = await callback(client);
-      // Mock transaction commit
-      console.log("✅ Transaction committed");
+      await client.query('COMMIT');
+      console.log("✅ PostgreSQL transaction committed");
       return result;
     } catch (error) {
-      // Mock transaction rollback
-      console.log("❌ Transaction rolled back");
+      await client.query('ROLLBACK');
+      console.log("❌ PostgreSQL transaction rolled back");
       throw error;
+    } finally {
+      client.release();
     }
   }
 
   public async close(): Promise<void> {
-    if (this.connection) {
-      console.log("🔌 Closing database connection");
-      this.connection = null;
-    }
+    console.log("🔌 Closing PostgreSQL database connection");
+    await this.pool.end();
   }
 
   public async ping(): Promise<boolean> {
@@ -153,17 +153,17 @@ class DatabaseConnection {
   public getConfig(): DatabaseConfig {
     return { ...this.config };
   }
+
+  public getPool(): Pool {
+    return this.pool;
+  }
 }
 
 // Create singleton instance
 export const db = DatabaseConnection.getInstance();
 
 // Export connection pool-like interface for compatibility
-export const pool = {
-  query: (text: string, params?: any[]) => db.query(text, params),
-  connect: () => db.getClient(),
-  end: () => db.close()
-};
+export const pool = db.getPool();
 
 // Export ping function for health checks
 export async function pingDb(): Promise<any> {

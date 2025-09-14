@@ -9,26 +9,26 @@ echo "🚀 Starting Biz365 Backend..."
 echo "⏳ Waiting for database to be ready..."
 echo "🔍 Testing database connection with detailed error logging..."
 until node -e "
-const { db } = require('./dist/db/db');
+const { pool } = require('./dist/db/db');
 console.log('DATABASE_URL:', process.env.DATABASE_URL);
 console.log('DB_HOST:', process.env.DB_HOST);
 console.log('DB_PORT:', process.env.DB_PORT);
 console.log('DB_NAME:', process.env.DB_NAME);
 console.log('DB_USER:', process.env.DB_USER);
-db.query('SELECT 1')
+pool.query('SELECT 1')
   .then(() => {
-    console.log('✅ Database connection successful');
+    console.log('✅ PostgreSQL database connection successful');
     process.exit(0);
   })
   .catch((err) => {
-    console.error('❌ Database connection failed:');
+    console.error('❌ PostgreSQL database connection failed:');
     console.error('Error message:', err.message);
     console.error('Error code:', err.code);
     console.error('Error detail:', err.detail);
     console.error('Error hint:', err.hint);
     console.error('Full error:', JSON.stringify(err, null, 2));
     console.error('Stack trace:', err.stack);
-    console.log('⏳ Database not ready yet, retrying in 2 seconds...');
+    console.log('⏳ PostgreSQL database not ready yet, retrying in 2 seconds...');
     process.exit(1);
   });
 "; do
