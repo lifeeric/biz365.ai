@@ -70,7 +70,7 @@ const requestOtpHandler = async (req: any, res: any) => {
 router.post('/request-otp', strictRateLimiter(5, 15 * 60 * 1000), requestOtpHandler);
 
 // Register endpoint - initiates signup OTP
-router.post('/register', strictRateLimiter(5, 15 * 60 * 1000), async (req, res) => {
+router.post('/register', strictRateLimiter(20, 5 * 60 * 1000), async (req, res) => {
   const { email, firstName, lastName, mobile, organizationName } = req.body ?? {};
   
   if (!email || !firstName || !lastName || !mobile || !organizationName) {
@@ -116,48 +116,58 @@ router.post('/register', strictRateLimiter(5, 15 * 60 * 1000), async (req, res) 
 });
 
 // Login endpoint - initiates login OTP
-router.post('/login', strictRateLimiter(5, 15 * 60 * 1000), async (req, res) => {
-  const { email } = req.body ?? {};
-  
-  if (!email) {
-    return res.status(400).json({ error: 'Email is required' });
-  }
-
-  // Check if user exists
-  const existingUser = await pool.query(
-    'SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL',
-    [email]
-  );
-
-  if (existingUser.rows.length === 0) {
-    return res.status(404).json({ error: 'User not found' });
-  }
-
-  // Generate OTP
-  const code = (Math.floor(100000 + Math.random() * 900000)).toString();
-  const otpHash = hash(code);
-  const minutes = Number(process.env.OTP_EXP_MINUTES || 10);
-  const expires = dayjs().add(minutes, 'minute').toISOString();
-
-  // Store OTP request
-  await pool.query(
-    `INSERT INTO app.otp_requests(email, purpose, otp_hash, expires_at) VALUES ($1, $2, $3, $4)`,
-    [email, 'login', otpHash, expires]
-  );
-
-  // Send OTP email
+router.post('/login', strictRateLimiter(20, 5 * 60 * 1000), async (req, res) => {
   try {
-    const { sendHtml } = await import('../services/email');
-    const { renderOtpEmail } = await import('../templates/otp');
+    console.log('Login request received:', { body: req.body });
+    const { email } = req.body ?? {};
     
-    const html = renderOtpEmail(code, minutes);
-    await sendHtml(email, 'Your Biz365 Login Code', html);
-    
-    console.log(`[DEV] Login OTP for ${email}: ${code}`);
-    res.json({ message: 'Login code sent successfully' });
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+
+    // Check if user exists
+    console.log('Checking if user exists for email:', email);
+    const existingUser = await pool.query(
+      'SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL',
+      [email]
+    );
+
+    if (existingUser.rows.length === 0) {
+      console.log('User not found for email:', email);
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Generate OTP
+    const code = (Math.floor(100000 + Math.random() * 900000)).toString();
+    const otpHash = hash(code);
+    const minutes = Number(process.env.OTP_EXP_MINUTES || 10);
+    const expires = dayjs().add(minutes, 'minute').toISOString();
+
+    console.log('Generated OTP for login:', { email, code, expires });
+
+    // Store OTP request
+    await pool.query(
+      `INSERT INTO app.otp_requests(email, purpose, otp_hash, expires_at) VALUES ($1, $2, $3, $4)`,
+      [email, 'login', otpHash, expires]
+    );
+
+    // Send OTP email
+    try {
+      const { sendHtml } = await import('../services/email');
+      const { renderOtpEmail } = await import('../templates/otp');
+      
+      const html = renderOtpEmail(code, minutes);
+      await sendHtml(email, 'Your Biz365 Login Code', html);
+      
+      console.log(`[DEV] Login OTP for ${email}: ${code}`);
+      res.json({ message: 'Login code sent successfully' });
+    } catch (error) {
+      console.error('Email sending failed:', error);
+      res.status(500).json({ error: 'Failed to send login code' });
+    }
   } catch (error) {
-    console.error('Email sending failed:', error);
-    res.status(500).json({ error: 'Failed to send login code' });
+    console.error('Login endpoint error:', error);
+    res.status(500).json({ error: 'Internal server error during login' });
   }
 });
 
@@ -169,7 +179,7 @@ router.post('/signup', strictRateLimiter(5, 15 * 60 * 1000), (req, res) => {
 });
 
 // Verify OTP for signup - creates user account
-router.post('/verify-otp', strictRateLimiter(10, 5 * 60 * 1000), async (req, res) => {
+router.post('/verify-otp', strictRateLimiter(30, 5 * 60 * 1000), async (req, res) => {
   const { email, code, firstName, lastName, mobile, organizationName } = req.body ?? {};
   if (!email || !code || !firstName || !lastName || !mobile || !organizationName) {
     return res.status(400).json({ error: 'All fields are required' });
@@ -251,7 +261,7 @@ router.post('/verify-otp', strictRateLimiter(10, 5 * 60 * 1000), async (req, res
 });
 
 // Verify OTP for login - authenticates existing user
-router.post('/verify-login-otp', strictRateLimiter(10, 5 * 60 * 1000), async (req, res) => {
+router.post('/verify-login-otp', strictRateLimiter(30, 5 * 60 * 1000), async (req, res) => {
   const { email, code } = req.body ?? {};
   if (!email || !code) return res.status(400).json({ error: 'Email and code are required' });
 
