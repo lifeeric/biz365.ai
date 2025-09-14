@@ -70,7 +70,7 @@ const requestOtpHandler = async (req: any, res: any) => {
 router.post('/request-otp', strictRateLimiter(5, 15 * 60 * 1000), requestOtpHandler);
 
 // Register endpoint - initiates signup OTP
-router.post('/register', strictRateLimiter(20, 5 * 60 * 1000), async (req, res) => {
+router.post('/register', async (req, res) => {
   const { email, firstName, lastName, mobile, organizationName } = req.body ?? {};
   
   if (!email || !firstName || !lastName || !mobile || !organizationName) {
@@ -111,7 +111,7 @@ router.post('/register', strictRateLimiter(20, 5 * 60 * 1000), async (req, res) 
 });
 
 // Login endpoint - initiates login OTP
-router.post('/login', strictRateLimiter(20, 5 * 60 * 1000), async (req, res) => {
+router.post('/login', async (req, res) => {
   try {
     console.log('Login request received:', { body: req.body });
     const { email } = req.body ?? {};
