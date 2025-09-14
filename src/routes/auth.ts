@@ -9,16 +9,20 @@ import { renderOtpEmail } from '../templates/otp';
 const router = Router();
 const db = Database;
 
-// OTP Configuration Constants
-const OTP_WINDOW_SEC = Number(process.env.OTP_WINDOW_SEC) || 600; // 10 minutes
-const OTP_RESEND_WINDOW_SEC = Number(process.env.OTP_RESEND_WINDOW_SEC) || 45; // 45 seconds
-const OTP_SEND_LIMIT = Number(process.env.OTP_SEND_LIMIT) || 3; // 3 sends per window
+// OTP Configuration Constants - Business-friendly limits
+const OTP_WINDOW_SEC = Number(process.env.OTP_WINDOW_SEC) || 900; // 15 minutes (increased)
+const OTP_RESEND_WINDOW_SEC = Number(process.env.OTP_RESEND_WINDOW_SEC) || 30; // 30 seconds (reduced)
+const OTP_SEND_LIMIT = Number(process.env.OTP_SEND_LIMIT) || 10; // 10 sends per window (increased)
 const OTP_VERIFY_LIMIT = Number(process.env.OTP_VERIFY_LIMIT) || 5; // 5 verify attempts
 
-// Helper function to check rate limits
-async function checkRateLimit(email: string, action: 'send' | 'verify'): Promise<{ allowed: boolean; secondsRemaining?: number }> {
+// Helper function to check rate limits - Business-friendly for signup
+async function checkRateLimit(email: string, purpose: string, action: 'send' | 'verify'): Promise<{ allowed: boolean; secondsRemaining?: number }> {
+  // More lenient limits for signup
+  const isSignup = purpose === 'signup';
   const windowMs = action === 'send' ? OTP_WINDOW_SEC * 1000 : OTP_RESEND_WINDOW_SEC * 1000;
-  const limit = action === 'send' ? OTP_SEND_LIMIT : OTP_VERIFY_LIMIT;
+  const limit = isSignup ? 
+    (action === 'send' ? OTP_SEND_LIMIT * 2 : OTP_VERIFY_LIMIT) : // Double limit for signup
+    (action === 'send' ? OTP_SEND_LIMIT : OTP_VERIFY_LIMIT);
   
   try {
     // Check recent attempts
@@ -26,7 +30,7 @@ async function checkRateLimit(email: string, action: 'send' | 'verify'): Promise
       SELECT COUNT(*) as count, MAX(created_at) as last_attempt
       FROM app.otp_requests 
       WHERE email = $1 AND purpose = $2 AND created_at > NOW() - INTERVAL '${windowMs / 1000} seconds'
-    `, [email, action === 'send' ? 'login' : 'login']);
+    `, [email, purpose]);
     
     const count = parseInt(result.rows[0].count);
     const lastAttempt = result.rows[0].last_attempt;
@@ -55,7 +59,7 @@ router.post('/request-otp', async (req: Request, res: Response) => {
     }
     
     // Check rate limiting
-    const rateLimit = await checkRateLimit(email, 'send');
+    const rateLimit = await checkRateLimit(email, purpose, 'send');
     if (!rateLimit.allowed) {
       return res.status(429).json({ 
         ok: false, 
