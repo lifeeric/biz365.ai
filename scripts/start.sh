@@ -9,13 +9,13 @@ echo "🚀 Starting Biz365 Backend..."
 echo "⏳ Waiting for database to be ready..."
 echo "🔍 Testing database connection with detailed error logging..."
 until node -e "
-const { pool } = require('./dist/db/pg');
+const { db } = require('./dist/db/db');
 console.log('DATABASE_URL:', process.env.DATABASE_URL);
-console.log('PGHOST:', process.env.PGHOST);
-console.log('PGPORT:', process.env.PGPORT);
-console.log('PGDATABASE:', process.env.PGDATABASE);
-console.log('PGUSER:', process.env.PGUSER);
-pool.query('SELECT 1')
+console.log('DB_HOST:', process.env.DB_HOST);
+console.log('DB_PORT:', process.env.DB_PORT);
+console.log('DB_NAME:', process.env.DB_NAME);
+console.log('DB_USER:', process.env.DB_USER);
+db.query('SELECT 1')
   .then(() => {
     console.log('✅ Database connection successful');
     process.exit(0);

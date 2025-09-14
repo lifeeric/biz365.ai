@@ -1,27 +1,10 @@
-import { Pool, PoolClient } from 'pg';
-import dotenv from 'dotenv';
-
-dotenv.config();
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  host: process.env.DB_HOST,
-  port: parseInt(process.env.DB_PORT || '5432'),
-  database: process.env.DB_NAME,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
-});
+import { db, DatabaseClient } from '../db/db';
 
 export class Database {
   private static instance: Database;
-  private pool: Pool;
 
   private constructor() {
-    this.pool = pool;
+    // Use the new database connection
   }
 
   public static getInstance(): Database {
@@ -32,36 +15,19 @@ export class Database {
   }
 
   public async query(text: string, params?: any[]): Promise<any> {
-    const client = await this.pool.connect();
-    try {
-      const result = await client.query(text, params);
-      return result;
-    } finally {
-      client.release();
-    }
+    return await db.query(text, params);
   }
 
-  public async getClient(): Promise<PoolClient> {
-    return await this.pool.connect();
+  public async getClient(): Promise<DatabaseClient> {
+    return await db.getClient();
   }
 
-  public async transaction<T>(callback: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const result = await callback(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+  public async transaction<T>(callback: (client: DatabaseClient) => Promise<T>): Promise<T> {
+    return await db.transaction(callback);
   }
 
   public async close(): Promise<void> {
-    await this.pool.end();
+    await db.close();
   }
 }
 

@@ -32,6 +32,13 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
 
   databaseUrl: required('DATABASE_URL'),
+  
+  // Database connection details
+  dbHost: process.env.DB_HOST || process.env.PGHOST || 'localhost',
+  dbPort: Number(process.env.DB_PORT || process.env.PGPORT || 5432),
+  dbName: process.env.DB_NAME || process.env.PGDATABASE || 'biz365',
+  dbUser: process.env.DB_USER || process.env.PGUSER || 'biz365_user',
+  dbPassword: process.env.DB_PASSWORD || process.env.PGPASSWORD || '',
 
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
   redisPassword: process.env.REDIS_PASSWORD ?? '',

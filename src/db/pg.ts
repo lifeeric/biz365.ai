@@ -1,22 +1,23 @@
-import { Pool } from 'pg';
+import { db, pool } from './db';
 import { env } from '../config/env';
 
-export const pool = new Pool({ connectionString: env.databaseUrl, max: 10 });
+// Export the new database connection as pool for compatibility
+export { pool };
 
 export async function pingDb() {
   try {
     console.log("🔍 Testing database connection...");
     console.log("DATABASE_URL:", env.databaseUrl);
     console.log("Connection pool config:", {
-      host: pool.options.host,
-      port: pool.options.port,
-      database: pool.options.database,
-      user: pool.options.user
+      host: env.dbHost,
+      port: env.dbPort,
+      database: env.dbName,
+      user: env.dbUser
     });
     
-    const { rows } = await pool.query('select 1');
+    const result = await db.query('SELECT 1');
     console.log("✅ Database connection successful!");
-    return rows[0];
+    return result.rows[0];
   } catch (error: any) {
     console.error("❌ Database connection failed:");
     console.error("Error message:", error.message);
