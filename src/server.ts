@@ -6,7 +6,7 @@ import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import { env } from './config/env';
 import { pingDb, pool } from './db/pg';
-import { router as auth } from './web/auth';
+import authRoutes from './routes/auth';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { smartRedisService } from './services/smart-redis';
@@ -134,7 +134,7 @@ app.get('/_debug/email', async (req, res) => {
 });
 
 // Core routers
-app.use('/auth', auth);
+app.use('/auth', authRoutes);
 app.use('/oauth', oauth);
 app.use('/', redirect); // /r/:uid lives here
 
