@@ -606,7 +606,7 @@ router.post('/test-insert', async (req: Request, res: Response) => {
       ok: false, 
       error: 'Database insert failed',
       details: error instanceof Error ? error.message : String(error),
-      code: error instanceof Error ? error.code : undefined
+      code: error instanceof Error && 'code' in error ? (error as any).code : undefined
     });
   }
 });
