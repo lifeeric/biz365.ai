@@ -48,8 +48,10 @@ class DatabaseConnection {
       database: database || 'biz365',
       user: user || 'biz365_user',
       password: password || '',
-      ssl: false, // Disable SSL - server doesn't support it
-      maxConnections: 20
+      maxConnections: 20, // Increased from default
+      idleTimeoutMillis: 30000, // 30 seconds
+      connectionTimeoutMillis: 2000, // 2 seconds
+      ssl: false // Disable SSL - server doesn't support it
     };
 
     // Create PostgreSQL connection pool
