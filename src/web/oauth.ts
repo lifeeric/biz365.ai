@@ -7,6 +7,7 @@ import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { pool } from '../db/pg';
+import { oauthConfig } from '../config/oauth';
 
 // Extend Request type to include session
 interface RequestWithSession extends Request {
@@ -39,6 +40,36 @@ function setSessionCookie(res: Response, token: string) {
   
   res.cookie(env.jwtCookieName, token, cookieOpts);
 }
+
+// Google OAuth initiation
+router.get('/google', (req: RequestWithSession, res: Response) => {
+  const state = generateOAuthState();
+  req.session.oauthState = state;
+  
+  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
+    `client_id=${oauthConfig.google.clientID}&` +
+    `redirect_uri=${encodeURIComponent(oauthConfig.google.callbackURL)}&` +
+    `scope=${encodeURIComponent(oauthConfig.google.scope.join(' '))}&` +
+    `response_type=code&` +
+    `state=${state}`;
+  
+  res.redirect(authUrl);
+});
+
+// Apple OAuth initiation
+router.get('/apple', (req: RequestWithSession, res: Response) => {
+  const state = generateOAuthState();
+  req.session.oauthState = state;
+  
+  const authUrl = `https://appleid.apple.com/auth/authorize?` +
+    `client_id=${oauthConfig.apple.clientID}&` +
+    `redirect_uri=${encodeURIComponent(oauthConfig.apple.callbackURL)}&` +
+    `response_type=code&` +
+    `scope=${encodeURIComponent(oauthConfig.apple.scope.join(' '))}&` +
+    `state=${state}`;
+  
+  res.redirect(authUrl);
+});
 
 // Google OAuth callback
 router.get('/google/callback', async (req: RequestWithSession, res: Response) => {
