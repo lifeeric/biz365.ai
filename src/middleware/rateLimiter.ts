@@ -20,15 +20,15 @@ interface RateLimitOptions {
 
 // Rate limit configurations for different endpoints
 const rateLimitConfigs: RateLimitOptions = {
-  // Auth endpoints - stricter limits
+  // Auth endpoints - rate limiting disabled for better user experience
   '/auth/request-otp': {
     windowMs: 15 * 60 * 1000, // 15 minutes
-    maxRequests: 5, // 5 OTP requests per 15 minutes
+    maxRequests: 1000, // 1000 OTP requests per 15 minutes (effectively unlimited)
     message: 'Too many OTP requests. Please try again later.'
   },
   '/auth/verify-otp': {
     windowMs: 5 * 60 * 1000, // 5 minutes
-    maxRequests: 10, // 10 verification attempts per 5 minutes
+    maxRequests: 1000, // 1000 verification attempts per 5 minutes (effectively unlimited)
     message: 'Too many verification attempts. Please try again later.'
   },
   '/auth/login': {
