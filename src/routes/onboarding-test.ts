@@ -4,6 +4,83 @@ import Database from '../lib/database';
 const router = Router();
 const db = Database;
 
+// Helper function to update main user profile from onboarding data
+async function updateUserProfileFromOnboarding(userId: string) {
+  try {
+    // Get all onboarding steps for this user
+    const stepsResult = await db.query(`
+      SELECT step_name, step_data 
+      FROM app.user_onboarding_steps 
+      WHERE user_id = $1 AND completed = true
+      ORDER BY created_at
+    `, [userId]);
+
+    const steps = stepsResult.rows;
+    
+    // Extract data from each step
+    let companyName = '';
+    let industry = '';
+    let subIndustry = '';
+    let businessType = '';
+    let teamSize = '';
+    let targetAudience = '';
+    let website = '';
+    let socialLinks = {};
+    let notificationPreferences = {};
+    let bio = '';
+    let company = '';
+    let jobTitle = '';
+
+    steps.forEach(step => {
+      const stepData = step.step_data;
+      
+      if (step.step_name === 'step1_company_info') {
+        companyName = stepData.companyName || '';
+        industry = stepData.industry || '';
+        subIndustry = stepData.subIndustry || '';
+        company = companyName; // Map company name to company field
+        jobTitle = `${industry} ${subIndustry}`.trim(); // Create job title from industry
+        bio = `Working in ${industry} - ${subIndustry}`; // Create bio from industry info
+      } else if (step.step_name === 'step2_business_details') {
+        businessType = stepData.businessType || '';
+        teamSize = stepData.teamSize || '';
+        targetAudience = stepData.targetAudience || '';
+      } else if (step.step_name === 'step3_additional_info') {
+        website = stepData.website || '';
+        socialLinks = stepData.socialMedia || {};
+        notificationPreferences = stepData.preferences || {};
+      }
+    });
+
+    // Update the main user record
+    await db.query(`
+      UPDATE app.users 
+      SET 
+        onboarding_completed = true,
+        onboarding_step = 3,
+        bio = $2,
+        company = $3,
+        job_title = $4,
+        social_links = $5,
+        notification_preferences = $6,
+        updated_at = NOW()
+      WHERE id = $1
+    `, [
+      userId,
+      bio,
+      company,
+      jobTitle,
+      JSON.stringify(socialLinks),
+      JSON.stringify(notificationPreferences)
+    ]);
+
+    console.log(`Updated user profile for user ${userId} with onboarding data`);
+  } catch (error) {
+    console.error('Error updating user profile from onboarding:', error);
+    // Don't throw error to avoid breaking the main flow
+  }
+}
+
 // Test version without authentication for debugging
 // POST /onboarding/step1 - Save company information (TEST VERSION)
 router.post('/step1', async (req: Request, res: Response) => {
@@ -142,6 +219,9 @@ router.post('/step3', async (req: Request, res: Response) => {
         step_data = $2,
         updated_at = NOW()
     `, [targetUserId, JSON.stringify(stepData)]);
+
+    // Update main user record with onboarding completion and profile data
+    await updateUserProfileFromOnboarding(targetUserId);
 
     res.json({
       success: true,
