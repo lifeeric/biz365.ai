@@ -1,11 +1,13 @@
 import { Router, Request, Response } from 'express';
-import { JWTService } from '../lib/jwt';
+import { JWTService, AuthenticatedUser } from '../lib/jwt';
 import { authenticateToken, checkAuth } from '../middleware/auth';
 import { PasswordService } from '../lib/password';
 import Database from '../lib/database';
 import * as bcrypt from 'bcryptjs';
 import { sendHtml } from '../services/email';
 import { renderOtpEmail } from '../templates/otp';
+
+// We'll use type assertions instead of extending the interface
 
 const router = Router();
 const db = Database;
@@ -552,7 +554,7 @@ router.post('/logout', (req: Request, res: Response) => {
 router.post('/change-password', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    const userId = req.user?.userId;
+    const userId = (req as any).user?.userId;
 
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ error: 'Current password and new password are required' });
@@ -685,7 +687,7 @@ router.get('/simple-test', async (req: Request, res: Response) => {
 router.get('/me', authenticateToken, async (req: Request, res: Response) => {
   try {
     // User data is already validated and attached by authenticateToken middleware
-    const user = req.user?.dbUser;
+    const user = (req as any).user?.dbUser;
     
     if (!user) {
       return res.status(401).json({ 

@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { JWTService, JWTPayload } from '../lib/jwt';
+import { JWTService, JWTPayload, AuthenticatedUser, DatabaseUser } from '../lib/jwt';
 import { pool } from '../db/database';
 
 /**
@@ -66,10 +66,10 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
     }
 
     // Add user data to request
-    req.user = {
+    (req as any).user = {
       ...payload,
-      dbUser: user // Include fresh user data from DB
-    };
+      dbUser: user as DatabaseUser // Include fresh user data from DB
+    } as AuthenticatedUser;
 
     next();
   } catch (error) {
@@ -90,7 +90,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
                   req.headers.authorization?.replace('Bearer ', '');
 
     if (!token) {
-      req.user = null;
+      req.user = undefined;
       next();
       return;
     }
@@ -106,21 +106,21 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
       `, [payload.userId]);
 
       if (userResult.rows.length > 0 && userResult.rows[0].is_active) {
-        req.user = {
+        (req as any).user = {
           ...payload,
-          dbUser: userResult.rows[0]
-        };
+          dbUser: userResult.rows[0] as DatabaseUser
+        } as AuthenticatedUser;
       } else {
-        req.user = null;
+        (req as any).user = undefined;
       }
     } catch (error) {
-      req.user = null;
+      (req as any).user = undefined;
     }
 
     next();
   } catch (error) {
     console.error('Optional auth error:', error);
-    req.user = null;
+    (req as any).user = undefined;
     next();
   }
 };

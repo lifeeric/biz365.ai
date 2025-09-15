@@ -10,6 +10,23 @@ export interface JWTPayload {
   role: string;
 }
 
+export interface DatabaseUser {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  is_active: boolean;
+  deleted_at: string | null;
+  email_verified_at: string | null;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuthenticatedUser extends JWTPayload {
+  dbUser: DatabaseUser;
+}
+
 export class JWTService {
   private static readonly SECRET = process.env.JWT_SECRET || 'fallback-secret';
   private static readonly EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
