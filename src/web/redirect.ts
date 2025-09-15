@@ -6,10 +6,10 @@ export const router = Router();
 // Canonical NFC resolver: /r/:uid
 router.get('/r/:uid', async (req, res) => {
   const { uid } = req.params;
-  const { rows } = await pool.query(`select id, active_target_url, source_target_url from app.nfc_tags where uid=$1 and deleted_at is null`, [uid]);
+  const { rows } = await pool.query(`select id, target_url from app.nfc_tags where uid=$1 and deleted_at is null and is_active=true`, [uid]);
   if (!rows.length) return res.status(404).send('Invalid tag');
   const tag = rows[0];
-  const url = tag.active_target_url ?? tag.source_target_url;
+  const url = tag.target_url;
   if (!url) return res.status(404).send('Tag not configured');
 
   await pool.query(
