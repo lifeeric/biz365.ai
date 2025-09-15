@@ -7,6 +7,7 @@ import pinoHttp from 'pino-http';
 import { env } from './config/env';
 import { pingDb, pool } from './db/pg';
 import authRoutes from './routes/auth';
+import onboardingRoutes from './routes/onboarding';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { smartRedisService } from './services/smart-redis';
@@ -56,8 +57,26 @@ app.use(cors({
   optionsSuccessStatus: 204,
 }));
 
-// belt-and-suspenders preflight handler just for auth
+// belt-and-suspenders preflight handler for auth and onboarding
 app.options('/auth/*', (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const ok = env.corsOrigins.includes(origin);
+  if (ok) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
+      'Vary': 'Origin',
+    });
+    return res.sendStatus(204);
+  } else {
+    console.warn('[CORS-BLOCKED-OPTIONS]', { origin, allowlist: env.corsOrigins });
+    return res.status(403).send('CORS: origin not allowed');
+  }
+});
+
+app.options('/onboarding/*', (req, res) => {
   const origin = String(req.headers.origin || '');
   const ok = env.corsOrigins.includes(origin);
   if (ok) {
@@ -135,6 +154,7 @@ app.get('/_debug/email', async (req, res) => {
 
 // Core routers
 app.use('/auth', authRoutes);
+app.use('/onboarding', onboardingRoutes);
 app.use('/oauth', oauth);
 app.use('/', redirect); // /r/:uid lives here
 

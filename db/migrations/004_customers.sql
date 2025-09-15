@@ -46,3 +46,4 @@ BEGIN
              WHERE phone IS NOT NULL AND deleted_at IS NULL';
   END IF;
 END $$;
+ -c "\dn"

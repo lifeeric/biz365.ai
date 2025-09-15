@@ -289,11 +289,11 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
 // Legacy endpoints for backward compatibility
 router.post('/register', async (req: Request, res: Response) => {
   try {
-    const { email, firstName, lastName, mobile, countryCode, organizationName } = req.body;
+    const { email, firstName, lastName, password, mobile, countryCode, organizationName } = req.body;
 
-    if (!email || !firstName || !lastName || !mobile || !organizationName) {
+    if (!email || !firstName || !lastName || !password) {
       return res.status(400).json({ 
-        error: 'Email, first name, last name, mobile, and organization name are required' 
+        error: 'Email, first name, last name, and password are required' 
       });
     }
 
@@ -301,31 +301,70 @@ router.post('/register', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid email format' });
     }
 
+    if (password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+    }
+
     // Check if user already exists
-    const existingUser = await db.query('SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL', [email]);
+    const existingUser = await db.query('SELECT id FROM app.users WHERE email = $1', [email]);
     if (existingUser.rows.length > 0) {
       return res.status(409).json({ error: 'User with this email already exists' });
     }
 
-    // Request OTP for signup
-    const otpResponse = await db.query(`
-      SELECT id FROM app.otp_requests 
-      WHERE email = $1 AND purpose = 'signup' AND expires_at > NOW()
-      ORDER BY created_at DESC LIMIT 1
-    `, [email]);
-    
-    if (otpResponse.rows.length === 0) {
-      return res.status(400).json({ error: 'No valid OTP found. Please request OTP first.' });
+    // Hash password
+    const passwordHash = await PasswordService.hashPassword(password);
+
+    // Create user
+    const userResult = await db.query(`
+      INSERT INTO app.users (
+        email, first_name, last_name, name, password_hash, 
+        mobile, country_code, email_verified_at, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
+      RETURNING id, email, first_name, last_name, name, email_verified_at, created_at
+    `, [
+      email, 
+      firstName, 
+      lastName, 
+      `${firstName} ${lastName}`.trim(), 
+      passwordHash,
+      mobile || null,
+      countryCode || null
+    ]);
+
+    if (userResult.rows.length === 0) {
+      return res.status(500).json({ error: 'Failed to create user account' });
     }
 
-    // Generate OTP and send email (temporarily disabled for testing)
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    console.log(`[DEV] Register OTP for ${email}: ${code}`);
-    
-    res.json({ message: 'OTP sent successfully', code: code });
+    const user = userResult.rows[0];
+
+    // Generate JWT token
+    const token = JWTService.generateToken({
+      userId: user.id.toString(),
+      email: user.email,
+      orgId: user.name || 'default',
+      role: 'user'
+    });
+
+    // Set JWT cookie
+    JWTService.setTokenCookie(res, token);
+
+    res.status(201).json({
+      message: 'Registration successful',
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.first_name,
+        lastName: user.last_name,
+        name: user.name,
+        emailVerified: !!user.email_verified_at,
+        createdAt: user.created_at,
+        lastLoginAt: null
+      }
+    });
   } catch (error) {
     console.error('Register error:', error);
-    res.status(500).json({ error: 'Failed to process register request' });
+    res.status(500).json({ error: 'Failed to create user account' });
   }
 });
 
@@ -340,9 +379,9 @@ router.post('/login', async (req: Request, res: Response) => {
     // Find user
     const userResult = await db.query(`
       SELECT id, email, password_hash, first_name, last_name, name,
-             email_verified_at, created_at, last_login
+             email_verified_at, created_at, last_login_at
       FROM app.users 
-      WHERE email = $1 AND deleted_at IS NULL
+      WHERE email = $1
     `, [email]);
 
     if (userResult.rows.length === 0) {
@@ -357,10 +396,11 @@ router.post('/login', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    // Update last login
+    // Update last login and email verification
     await db.query(`
       UPDATE app.users 
-      SET email_verified_at = COALESCE(email_verified_at, NOW())
+      SET email_verified_at = COALESCE(email_verified_at, NOW()),
+          last_login_at = NOW()
       WHERE id = $1
     `, [user.id]);
 
@@ -386,7 +426,7 @@ router.post('/login', async (req: Request, res: Response) => {
         name: user.name,
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
-        lastLoginAt: user.last_login
+        lastLoginAt: user.last_login_at
       }
     });
   } catch (error) {
@@ -479,7 +519,7 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
         name: user.name,
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
-        lastLoginAt: user.last_login
+        lastLoginAt: user.last_login_at
       }
     });
   } catch (error) {
@@ -527,7 +567,7 @@ router.get('/me', authenticateToken, async (req: Request, res: Response) => {
         name: user.name,
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
-        lastLoginAt: user.last_login
+        lastLoginAt: user.last_login_at
       }
     });
   } catch (error) {
