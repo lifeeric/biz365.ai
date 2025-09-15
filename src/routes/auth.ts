@@ -5,7 +5,6 @@ import Database from '../lib/database';
 import * as bcrypt from 'bcryptjs';
 import { sendHtml } from '../services/email';
 import { renderOtpEmail } from '../templates/otp';
-import { cacheService } from '../services/cache';
 
 const router = Router();
 const db = Database;
@@ -719,27 +718,19 @@ router.get('/me', authenticateToken, async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user.userId;
     
-    // Try to get user from cache first
-    let user = await cacheService.getCachedUser(userId);
-    
-    if (!user) {
-      // Get user data from database
-      const userResult = await db.query(`
-        SELECT id, email, first_name, last_name, name, 
-               email_verified_at, created_at, last_login_at
-        FROM app.users 
-        WHERE id = $1
-      `, [userId]);
+    // Always get fresh user data from database (no caching)
+    const userResult = await db.query(`
+      SELECT id, email, first_name, last_name, name, 
+             email_verified_at, created_at, last_login_at
+      FROM app.users 
+      WHERE id = $1 AND deleted_at IS NULL
+    `, [userId]);
 
-      if (userResult.rows.length === 0) {
-        return res.status(404).json({ error: 'User not found' });
-      }
-
-      user = userResult.rows[0];
-      
-      // Cache user data for 5 minutes
-      await cacheService.cacheUser(userId, user, 300);
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
     }
+
+    const user = userResult.rows[0];
 
     res.json({
       success: true,

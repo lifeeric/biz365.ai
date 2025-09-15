@@ -78,7 +78,7 @@ class DatabaseConnection {
     });
 
     this.pool.on('connect', (client: PoolClient) => {
-      console.log('New client connected to PostgreSQL database');
+      // Connection established
     });
   }
 
@@ -91,38 +91,19 @@ class DatabaseConnection {
 
   public async connect(): Promise<void> {
     try {
-      console.log("🔍 Connecting to PostgreSQL database...");
-      console.log("Database config:", {
-        host: this.config.host,
-        port: this.config.port,
-        database: this.config.database,
-        user: this.config.user,
-        ssl: this.config.ssl
-      });
-
       // Test the connection
       const client = await this.pool.connect();
       await client.query('SELECT 1');
       client.release();
-
-      console.log("✅ PostgreSQL database connection successful!");
     } catch (error: any) {
-      console.error("❌ PostgreSQL database connection failed:");
-      console.error("Error message:", error.message);
-      console.error("Error code:", error.code);
-      console.error("Error detail:", error.detail);
-      console.error("Error hint:", error.hint);
+      console.error("❌ PostgreSQL database connection failed:", error.message);
       throw error;
     }
   }
 
   public async query(text: string, params: any[] = []): Promise<QueryResult> {
     try {
-      console.log("🔍 Executing PostgreSQL query:", text.substring(0, 100));
-      
       const result = await this.pool.query(text, params);
-      
-      console.log("✅ PostgreSQL query executed successfully!");
       return result;
     } catch (error: any) {
       console.error("❌ PostgreSQL query execution failed:");
@@ -140,15 +121,12 @@ class DatabaseConnection {
   public async transaction<T>(callback: (client: DatabaseClient) => Promise<T>): Promise<T> {
     const client = await this.getClient();
     try {
-      console.log("🔄 Starting PostgreSQL transaction");
       await client.query('BEGIN');
       const result = await callback(client);
       await client.query('COMMIT');
-      console.log("✅ PostgreSQL transaction committed");
       return result;
     } catch (error) {
       await client.query('ROLLBACK');
-      console.log("❌ PostgreSQL transaction rolled back");
       throw error;
     } finally {
       client.release();
@@ -187,15 +165,10 @@ export const pool = db.getPool();
 // Export ping function for health checks
 export async function pingDb(): Promise<any> {
   try {
-    console.log("🔍 Testing database connection...");
     const result = await db.query('SELECT 1');
-    console.log("✅ Database connection successful!");
     return result.rows[0];
   } catch (error: any) {
-    console.error("❌ Database connection failed:");
-    console.error("Error message:", error.message);
-    console.error("Error code:", error.code);
-    console.error("Full error:", error);
+    console.error("❌ Database connection failed:", error.message);
     throw error;
   }
 }
