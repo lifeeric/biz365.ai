@@ -547,45 +547,12 @@ router.post('/logout', (req: Request, res: Response) => {
   res.json({ message: 'Logged out successfully' });
 });
 
-router.get('/me', authenticateToken, async (req: Request, res: Response) => {
-  try {
-    const userId = (req as any).userId;
-    
-    const userResult = await db.query(`
-      SELECT id, email, first_name, last_name, name,
-             email_verified_at, created_at, last_login
-      FROM app.users 
-      WHERE id = $1 AND deleted_at IS NULL
-    `, [userId]);
-
-    if (userResult.rows.length === 0) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    const user = userResult.rows[0];
-
-    res.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        name: user.name,
-        emailVerified: !!user.email_verified_at,
-        createdAt: user.created_at,
-        lastLoginAt: user.last_login_at
-      }
-    });
-  } catch (error) {
-    console.error('Get user error:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
+// This route is now handled by the enhanced middleware at the bottom
 
 router.post('/change-password', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    const userId = (req as any).userId;
+    const userId = req.user?.userId;
 
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ error: 'Current password and new password are required' });
@@ -715,7 +682,35 @@ router.get('/simple-test', async (req: Request, res: Response) => {
 });
 
 // GET /auth/me - Get current user info (enhanced with DB validation)
-router.get('/me', checkAuth);
+router.get('/me', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    // User data is already validated and attached by authenticateToken middleware
+    const user = req.user?.dbUser;
+    
+    if (!user) {
+      return res.status(401).json({ 
+        error: 'User not found or deleted', 
+        code: 'USER_NOT_FOUND' 
+      });
+    }
+
+    res.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.first_name,
+        lastName: user.last_name,
+        fullName: user.full_name,
+        emailVerified: !!user.email_verified_at,
+        createdAt: user.created_at,
+        lastLoginAt: user.last_login_at
+      }
+    });
+  } catch (error) {
+    console.error('Get user error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
 
 // GET /auth/check - Check authentication status
 router.get('/check', checkAuth);

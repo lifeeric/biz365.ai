@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { authenticateToken } from '../lib/jwt';
+import { authenticateToken, requireRole } from '../middleware/auth';
 import Database from '../lib/database';
 
 const router = Router();
