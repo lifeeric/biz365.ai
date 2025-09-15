@@ -138,7 +138,18 @@ router.post('/step1', async (req: Request, res: Response) => {
 // POST /onboarding/step2 - Save business details (TEST VERSION)
 router.post('/step2', async (req: Request, res: Response) => {
   try {
-    const { businessType, teamSize, annualRevenue, targetAudience, userId } = req.body;
+    const { 
+      businessType, 
+      teamSize, 
+      annualRevenue, 
+      targetAudience, 
+      businessGoals,
+      currentMarketing,
+      monthlyBudget,
+      experience,
+      email,
+      userId 
+    } = req.body;
 
     if (!businessType || !teamSize) {
       return res.status(400).json({ 
@@ -146,14 +157,22 @@ router.post('/step2', async (req: Request, res: Response) => {
       });
     }
 
-    // Use provided userId or default to admin user
+    // Use provided userId or find user by email
     let targetUserId = userId;
     if (!targetUserId) {
-      const userResult = await db.query('SELECT id FROM app.users WHERE email = $1 LIMIT 1', ['admin@biz365.ai']);
-      if (userResult.rows.length === 0) {
-        return res.status(400).json({ error: 'No user found. Please provide userId or ensure admin@biz365.ai exists.' });
+      if (email) {
+        const userResult = await db.query('SELECT id FROM app.users WHERE email = $1 LIMIT 1', [email]);
+        if (userResult.rows.length === 0) {
+          return res.status(404).json({ error: 'User not found. Please complete step 1 first.' });
+        }
+        targetUserId = userResult.rows[0].id;
+      } else {
+        const userResult = await db.query('SELECT id FROM app.users WHERE email = $1 LIMIT 1', ['admin@biz365.ai']);
+        if (userResult.rows.length === 0) {
+          return res.status(400).json({ error: 'No user found. Please provide userId or ensure admin@biz365.ai exists.' });
+        }
+        targetUserId = userResult.rows[0].id;
       }
-      targetUserId = userResult.rows[0].id;
     }
 
     const stepData = {
@@ -161,6 +180,10 @@ router.post('/step2', async (req: Request, res: Response) => {
       teamSize,
       annualRevenue: annualRevenue || null,
       targetAudience: targetAudience || null,
+      businessGoals: businessGoals || [],
+      currentMarketing: currentMarketing || [],
+      monthlyBudget: monthlyBudget || null,
+      experience: experience || null,
       completed: true,
       route: '/onboarding/step2'
     };
@@ -179,7 +202,8 @@ router.post('/step2', async (req: Request, res: Response) => {
       success: true,
       message: 'Business details saved successfully',
       stepData,
-      userId: targetUserId
+      userId: targetUserId,
+      email: email || 'admin@biz365.ai'
     });
   } catch (error) {
     console.error('Step 2 save error:', error);
@@ -190,22 +214,38 @@ router.post('/step2', async (req: Request, res: Response) => {
 // POST /onboarding/step3 - Save additional information (TEST VERSION)
 router.post('/step3', async (req: Request, res: Response) => {
   try {
-    const { preferences, goals, marketingChannels, userId } = req.body;
+    const { 
+      website, 
+      socialMedia, 
+      preferences, 
+      additionalInfo, 
+      email,
+      userId 
+    } = req.body;
 
-    // Use provided userId or default to admin user
+    // Use provided userId or find user by email
     let targetUserId = userId;
     if (!targetUserId) {
-      const userResult = await db.query('SELECT id FROM app.users WHERE email = $1 LIMIT 1', ['admin@biz365.ai']);
-      if (userResult.rows.length === 0) {
-        return res.status(400).json({ error: 'No user found. Please provide userId or ensure admin@biz365.ai exists.' });
+      if (email) {
+        const userResult = await db.query('SELECT id FROM app.users WHERE email = $1 LIMIT 1', [email]);
+        if (userResult.rows.length === 0) {
+          return res.status(404).json({ error: 'User not found. Please complete step 1 first.' });
+        }
+        targetUserId = userResult.rows[0].id;
+      } else {
+        const userResult = await db.query('SELECT id FROM app.users WHERE email = $1 LIMIT 1', ['admin@biz365.ai']);
+        if (userResult.rows.length === 0) {
+          return res.status(400).json({ error: 'No user found. Please provide userId or ensure admin@biz365.ai exists.' });
+        }
+        targetUserId = userResult.rows[0].id;
       }
-      targetUserId = userResult.rows[0].id;
     }
 
     const stepData = {
+      website: website || null,
+      socialMedia: socialMedia || {},
       preferences: preferences || {},
-      goals: goals || [],
-      marketingChannels: marketingChannels || [],
+      additionalInfo: additionalInfo || null,
       completed: true,
       route: '/onboarding/step3'
     };
@@ -227,7 +267,8 @@ router.post('/step3', async (req: Request, res: Response) => {
       success: true,
       message: 'Additional information saved successfully',
       stepData,
-      userId: targetUserId
+      userId: targetUserId,
+      email: email || 'admin@biz365.ai'
     });
   } catch (error) {
     console.error('Step 3 save error:', error);
