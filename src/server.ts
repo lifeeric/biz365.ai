@@ -8,6 +8,7 @@ import { env } from './config/env';
 import { pingDb, pool } from './db/pg';
 import authRoutes from './routes/auth';
 import onboardingRoutes from './routes/onboarding';
+import onboardingTestRoutes from './routes/onboarding-test';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { smartRedisService } from './services/smart-redis';
@@ -155,6 +156,7 @@ app.get('/_debug/email', async (req, res) => {
 // Core routers
 app.use('/auth', authRoutes);
 app.use('/onboarding', onboardingRoutes);
+app.use('/onboarding-test', onboardingTestRoutes); // Test version without auth
 app.use('/oauth', oauth);
 app.use('/', redirect); // /r/:uid lives here
 
