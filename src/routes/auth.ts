@@ -708,4 +708,63 @@ router.get('/simple-test', async (req: Request, res: Response) => {
   }
 });
 
+// GET /auth/me - Get current user info
+router.get('/me', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user.userId;
+    
+    // Get user data
+    const userResult = await db.query(`
+      SELECT id, email, first_name, last_name, name, 
+             email_verified_at, created_at, last_login_at
+      FROM app.users 
+      WHERE id = $1
+    `, [userId]);
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const user = userResult.rows[0];
+
+    res.json({
+      success: true,
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.first_name,
+        lastName: user.last_name,
+        name: user.name,
+        emailVerified: !!user.email_verified_at,
+        createdAt: user.created_at,
+        lastLoginAt: user.last_login_at
+      }
+    });
+  } catch (error) {
+    console.error('Get user error:', error);
+    res.status(500).json({ error: 'Failed to get user information' });
+  }
+});
+
+// POST /auth/logout - Logout user
+router.post('/logout', (req: Request, res: Response) => {
+  try {
+    // Clear the JWT cookie
+    res.clearCookie('auth_token', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/'
+    });
+
+    res.json({
+      success: true,
+      message: 'Logged out successfully'
+    });
+  } catch (error) {
+    console.error('Logout error:', error);
+    res.status(500).json({ error: 'Failed to logout' });
+  }
+});
+
 export default router;
