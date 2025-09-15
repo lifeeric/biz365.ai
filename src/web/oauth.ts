@@ -10,9 +10,9 @@ import { pool } from '../db/pg';
 
 // Extend Request type to include session
 interface RequestWithSession extends Request {
-  session?: {
+  session: {
     oauthState?: string;
-  };
+  } & any;
 }
 
 export const router = Router();

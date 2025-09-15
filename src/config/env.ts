@@ -82,12 +82,16 @@ export const env = {
           // OAuth Configuration
           googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
           googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+          appleClientId: process.env.APPLE_CLIENT_ID ?? 'com.biz365.app',
+          appleTeamId: process.env.APPLE_TEAM_ID ?? 'S6P4LLGR6R',
+          appleKeyId: process.env.APPLE_KEY_ID ?? '9UX9US6T2J',
+          applePrivateKey: process.env.APPLE_PRIVATE_KEY ?? `-----BEGIN PRIVATE KEY-----
+MIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQgpeRP/ecDd4pIqPzE
+JPQMMk4U7+vH3517XSJXI8G/TgmgCgYIKoZIzj0DAQehRANCAATZTVbVXL8FVSdX
+j7pClw4s5wIJXd+Bgst+GGUH1/KkCgYbZxj+cGGQRoFhN/ypeZFE61D3D29KOLmm
+68OJlRvV
+-----END PRIVATE KEY-----`,
           googleAllowedRedirects: parseCors(process.env.GOOGLE_ALLOWED_REDIRECTS),
-
-          appleTeamId: process.env.APPLE_TEAM_ID ?? '',
-          appleKeyId: process.env.APPLE_KEY_ID ?? '',
-          applePrivateKey: process.env.APPLE_PRIVATE_KEY ?? '',
-          appleClientId: process.env.APPLE_CLIENT_ID ?? '',
           appleAllowedRedirects: parseCors(process.env.APPLE_ALLOWED_REDIRECTS),
 
           // OAuth Redirect URLs

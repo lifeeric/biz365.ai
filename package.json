@@ -23,7 +23,13 @@
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "nodemailer": "^6.10.1",
+    "passport": "^0.7.0",
+    "passport-apple": "^2.0.0",
+    "passport-google-oauth20": "^2.0.0",
+    "passport-jwt": "^4.0.1",
+    "passport-local": "^1.0.0",
     "pg": "^8.11.3",
+    "express-session": "^1.18.0",
     "pino": "^9.2.0",
     "pino-http": "^9.0.0",
     "redis": "^4.7.1"
@@ -36,8 +42,13 @@
     "@types/jsonwebtoken": "^9.0.6",
     "@types/node": "^20.12.12",
     "@types/nodemailer": "^7.0.1",
+    "@types/passport": "^1.0.16",
+    "@types/passport-google-oauth20": "^2.0.14",
+    "@types/passport-jwt": "^3.0.13",
+    "@types/passport-local": "^1.0.38",
     "@types/pg": "^8.15.5",
     "@types/redis": "^4.0.11",
+    "@types/express-session": "^1.18.0",
     "tsx": "^4.15.7",
     "typescript": "^5.5.4"
   }

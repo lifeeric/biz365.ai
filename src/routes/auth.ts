@@ -213,6 +213,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       const token = JWTService.generateToken({
         userId: user.id.toString(),
         email: user.email,
+        firstName: user.first_name || 'User',
         orgId: user.name || 'default',
         role: 'user'
       });
@@ -259,6 +260,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     const token = JWTService.generateToken({
         userId: user.id.toString(),
         email: user.email,
+        firstName: user.first_name || 'User',
         orgId: user.name || 'default',
         role: 'user'
       });
@@ -342,6 +344,7 @@ router.post('/register', async (req: Request, res: Response) => {
     const token = JWTService.generateToken({
       userId: user.id.toString(),
       email: user.email,
+      firstName: user.first_name || 'User',
       orgId: user.name || 'default',
       role: 'user'
     });
@@ -409,6 +412,7 @@ router.post('/login', async (req: Request, res: Response) => {
     const token = JWTService.generateToken({
       userId: user.id.toString(),
       email: user.email,
+      firstName: user.first_name || 'User',
       orgId: user.name || 'default',
       role: 'user'
     });
@@ -503,6 +507,7 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
     const token = JWTService.generateToken({
       userId: user.id.toString(),
       email: user.email,
+      firstName: user.first_name || 'User',
       orgId: user.name || 'default',
       role: 'user'
     });

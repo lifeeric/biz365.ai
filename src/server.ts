@@ -4,6 +4,8 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
+import passport from 'passport';
+import session from 'express-session';
 import { env } from './config/env';
 import { pingDb, pool } from './db/pg';
 import authRoutes from './routes/auth';
@@ -16,6 +18,7 @@ import { smartRedisService } from './services/smart-redis';
 import { rateLimiter } from './middleware/rateLimiter';
 import { sendMail, isMailEnabled } from './services/mailer';
 import { otpEmailTemplate } from './services/templates/otpEmail';
+import './strategies/passport'; // Initialize Passport strategies
 
 const app = express();
 
@@ -100,6 +103,22 @@ app.use(pinoHttp());
 app.use(helmet());
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+
+// Session configuration for OAuth
+app.use(session({
+  secret: env.jwtSecret,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    secure: env.nodeEnv === 'production',
+    httpOnly: true,
+    maxAge: 24 * 60 * 60 * 1000 // 24 hours
+  }
+}));
+
+// Initialize Passport
+app.use(passport.initialize());
+app.use(passport.session());
 
 // Apply rate limiting to all routes
 app.use(rateLimiter);
