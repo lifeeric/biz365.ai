@@ -4,7 +4,7 @@ export const oauthConfig = {
   google: {
     clientID: env.googleClientId || process.env.GOOGLE_CLIENT_ID || '',
     clientSecret: env.googleClientSecret || process.env.GOOGLE_CLIENT_SECRET || '',
-    callbackURL: `${env.apiUrl}/auth/oauth/callback/google`,
+    callbackURL: `${env.apiUrl}/oauth/google/callback`,
     scope: ['profile', 'email']
   },
   apple: {
@@ -17,7 +17,7 @@ JPQMMk4U7+vH3517XSJXI8G/TgmgCgYIKoZIzj0DAQehRANCAATZTVbVXL8FVSdX
 j7pClw4s5wIJXd+Bgst+GGUH1/KkCgYbZxj+cGGQRoFhN/ypeZFE61D3D29KOLmm
 68OJlRvV
 -----END PRIVATE KEY-----`,
-    callbackURL: `${env.apiUrl}/auth/oauth/callback/apple`,
+    callbackURL: `${env.apiUrl}/oauth/apple/callback`,
     scope: ['name', 'email']
   }
 };
