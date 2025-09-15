@@ -29,7 +29,7 @@ async function checkRateLimit(email: string, purpose: string, action: 'send' | '
     const windowSeconds = windowMs / 1000;
     const result = await db.query(`
       SELECT COUNT(*) as count, MAX(created_at) as last_attempt
-      FROM app.otp_requests 
+      FROM otp_requests 
       WHERE email = $1 AND purpose = $2 AND created_at > NOW() - INTERVAL '${windowSeconds} seconds'
     `, [email, purpose]);
     
@@ -72,7 +72,7 @@ router.post('/request-otp', async (req: Request, res: Response) => {
     // For login: require user exists
     if (purpose === 'login') {
       const userResult = await db.query(
-        'SELECT id, email FROM app.users WHERE email = $1',
+        'SELECT id, email FROM users WHERE email = $1',
         [email]
       );
       
@@ -84,7 +84,7 @@ router.post('/request-otp', async (req: Request, res: Response) => {
     // For signup: require user does NOT exist
     if (purpose === 'signup') {
       const userResult = await db.query(
-        'SELECT id FROM app.users WHERE email = $1',
+        'SELECT id FROM users WHERE email = $1',
         [email]
       );
       
@@ -100,7 +100,7 @@ router.post('/request-otp', async (req: Request, res: Response) => {
     
     // Store OTP request
     await db.query(`
-      INSERT INTO app.otp_requests (email, purpose, otp_hash, expires_at, created_at)
+      INSERT INTO otp_requests (email, purpose, otp_hash, expires_at, created_at)
       VALUES ($1, $2, $3, $4, NOW())
     `, [email, purpose, otpHash, expiresAt]);
     
@@ -146,7 +146,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     // Get latest unexpired OTP for this email
     const otpResult = await db.query(`
       SELECT id, email, purpose, otp_hash, expires_at, attempts
-      FROM app.otp_requests 
+      FROM otp_requests 
       WHERE email = $1 AND expires_at > NOW()
       ORDER BY created_at DESC 
       LIMIT 1
@@ -169,7 +169,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // Increment attempts
     await db.query(`
-      UPDATE app.otp_requests 
+      UPDATE otp_requests 
       SET attempts = attempts + 1 
       WHERE id = $1
     `, [otpRecord.id]);
@@ -180,7 +180,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // Mark OTP as used by deleting it (since no verified_at column exists)
     await db.query(`
-      DELETE FROM app.otp_requests 
+      DELETE FROM otp_requests 
       WHERE id = $1
     `, [otpRecord.id]);
     
@@ -188,7 +188,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     if (otpRecord.purpose === 'login') {
       // Update user login time and email verification
       await db.query(`
-        UPDATE app.users 
+        UPDATE users 
         SET last_login_at = NOW(), 
             email_verified_at = COALESCE(email_verified_at, NOW())
         WHERE email = $1
@@ -198,7 +198,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       const userResult = await db.query(`
         SELECT id, email, first_name, last_name, full_name, 
                email_verified_at, created_at, last_login_at
-        FROM app.users 
+        FROM users 
         WHERE email = $1
       `, [email]);
       
@@ -244,7 +244,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       
       // Create user account matching your GUI insert format
       const userResult = await db.query(`
-        INSERT INTO app.users (email, first_name, last_name, mobile, country_code, password_hash, email_verified_at, created_at)
+        INSERT INTO users (email, first_name, last_name, mobile, country_code, password_hash, email_verified_at, created_at)
         VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
         RETURNING id, email, first_name, last_name, full_name, email_verified_at, created_at, last_login_at
       `, [email, emailName, 'User', '123456', '+1', 'otp-signup']);
@@ -304,14 +304,14 @@ router.post('/register', async (req: Request, res: Response) => {
     }
 
     // Check if user already exists
-    const existingUser = await db.query('SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL', [email]);
+    const existingUser = await db.query('SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL', [email]);
     if (existingUser.rows.length > 0) {
       return res.status(409).json({ error: 'User with this email already exists' });
     }
 
     // Request OTP for signup
     const otpResponse = await db.query(`
-      SELECT id FROM app.otp_requests 
+      SELECT id FROM otp_requests 
       WHERE email = $1 AND purpose = 'signup' AND expires_at > NOW()
       ORDER BY created_at DESC LIMIT 1
     `, [email]);
@@ -334,7 +334,7 @@ router.post('/register', async (req: Request, res: Response) => {
 router.post('/login', async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
-    
+
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
@@ -343,7 +343,7 @@ router.post('/login', async (req: Request, res: Response) => {
     const userResult = await db.query(`
       SELECT id, email, password_hash, first_name, last_name, name,
              email_verified_at, created_at, last_login
-      FROM app.users 
+      FROM users 
       WHERE email = $1 AND deleted_at IS NULL
     `, [email]);
 
@@ -361,7 +361,7 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // Update last login
     await db.query(`
-      UPDATE app.users 
+      UPDATE users 
       SET last_login = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
       WHERE id = $1
     `, [user.id]);
@@ -408,7 +408,7 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
     // Get the latest OTP for login
     const { rows } = await db.query(`
       SELECT id, email, otp_hash, expires_at, attempts, verified_at
-      FROM app.otp_requests 
+      FROM otp_requests 
       WHERE email = $1 AND purpose = 'login' AND expires_at > NOW()
       ORDER BY created_at DESC 
       LIMIT 1
@@ -430,7 +430,7 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
     
     // Increment attempts
     await db.query(`
-      UPDATE app.otp_requests 
+      UPDATE otp_requests 
       SET attempts = attempts + 1 
       WHERE id = $1
     `, [otpRecord.id]);
@@ -441,13 +441,13 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
 
     // Mark as used by deleting the OTP
     await db.query(`
-      DELETE FROM app.otp_requests 
+      DELETE FROM otp_requests 
       WHERE id = $1
     `, [otpRecord.id]);
 
     // Update user
     const userResult = await db.query(`
-      UPDATE app.users 
+      UPDATE users 
       SET last_login = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
       WHERE email = $1
       RETURNING id, email, first_name, last_name, name, email_verified_at, created_at, last_login
@@ -509,7 +509,7 @@ router.get('/me', authenticateToken, async (req: Request, res: Response) => {
     const userResult = await db.query(`
       SELECT id, email, first_name, last_name, name,
              email_verified_at, created_at, last_login
-      FROM app.users 
+      FROM users 
       WHERE id = $1 AND deleted_at IS NULL
     `, [userId]);
 
@@ -518,7 +518,7 @@ router.get('/me', authenticateToken, async (req: Request, res: Response) => {
     }
 
     const user = userResult.rows[0];
-    
+
     res.json({
       user: {
         id: user.id,
@@ -548,7 +548,7 @@ router.post('/change-password', authenticateToken, async (req: Request, res: Res
 
     // Get user's current password hash
     const userResult = await db.query(`
-      SELECT password_hash FROM app.users WHERE id = $1 AND deleted_at IS NULL
+      SELECT password_hash FROM users WHERE id = $1 AND deleted_at IS NULL
     `, [userId]);
 
     if (userResult.rows.length === 0) {
@@ -570,7 +570,7 @@ router.post('/change-password', authenticateToken, async (req: Request, res: Res
 
     // Update password
     await db.query(`
-      UPDATE app.users SET password_hash = $1, updated_at = NOW() WHERE id = $2
+      UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2
     `, [newPasswordHash, userId]);
 
     res.json({ message: 'Password changed successfully' });
@@ -587,14 +587,14 @@ router.post('/test-insert', async (req: Request, res: Response) => {
     
     // Try to insert a test user matching your GUI format exactly
     const result = await db.query(`
-      INSERT INTO app.users (email, first_name, last_name, mobile, country_code, password_hash, created_at) 
+      INSERT INTO users (email, first_name, last_name, mobile, country_code, password_hash, created_at) 
       VALUES ($1, $2, $3, $4, $5, $6, NOW())
       RETURNING id, email, first_name, last_name, full_name
     `, [testEmail, 'Test', 'User', '123456', '+1', 'test-hash']);
     
     if (result.rows.length > 0) {
       // Clean up the test user
-      await db.query('DELETE FROM app.users WHERE email = $1', [testEmail]);
+      await db.query('DELETE FROM users WHERE email = $1', [testEmail]);
       res.json({ 
         ok: true, 
         message: 'Database insert works', 
