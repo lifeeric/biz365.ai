@@ -27,8 +27,8 @@ WITH user_onboarding_data AS (
         MAX(CASE WHEN uos.step_name = 'step2_business_details' THEN uos.step_data->>'businessType' END) as business_type,
         MAX(CASE WHEN uos.step_name = 'step2_business_details' THEN uos.step_data->>'targetAudience' END) as target_audience,
         MAX(CASE WHEN uos.step_name = 'step3_additional_info' THEN uos.step_data->>'website' END) as website,
-        MAX(CASE WHEN uos.step_name = 'step3_additional_info' THEN uos.step_data->'socialMedia'::text END)::jsonb as social_links,
-        MAX(CASE WHEN uos.step_name = 'step3_additional_info' THEN uos.step_data->'preferences'::text END)::jsonb as notification_preferences,
+        (SELECT step_data->'socialMedia' FROM app.user_onboarding_steps WHERE user_id = uos.user_id AND step_name = 'step3_additional_info' AND completed = true LIMIT 1) as social_links,
+        (SELECT step_data->'preferences' FROM app.user_onboarding_steps WHERE user_id = uos.user_id AND step_name = 'step3_additional_info' AND completed = true LIMIT 1) as notification_preferences,
         COUNT(uos.step_name) as completed_steps
     FROM app.user_onboarding_steps uos
     WHERE uos.completed = true
