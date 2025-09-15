@@ -31,7 +31,7 @@ async function updateUserProfileFromOnboarding(userId: string) {
     let company = '';
     let jobTitle = '';
 
-    steps.forEach(step => {
+    steps.forEach((step: any) => {
       const stepData = step.step_data;
       
       if (step.step_name === 'step1_company_info') {
@@ -364,7 +364,7 @@ router.post('/update-existing-users', async (req: Request, res: Response) => {
       success: true,
       message: `Updated ${updatedCount} users with onboarding completion data`,
       updatedCount,
-      usersUpdated: usersToUpdate.map(u => ({ id: u.id, email: u.email }))
+      usersUpdated: usersToUpdate.map((u: any) => ({ id: u.id, email: u.email }))
     });
   } catch (error) {
     console.error('Update existing users error:', error);

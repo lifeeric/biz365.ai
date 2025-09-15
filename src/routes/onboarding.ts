@@ -32,7 +32,7 @@ async function updateUserProfileFromOnboarding(userId: string) {
     let company = '';
     let jobTitle = '';
 
-    steps.forEach(step => {
+    steps.forEach((step: any) => {
       const stepData = step.step_data;
       
       if (step.step_name === 'step1_company_info') {
