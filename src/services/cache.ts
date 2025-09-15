@@ -15,7 +15,7 @@ export class CacheService {
   async cacheUser(userId: string, userData: any, ttl: number = 300): Promise<void> {
     try {
       const key = `user:${userId}`;
-      await this.redis.setex(key, ttl, JSON.stringify(userData));
+      await this.redis.setCache(key, userData, ttl);
     } catch (error) {
       console.error('Cache user error:', error);
     }
@@ -24,8 +24,7 @@ export class CacheService {
   async getCachedUser(userId: string): Promise<any | null> {
     try {
       const key = `user:${userId}`;
-      const cached = await this.redis.get(key);
-      return cached ? JSON.parse(cached) : null;
+      return await this.redis.getCache(key);
     } catch (error) {
       console.error('Get cached user error:', error);
       return null;
@@ -36,7 +35,7 @@ export class CacheService {
   async cacheNfcTags(orgId: string, tags: any[], ttl: number = 600): Promise<void> {
     try {
       const key = `nfc_tags:${orgId}`;
-      await this.redis.setex(key, ttl, JSON.stringify(tags));
+      await this.redis.setCache(key, tags, ttl);
     } catch (error) {
       console.error('Cache NFC tags error:', error);
     }
@@ -45,8 +44,7 @@ export class CacheService {
   async getCachedNfcTags(orgId: string): Promise<any[] | null> {
     try {
       const key = `nfc_tags:${orgId}`;
-      const cached = await this.redis.get(key);
-      return cached ? JSON.parse(cached) : null;
+      return await this.redis.getCache(key);
     } catch (error) {
       console.error('Get cached NFC tags error:', error);
       return null;
@@ -57,7 +55,7 @@ export class CacheService {
   async cacheNfcTagByUid(uid: string, tagData: any, ttl: number = 1800): Promise<void> {
     try {
       const key = `nfc_tag:${uid}`;
-      await this.redis.setex(key, ttl, JSON.stringify(tagData));
+      await this.redis.setCache(key, tagData, ttl);
     } catch (error) {
       console.error('Cache NFC tag error:', error);
     }
@@ -66,8 +64,7 @@ export class CacheService {
   async getCachedNfcTagByUid(uid: string): Promise<any | null> {
     try {
       const key = `nfc_tag:${uid}`;
-      const cached = await this.redis.get(key);
-      return cached ? JSON.parse(cached) : null;
+      return await this.redis.getCache(key);
     } catch (error) {
       console.error('Get cached NFC tag error:', error);
       return null;
@@ -78,7 +75,7 @@ export class CacheService {
   async cacheAnalytics(orgId: string, analyticsData: any, ttl: number = 300): Promise<void> {
     try {
       const key = `analytics:${orgId}`;
-      await this.redis.setex(key, ttl, JSON.stringify(analyticsData));
+      await this.redis.setCache(key, analyticsData, ttl);
     } catch (error) {
       console.error('Cache analytics error:', error);
     }
@@ -87,8 +84,7 @@ export class CacheService {
   async getCachedAnalytics(orgId: string): Promise<any | null> {
     try {
       const key = `analytics:${orgId}`;
-      const cached = await this.redis.get(key);
-      return cached ? JSON.parse(cached) : null;
+      return await this.redis.getCache(key);
     } catch (error) {
       console.error('Get cached analytics error:', error);
       return null;
@@ -99,7 +95,7 @@ export class CacheService {
   async invalidateUser(userId: string): Promise<void> {
     try {
       const key = `user:${userId}`;
-      await this.redis.del(key);
+      await this.redis.deleteCache(key);
     } catch (error) {
       console.error('Invalidate user cache error:', error);
     }
@@ -108,7 +104,7 @@ export class CacheService {
   async invalidateNfcTags(orgId: string): Promise<void> {
     try {
       const key = `nfc_tags:${orgId}`;
-      await this.redis.del(key);
+      await this.redis.deleteCache(key);
     } catch (error) {
       console.error('Invalidate NFC tags cache error:', error);
     }
@@ -117,7 +113,7 @@ export class CacheService {
   async invalidateNfcTag(uid: string): Promise<void> {
     try {
       const key = `nfc_tag:${uid}`;
-      await this.redis.del(key);
+      await this.redis.deleteCache(key);
     } catch (error) {
       console.error('Invalidate NFC tag cache error:', error);
     }
@@ -126,7 +122,7 @@ export class CacheService {
   // Clear all cache
   async clearAll(): Promise<void> {
     try {
-      await this.redis.flushall();
+      await this.redis.clearCache();
     } catch (error) {
       console.error('Clear all cache error:', error);
     }

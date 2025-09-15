@@ -14,6 +14,8 @@ export interface DatabaseConfig {
   password: string;
   ssl?: boolean | { rejectUnauthorized: boolean };
   maxConnections?: number;
+  idleTimeoutMillis?: number;
+  connectionTimeoutMillis?: number;
 }
 
 export type QueryResult = PGQueryResult;
