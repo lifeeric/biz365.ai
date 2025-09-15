@@ -363,7 +363,7 @@ router.post('/login', async (req: Request, res: Response) => {
     // Update last login
     await db.query(`
       UPDATE app.users 
-      SET last_login = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
+      SET last_login_at = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
       WHERE id = $1
     `, [user.id]);
 
@@ -408,7 +408,7 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
 
     // Get the latest OTP for login
     const { rows } = await db.query(`
-      SELECT id, email, otp_hash, expires_at, verified_at
+      SELECT id, email, otp_hash, expires_at
       FROM app.otp_requests 
       WHERE email = $1 AND purpose = 'login' AND expires_at > NOW()
       ORDER BY created_at DESC 
@@ -450,9 +450,9 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
     // Update user
     const userResult = await db.query(`
       UPDATE app.users 
-      SET last_login = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
+      SET last_login_at = NOW(), email_verified_at = COALESCE(email_verified_at, NOW())
       WHERE email = $1
-      RETURNING id, email, first_name, last_name, name, email_verified_at, created_at, last_login
+      RETURNING id, email, first_name, last_name, name, email_verified_at, created_at, last_login_at
     `, [email]);
 
     if (userResult.rows.length === 0) {
