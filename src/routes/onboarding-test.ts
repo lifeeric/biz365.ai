@@ -288,4 +288,88 @@ router.get('/status', async (req: Request, res: Response) => {
   }
 });
 
+// POST /onboarding-test/update-existing-users - Update existing users who completed onboarding
+router.post('/update-existing-users', async (req: Request, res: Response) => {
+  try {
+    // Get all users who have completed all 3 onboarding steps but don't have onboarding_completed = true
+    const usersResult = await db.query(`
+      WITH user_onboarding_data AS (
+        SELECT 
+          uos.user_id,
+          MAX(CASE WHEN uos.step_name = 'step1_company_info' THEN uos.step_data->>'companyName' END) as company_name,
+          MAX(CASE WHEN uos.step_name = 'step1_company_info' THEN uos.step_data->>'industry' END) as industry,
+          MAX(CASE WHEN uos.step_name = 'step1_company_info' THEN uos.step_data->>'subIndustry' END) as sub_industry,
+          MAX(CASE WHEN uos.step_name = 'step2_business_details' THEN uos.step_data->>'businessType' END) as business_type,
+          MAX(CASE WHEN uos.step_name = 'step2_business_details' THEN uos.step_data->>'targetAudience' END) as target_audience,
+          MAX(CASE WHEN uos.step_name = 'step3_additional_info' THEN uos.step_data->>'website' END) as website,
+          MAX(CASE WHEN uos.step_name = 'step3_additional_info' THEN uos.step_data->'socialMedia' END) as social_links,
+          MAX(CASE WHEN uos.step_name = 'step3_additional_info' THEN uos.step_data->'preferences' END) as notification_preferences,
+          COUNT(uos.step_name) as completed_steps
+        FROM app.user_onboarding_steps uos
+        WHERE uos.completed = true
+        GROUP BY uos.user_id
+        HAVING COUNT(uos.step_name) = 3
+      )
+      SELECT 
+        u.id,
+        u.email,
+        uod.company_name,
+        uod.industry,
+        uod.sub_industry,
+        uod.business_type,
+        uod.target_audience,
+        uod.website,
+        uod.social_links,
+        uod.notification_preferences
+      FROM app.users u
+      JOIN user_onboarding_data uod ON u.id = uod.user_id
+      WHERE u.onboarding_completed IS NULL OR u.onboarding_completed = false
+    `);
+
+    const usersToUpdate = usersResult.rows;
+    let updatedCount = 0;
+
+    for (const user of usersToUpdate) {
+      const bio = `Working in ${user.industry || ''} - ${user.sub_industry || ''}`.trim();
+      const company = user.company_name || '';
+      const jobTitle = `${user.industry || ''} ${user.sub_industry || ''}`.trim();
+      const socialLinks = user.social_links || {};
+      const notificationPreferences = user.notification_preferences || {};
+
+      await db.query(`
+        UPDATE app.users 
+        SET 
+          onboarding_completed = true,
+          onboarding_step = 3,
+          bio = $2,
+          company = $3,
+          job_title = $4,
+          social_links = $5,
+          notification_preferences = $6,
+          updated_at = NOW()
+        WHERE id = $1
+      `, [
+        user.id,
+        bio,
+        company,
+        jobTitle,
+        JSON.stringify(socialLinks),
+        JSON.stringify(notificationPreferences)
+      ]);
+
+      updatedCount++;
+    }
+
+    res.json({
+      success: true,
+      message: `Updated ${updatedCount} users with onboarding completion data`,
+      updatedCount,
+      usersUpdated: usersToUpdate.map(u => ({ id: u.id, email: u.email }))
+    });
+  } catch (error) {
+    console.error('Update existing users error:', error);
+    res.status(500).json({ error: 'Failed to update existing users', details: error instanceof Error ? error.message : String(error) });
+  }
+});
+
 export default router;
