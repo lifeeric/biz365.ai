@@ -8,9 +8,9 @@ import { env } from '../config/env';
 import { fallbackRedisService } from './redis-fallback';
 
 class EnhancedRedisService {
-  private client: RedisClientType;
+  private client: any;
   private isConnected: boolean = false;
-  private connectionPool: RedisClientType[] = [];
+  private connectionPool: any[] = [];
   private maxPoolSize: number = 10;
   private currentPoolIndex: number = 0;
 
@@ -25,8 +25,7 @@ class EnhancedRedisService {
           }
           return Math.min(retries * 100, 3000);
         },
-        connectTimeout: 5000,
-        lazyConnect: true
+        connectTimeout: 5000
       },
       // Performance optimizations
       commandsQueueMaxLength: 1000,
@@ -68,8 +67,7 @@ class EnhancedRedisService {
           url: env.redisUrl || 'redis://localhost:6379',
           socket: {
             reconnectStrategy: (retries: number) => Math.min(retries * 100, 3000),
-            connectTimeout: 5000,
-            lazyConnect: true
+            connectTimeout: 5000
           }
         });
         
@@ -215,7 +213,7 @@ class EnhancedRedisService {
       const results = await pipeline.exec();
       const response: Record<string, any> = {};
       
-      results?.forEach((result, index) => {
+      results?.forEach((result: any, index: number) => {
         if (result && result[1]) {
           try {
             response[keys[index]] = JSON.parse(result[1] as string);
@@ -436,7 +434,7 @@ class EnhancedRedisService {
       const latency = Date.now() - start;
       
       // Get Redis memory info
-      const memory = await this.client.memoryUsage();
+      const memory = await this.client.memoryUsage('*');
       
       // Get cache statistics
       const stats = await this.getCacheStats();

@@ -89,7 +89,7 @@ export function userCache() {
   return smartCache({
     ttl: 300, // 5 minutes
     dataType: 'user',
-    keyGenerator: (req) => `user:${req.params.userId || req.user?.id}`,
+    keyGenerator: (req) => `user:${req.params.userId || (req.user as any)?.id}`,
     skipCache: (req) => req.query.refresh === 'true'
   });
 }
