@@ -215,6 +215,37 @@ router.put('/tags/:bizcode/redirect', async (req, res) => {
       });
     }
 
+    // First, check if BizTag exists and get current user_id
+    const checkResult = await query(`
+      SELECT user_id, id FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizcode]);
+
+    if (checkResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizTag not found'
+      });
+    }
+
+    const currentTag = checkResult.rows[0];
+    
+    // If BizTag has no owner, assign it to current user
+    if (!currentTag.user_id) {
+      console.log(`🔗 Assigning unowned BizTag ${bizcode} to user ${userId}`);
+      await query(`
+        UPDATE app.nfc_tags 
+        SET user_id = $1, created_by = $1, updated_at = NOW()
+        WHERE bizcode = $2 AND deleted_at IS NULL
+      `, [userId, bizcode]);
+    } else if (currentTag.user_id !== userId) {
+      // Check ownership - only allow if user owns the BizTag
+      return res.status(403).json({
+        ok: false,
+        error: 'You can only configure BizTags that belong to you'
+      });
+    }
+
     // Update the BizTag redirect URL
     const result = await query(`
       UPDATE app.nfc_tags 
@@ -224,7 +255,7 @@ router.put('/tags/:bizcode/redirect', async (req, res) => {
         description = COALESCE($3, description),
         updated_at = NOW()
       WHERE bizcode = $4 AND deleted_at IS NULL
-      RETURNING id, uid, bizcode, title, description, active_target_url, click_count, created_at, updated_at
+      RETURNING id, uid, bizcode, title, description, active_target_url, click_count, created_at, updated_at, user_id
     `, [redirect_url, title, description, bizcode]);
 
     if (result.rows.length === 0) {
@@ -245,9 +276,11 @@ router.put('/tags/:bizcode/redirect', async (req, res) => {
       qr_code: `https://get.biz365.ai/q/${tag.uid}`,
       click_count: tag.click_count || 0,
       created_at: tag.created_at,
-      updated_at: tag.updated_at
+      updated_at: tag.updated_at,
+      user_id: tag.user_id
     };
 
+    console.log(`✅ Updated BizTag ${bizcode} for user ${userId}`);
     res.json({ ok: true, data: updatedBizTag });
   } catch (error: any) {
     console.error('Error updating BizTag redirect:', error);
@@ -333,6 +366,29 @@ router.delete('/tags/:bizcode/redirect', async (req, res) => {
       });
     }
 
+    // Check ownership before resetting
+    const checkResult = await query(`
+      SELECT user_id FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizcode]);
+
+    if (checkResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizTag not found'
+      });
+    }
+
+    const currentTag = checkResult.rows[0];
+    
+    // Check ownership - only allow if user owns the BizTag
+    if (currentTag.user_id && currentTag.user_id !== userId) {
+      return res.status(403).json({
+        ok: false,
+        error: 'You can only reset BizTags that belong to you'
+      });
+    }
+
     // Reset to default redirect (empty active_target_url)
     const result = await query(`
       UPDATE app.nfc_tags 
@@ -340,7 +396,7 @@ router.delete('/tags/:bizcode/redirect', async (req, res) => {
         active_target_url = NULL,
         updated_at = NOW()
       WHERE bizcode = $1 AND deleted_at IS NULL
-      RETURNING id, uid, bizcode, title, description, active_target_url, click_count, created_at, updated_at
+      RETURNING id, uid, bizcode, title, description, active_target_url, click_count, created_at, updated_at, user_id
     `, [bizcode]);
 
     if (result.rows.length === 0) {
@@ -361,9 +417,11 @@ router.delete('/tags/:bizcode/redirect', async (req, res) => {
       qr_code: `https://get.biz365.ai/q/${tag.uid}`,
       click_count: tag.click_count || 0,
       created_at: tag.created_at,
-      updated_at: tag.updated_at
+      updated_at: tag.updated_at,
+      user_id: tag.user_id
     };
 
+    console.log(`✅ Reset BizTag ${bizcode} for user ${userId}`);
     res.json({ ok: true, data: resetBizTag });
   } catch (error: any) {
     console.error('Error resetting BizTag redirect:', error);
@@ -387,7 +445,7 @@ router.get('/tags/user', async (req, res) => {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
 
-    // Get user's BizTags from database
+    // Get user's BizTags from database - FILTER BY USER_ID
     const result = await query(`
       SELECT 
         id,
@@ -400,12 +458,14 @@ router.get('/tags/user', async (req, res) => {
         last_clicked as last_scan,
         is_active,
         created_at,
-        updated_at
+        updated_at,
+        user_id,
+        created_by
       FROM app.nfc_tags 
-      WHERE deleted_at IS NULL
+      WHERE user_id = $1 AND deleted_at IS NULL
       ORDER BY created_at DESC
-      LIMIT 10
-    `);
+      LIMIT 20
+    `, [userId]);
 
     const tags = result.rows.map(tag => ({
       id: tag.id,
@@ -418,9 +478,12 @@ router.get('/tags/user', async (req, res) => {
       last_scan: tag.last_scan,
       is_active: tag.is_active,
       created_at: tag.created_at,
-      updated_at: tag.updated_at
+      updated_at: tag.updated_at,
+      user_id: tag.user_id,
+      created_by: tag.created_by
     }));
 
+    console.log(`✅ Fetched ${tags.length} BizTags for user ${userId}`);
     res.json({ ok: true, data: tags });
   } catch (error: any) {
     console.error('Error fetching user BizTags:', error);
