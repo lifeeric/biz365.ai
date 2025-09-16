@@ -29,7 +29,6 @@ class EnhancedRedisService {
       },
       // Performance optimizations
       commandsQueueMaxLength: 1000,
-      retryDelayOnFailover: 100,
       maxRetriesPerRequest: 3
     });
 
