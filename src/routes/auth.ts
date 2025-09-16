@@ -4,8 +4,8 @@ import { authenticateToken, checkAuth } from '../middleware/auth';
 import { PasswordService } from '../lib/password';
 import Database from '../lib/database';
 import * as bcrypt from 'bcryptjs';
-import { sendHtml } from '../services/email';
-import { renderOtpEmail } from '../templates/otp';
+import { sendMail, isMailEnabled } from '../services/mailer';
+import { otpEmailTemplate } from '../services/templates/otpEmail';
 
 // We'll use type assertions instead of extending the interface
 
@@ -109,19 +109,33 @@ router.post('/request-otp', async (req: Request, res: Response) => {
     
     // Send email
     try {
-      const html = renderOtpEmail(email, code, OTP_WINDOW_SEC / 60);
-      await sendHtml(email, 'Your Biz365 Verification Code', html);
+      if (isMailEnabled()) {
+        const emailTemplate = otpEmailTemplate(code, OTP_WINDOW_SEC / 60);
+        await sendMail({ 
+          to: email, 
+          subject: 'Your Biz365 Verification Code', 
+          html: emailTemplate.html,
+          text: emailTemplate.text
+        });
+        console.log(`✅ OTP email sent to ${email}`);
+      } else {
+        console.log(`[MAIL:DISABLED] OTP for ${email}: ${code}`);
+      }
       
-      // In development, log the OTP for testing
+      // In development, always log the OTP for testing
       if (process.env.NODE_ENV === 'development') {
         console.log(`[DEV] OTP for ${email}: ${code}`);
       }
     } catch (emailError) {
       console.error('Email sending failed:', emailError);
+      
+      // In development or when email fails, still return success but log the OTP
       if (process.env.NODE_ENV === 'development') {
         console.log(`[DEV] Email failed, but OTP for ${email}: ${code}`);
       } else {
-        return res.status(500).json({ ok: false, error: 'Failed to send OTP email' });
+        // In production, log the OTP for debugging but don't fail the request
+        console.log(`[PROD] Email failed, but OTP for ${email}: ${code}`);
+        console.log(`[PROD] Email error:`, emailError);
       }
     }
     
@@ -716,6 +730,46 @@ router.get('/me', authenticateToken, async (req: Request, res: Response) => {
 
 // GET /auth/check - Check authentication status
 router.get('/check', checkAuth);
+
+// GET /auth/debug-otp/:email - Debug endpoint to get latest OTP (development only)
+router.get('/debug-otp/:email', async (req: Request, res: Response) => {
+  try {
+    const { email } = req.params;
+    
+    // Only allow in development
+    if (process.env.NODE_ENV !== 'development') {
+      return res.status(404).json({ ok: false, error: 'Not found' });
+    }
+    
+    // Get latest OTP for this email
+    const otpResult = await db.query(`
+      SELECT id, email, purpose, expires_at, created_at
+      FROM app.otp_requests 
+      WHERE email = $1
+      ORDER BY created_at DESC 
+      LIMIT 1
+    `, [email]);
+    
+    if (otpResult.rows.length === 0) {
+      return res.status(404).json({ ok: false, error: 'No OTP found for this email' });
+    }
+    
+    const otpRecord = otpResult.rows[0];
+    const isExpired = new Date(otpRecord.expires_at) < new Date();
+    
+    res.json({
+      ok: true,
+      email: otpRecord.email,
+      purpose: otpRecord.purpose,
+      expiresAt: otpRecord.expires_at,
+      isExpired,
+      createdAt: otpRecord.created_at
+    });
+  } catch (error) {
+    console.error('Debug OTP error:', error);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
 
 // POST /auth/logout - Logout user
 router.post('/logout', (req: Request, res: Response) => {

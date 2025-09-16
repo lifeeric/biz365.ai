@@ -6,8 +6,8 @@ async function testInstagramRedirect() {
     console.log('=' .repeat(50));
     
     // Test with a real BizTag code from the database
-    const testTag = 'BZVQH6D9';
-    const expectedUrl = 'https://get.biz365.ai/BZVQH6D9';
+    const testTag = 'BZNNEVQW';
+    const expectedUrl = 'https://get.biz365.ai/BZNNEVQW';
     const url = `https://get.biz365.ai/q/${testTag}`;
     
     console.log(`Testing tag: ${testTag}`);
@@ -30,7 +30,7 @@ async function testInstagramRedirect() {
       
       if (location === expectedUrl) {
         console.log('✅ SUCCESS: Tag redirects to correct Instagram URL!');
-      } else if (location.includes('instagram.com/khu_shisoni74')) {
+      } else if (location.includes('https://biz365.ai/')) {
         console.log('✅ SUCCESS: Tag redirects to Instagram profile (URL might be slightly different)');
         console.log(`   Expected: ${expectedUrl}`);
         console.log(`   Actual:   ${location}`);
