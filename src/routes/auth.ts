@@ -231,7 +231,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
           email: user.email,
           firstName: user.first_name,
           lastName: user.last_name,
-          name: user.name,
+          fullName: user.name,
           emailVerified: !!user.email_verified_at,
           createdAt: user.created_at,
         }
@@ -273,12 +273,12 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       return res.json({
         ok: true,
         token,
-      user: {
+        user: {
           id: user.id,
           email: user.email,
           firstName: user.first_name,
           lastName: user.last_name,
-          name: user.name,
+          fullName: user.name,
           emailVerified: !!user.email_verified_at,
           createdAt: user.created_at,
         }
@@ -721,12 +721,7 @@ router.get('/check', checkAuth);
 router.post('/logout', (req: Request, res: Response) => {
   try {
     // Clear the JWT cookie
-    res.clearCookie('auth_token', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/'
-    });
+    JWTService.clearTokenCookie(res);
 
     res.json({
       success: true,

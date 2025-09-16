@@ -45,17 +45,22 @@ console.log('Base domain:', env.baseDomain);
 
 app.use(cors({
   origin: (origin, cb) => {
-    console.log(`🔍 CORS Check - Origin: ${origin}, Allowed: ${env.corsOrigins.join(', ')}`);
+    // Allow requests with no origin (mobile apps, etc.)
     if (!origin) {
-      console.log('✅ CORS: No origin (mobile app, etc.) - allowing');
       return cb(null, true);
     }
-    const ok = env.corsOrigins.includes(origin);
-    if (ok) {
-      console.log(`✅ CORS: Origin ${origin} is allowed`);
+    
+    // Check if origin is in allowed list
+    const isAllowed = env.corsOrigins.includes(origin);
+    if (isAllowed) {
       return cb(null, true);
     }
-    console.log(`❌ CORS: Origin ${origin} is NOT allowed`);
+    
+    // For development, allow localhost
+    if (process.env.NODE_ENV === 'development' && origin.includes('localhost')) {
+      return cb(null, true);
+    }
+    
     return cb(new Error(`Not allowed by CORS: ${origin}`));
   },
   credentials: true,

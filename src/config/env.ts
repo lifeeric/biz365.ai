@@ -41,7 +41,7 @@ export const env = {
         'https://get.biz365.ai'
       ],
 
-  jwtCookieName: process.env.JWT_COOKIE_NAME || 'session',
+  jwtCookieName: process.env.JWT_COOKIE_NAME || 'auth_token',
   jwtSecret: required('JWT_SECRET'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
 

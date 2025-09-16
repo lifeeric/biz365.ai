@@ -30,7 +30,7 @@ export interface AuthenticatedUser extends JWTPayload {
 export class JWTService {
   private static readonly SECRET = process.env.JWT_SECRET || 'fallback-secret';
   private static readonly EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
-  private static readonly COOKIE_NAME = process.env.JWT_COOKIE_NAME || 'biz365_token';
+  private static readonly COOKIE_NAME = process.env.JWT_COOKIE_NAME || 'auth_token';
 
   static generateToken(payload: Omit<JWTPayload, 'iat' | 'exp'>): string {
     return jwt.sign(payload, this.SECRET as jwt.Secret, {
