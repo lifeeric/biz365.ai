@@ -51,7 +51,10 @@ router.get('/google', (req: RequestWithSession, res: Response) => {
     `redirect_uri=${encodeURIComponent(oauthConfig.google.callbackURL)}&` +
     `scope=${encodeURIComponent(oauthConfig.google.scope.join(' '))}&` +
     `response_type=code&` +
-    `state=${state}`;
+    `state=${state}&` +
+    `access_type=offline&` +
+    `prompt=consent&` +
+    `include_granted_scopes=true`;
   
   res.redirect(authUrl);
 });
@@ -79,7 +82,17 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     // Handle OAuth errors
     if (error) {
       console.error('Google OAuth error:', error);
-      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled`);
+      
+      // Handle specific OAuth errors
+      if (error === 'access_denied') {
+        return res.redirect(`${env.oauthErrorRedirect}?message=access_denied`);
+      } else if (error === 'org_internal') {
+        return res.redirect(`${env.oauthErrorRedirect}?message=org_internal&error=Google OAuth is restricted to organization users. Please contact support or use email/password login.`);
+      } else if (error === 'invalid_client') {
+        return res.redirect(`${env.oauthErrorRedirect}?message=invalid_client&error=OAuth client configuration error. Please contact support.`);
+      }
+      
+      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled&error=${encodeURIComponent(error as string)}`);
     }
 
     if (!code || !state) {
@@ -378,6 +391,9 @@ router.get('/google/initiate', (req: RequestWithSession, res: Response) => {
   authUrl.searchParams.set('scope', 'openid email profile');
   authUrl.searchParams.set('response_type', 'code');
   authUrl.searchParams.set('state', state);
+  authUrl.searchParams.set('access_type', 'offline');
+  authUrl.searchParams.set('prompt', 'consent');
+  authUrl.searchParams.set('include_granted_scopes', 'true');
 
   res.redirect(authUrl.toString());
 });
