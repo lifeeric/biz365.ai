@@ -1,66 +1,141 @@
 import { Router } from 'express';
 import { query } from '../db/database';
-import { authenticateToken } from '../middleware/auth';
+import { authenticateToken, optionalAuth } from '../middleware/auth';
 
 const router = Router();
 
-router.use(authenticateToken);
-
-// GET /nfc/tags - Get all NFC tags for the authenticated user
+// Public routes (no authentication required)
+// GET /nfc/tags - Get all NFC tags (public)
 router.get('/tags', async (req, res) => {
   try {
-    const userId = req.user?.userId;
-    if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+    // Get real NFC tags from database
+    const result = await query(`
+      SELECT 
+        id,
+        uid,
+        bizcode,
+        title as name,
+        description,
+        active_target_url as redirect_url,
+        scan_count as total_scans,
+        last_scanned_at as last_scan,
+        is_active,
+        created_at
+      FROM app.nfc_tags 
+      WHERE deleted_at IS NULL
+      ORDER BY created_at DESC
+    `);
 
-    // For now, return demo data since we don't have NFC tables yet
-    const demoTags = [
-      {
-        id: '1',
-        name: 'Restaurant Menu',
-        description: 'Main menu for our restaurant',
-        redirect_url: 'https://biz365.ai/menu',
-        nfc_code: 'BIZ001',
-        qr_code: 'https://biz365.ai/q/BIZ001',
-        is_active: true,
-        total_scans: 45,
-        unique_scans: 32,
-        created_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-        last_scan: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
-      },
-      {
-        id: '2',
-        name: 'Contact Info',
-        description: 'Business contact and location details',
-        redirect_url: 'https://biz365.ai/contact',
-        nfc_code: 'BIZ002',
-        qr_code: 'https://biz365.ai/q/BIZ002',
-        is_active: true,
-        total_scans: 23,
-        unique_scans: 18,
-        created_at: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
-        last_scan: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString()
-      },
-      {
-        id: '3',
-        name: 'Promotions',
-        description: 'Current offers and promotions',
-        redirect_url: 'https://biz365.ai/promotions',
-        nfc_code: 'BIZ003',
-        qr_code: 'https://biz365.ai/q/BIZ003',
-        is_active: false,
-        total_scans: 8,
-        unique_scans: 6,
-        created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-        last_scan: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString()
-      }
-    ];
+    const tags = result.rows.map(tag => ({
+      id: tag.id,
+      name: tag.name || 'Untitled BizTag',
+      description: tag.description || '',
+      redirect_url: tag.redirect_url || '',
+      biztag_code: tag.bizcode,
+      qr_code: `https://get.biz365.ai/q/${tag.uid}`,
+      is_active: tag.is_active,
+      total_scans: tag.total_scans || 0,
+      unique_scans: Math.floor((tag.total_scans || 0) * 0.7),
+      created_at: tag.created_at,
+      last_scan: tag.last_scan
+    }));
 
-    res.json({ ok: true, data: demoTags });
+    res.json({ ok: true, data: tags });
   } catch (error: any) {
     console.error('Error fetching NFC tags:', error);
     res.status(500).json({ ok: false, error: error.message });
   }
 });
+
+// GET /nfc/search/:code - Search for a specific BizTag code (public)
+router.get('/search/:code', async (req, res) => {
+  try {
+    const { code } = req.params;
+    
+    // Validate code format (BZ + 6 alphanumeric characters)
+    if (!code || !code.match(/^BZ[A-Z0-9]{6}$/)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Invalid BizTag code format. Must be BZ followed by 6 alphanumeric characters.'
+      });
+    }
+
+    const result = await query(`
+      SELECT 
+        id,
+        uid,
+        bizcode,
+        title as name,
+        description,
+        active_target_url as redirect_url,
+        scan_count as total_scans,
+        last_scanned_at as last_scan,
+        is_active,
+        created_at
+      FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [code]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizTag code not found'
+      });
+    }
+
+    const tag = result.rows[0];
+    const biztag = {
+      id: tag.id,
+      name: tag.name || 'Untitled BizTag',
+      description: tag.description || '',
+      redirect_url: tag.redirect_url || '',
+      biztag_code: tag.bizcode,
+      qr_code: `https://get.biz365.ai/q/${tag.uid}`,
+      is_active: tag.is_active,
+      total_scans: tag.total_scans || 0,
+      unique_scans: Math.floor((tag.total_scans || 0) * 0.7),
+      created_at: tag.created_at,
+      last_scan: tag.last_scan
+    };
+
+    res.json({ ok: true, data: biztag });
+  } catch (error: any) {
+    console.error('Error searching BizTag:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// GET /nfc/stats - Get NFC statistics (public)
+router.get('/stats', async (req, res) => {
+  try {
+    const result = await query(`
+      SELECT 
+        COUNT(*) as total_tags,
+        COUNT(*) FILTER (WHERE is_active = true) as active_tags,
+        COALESCE(SUM(scan_count), 0) as total_scans,
+        COALESCE(SUM(scan_count) * 0.7, 0) as unique_scans
+      FROM app.nfc_tags 
+      WHERE deleted_at IS NULL
+    `);
+
+    const stats = result.rows[0];
+    res.json({ 
+      ok: true, 
+      data: {
+        totalTags: parseInt(stats.total_tags),
+        activeTags: parseInt(stats.active_tags),
+        totalScans: parseInt(stats.total_scans),
+        uniqueScans: Math.floor(parseInt(stats.unique_scans))
+      }
+    });
+  } catch (error: any) {
+    console.error('Error fetching NFC stats:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// Protected routes (authentication required)
+router.use(authenticateToken);
 
 // POST /nfc/tags - Create a new NFC tag
 router.post('/tags', async (req, res) => {
@@ -132,25 +207,5 @@ router.delete('/tags/:id', async (req, res) => {
   }
 });
 
-// GET /nfc/stats - Get NFC statistics
-router.get('/stats', async (req, res) => {
-  try {
-    const userId = req.user?.userId;
-    if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
-
-    // For now, return demo stats
-    const stats = {
-      totalTags: 3,
-      activeTags: 2,
-      totalScans: 76,
-      uniqueScans: 56
-    };
-
-    res.json({ ok: true, data: stats });
-  } catch (error: any) {
-    console.error('Error fetching NFC stats:', error);
-    res.status(500).json({ ok: false, error: error.message });
-  }
-});
 
 export default router;

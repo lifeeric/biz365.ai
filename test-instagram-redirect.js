@@ -5,9 +5,9 @@ async function testInstagramRedirect() {
     console.log('📱 TESTING INSTAGRAM REDIRECT\n');
     console.log('=' .repeat(50));
     
-    // Test the second NFC tag (BZB4H8K2 from previous test)
-    const testTag = 'BZB4H8K2';
-    const expectedUrl = 'https://www.instagram.com/khu_shisoni74?igsh=MTRrZTlhYTd6dHBuMw%3D%3D&utm_source=qr';
+    // Test with a real BizTag code from the database
+    const testTag = 'BZVQH6D9';
+    const expectedUrl = 'https://get.biz365.ai/BZVQH6D9';
     const url = `https://get.biz365.ai/q/${testTag}`;
     
     console.log(`Testing tag: ${testTag}`);
@@ -54,7 +54,7 @@ async function testInstagramRedirect() {
     
     // Also test a few other tags to see what they redirect to
     console.log('\n📋 TESTING OTHER NFC TAGS:');
-    const otherTags = ['BZDYW2LH', 'BZ3TDVJF', 'BZBAGWVX', 'BZBUKT6U'];
+    const otherTags = ['BZZDMV7K', 'BZ4XENDB', 'BZVC3XAF', 'BZB7WLDS'];
     
     for (const tag of otherTags) {
       try {
