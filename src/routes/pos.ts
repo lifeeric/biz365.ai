@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { query } from '../db/database';
-import { authenticateJWT } from '../middleware/auth';
+import { authenticateToken } from '../middleware/auth';
 
 const router = Router();
 
 // Middleware to ensure user is authenticated
-router.use(authenticateJWT);
+router.use(authenticateToken);
 
 // Get all available POS providers
 router.get('/providers', async (req, res) => {

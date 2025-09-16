@@ -15,6 +15,7 @@ import onboardingMultiUserRoutes from './routes/onboarding-multi-user';
 import demoRoutes from './routes/demo';
 import reviewsRoutes from './routes/reviews';
 import posRoutes from './routes/pos';
+import nfcRoutes from './routes/nfc';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { smartRedisService } from './services/smart-redis';
@@ -189,6 +190,7 @@ app.use('/onboarding-multi', onboardingMultiUserRoutes); // Multi-user version
 app.use('/demo', demoRoutes); // Demo management
 app.use('/reviews', reviewsRoutes); // Reviews management
 app.use('/pos', posRoutes); // POS integration management
+app.use('/nfc', nfcRoutes); // NFC tag management
 app.use('/oauth', oauth);
 app.use('/', redirect); // /r/:uid lives here
 

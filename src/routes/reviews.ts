@@ -9,7 +9,7 @@ const router = Router();
  */
 router.get('/', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.uid;
+    const userId = req.user?.userId;
     if (!userId) {
       return res.status(401).json({ error: 'User not authenticated' });
     }
@@ -159,7 +159,7 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
 router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user?.uid;
+    const userId = req.user?.userId;
 
     const result = await query(`
       SELECT 
@@ -198,7 +198,7 @@ router.post('/:id/respond', authenticateToken, async (req: Request, res: Respons
   try {
     const { id } = req.params;
     const { response, useAI = false } = req.body;
-    const userId = req.user?.uid;
+    const userId = req.user?.userId;
 
     if (!response && !useAI) {
       return res.status(400).json({ error: 'Response text or AI flag required' });
@@ -261,7 +261,7 @@ router.post('/:id/respond', authenticateToken, async (req: Request, res: Respons
  */
 router.get('/stats/overview', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.uid;
+    const userId = req.user?.userId;
     const { establishment = 'all', timeframe = 'month' } = req.query;
 
     let whereClause = 'WHERE r.deleted_at IS NULL';
