@@ -17,7 +17,7 @@ export async function sendMail(mail: Mail) {
     return { disabled: true };
   }
   const info = await transporter!.sendMail({
-    from: process.env.MAIL_FROM!,
+    from: process.env.MAIL_FROM || process.env.SMTP_FROM || process.env.MAIL_FROM_EMAIL || 'noreply@biz365.ai',
     to: mail.to,
     subject: mail.subject,
     html: mail.html,
