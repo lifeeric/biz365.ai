@@ -201,7 +201,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       // Get user data
       const userResult = await db.query(`
         SELECT id, email, first_name, last_name, mobile, country_code,
-               email_verified_at, created_at, organization_id
+               email_verified_at, created_at
         FROM app.users 
         WHERE email = $1 AND deleted_at IS NULL
       `, [email]);
@@ -217,7 +217,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
         userId: user.id.toString(),
         email: user.email,
         firstName: user.first_name || 'User',
-        orgId: user.organization_id || user.id,
+        orgId: user.id, // Use user.id as orgId since organization_id column doesn't exist
         role: 'user'
       });
       
@@ -245,18 +245,16 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       // Create user account with provided data
       const userResult = await db.query(`
         INSERT INTO app.users (email, first_name, last_name, mobile, country_code, 
-                              email_verified_at, organization_id, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, NOW(), $6, NOW(), NOW())
+                              email_verified_at, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, NOW(), NOW(), NOW())
         RETURNING id, email, first_name, last_name, mobile, country_code, 
-                  email_verified_at, created_at, organization_id
+                  email_verified_at, created_at
       `, [
         email, 
         firstName || email.split('@')[0], 
         lastName || 'User',
         mobile || null,
-        countryCode || '+1',
-        // Set organization_id = user.id (will be updated after insert)
-        null
+        countryCode || '+1'
       ]);
       
       if (userResult.rows.length === 0) {
@@ -264,20 +262,13 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       }
       
       const user = userResult.rows[0];
-      
-      // Update organization_id to match user.id
-      await db.query(`
-        UPDATE app.users 
-        SET organization_id = id 
-        WHERE id = $1
-      `, [user.id]);
 
       // Generate JWT token
       const token = JWTService.generateToken({
         userId: user.id.toString(),
         email: user.email,
         firstName: user.first_name || 'User',
-        orgId: user.id,
+        orgId: user.id, // Use user.id as orgId since organization_id column doesn't exist
         role: 'user'
       });
       
