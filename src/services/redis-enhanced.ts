@@ -28,8 +28,7 @@ class EnhancedRedisService {
         connectTimeout: 5000
       },
       // Performance optimizations
-      commandsQueueMaxLength: 1000,
-      maxRetriesPerRequest: 3
+      commandsQueueMaxLength: 1000
     });
 
     this.setupEventHandlers();
