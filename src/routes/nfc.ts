@@ -508,5 +508,107 @@ router.delete('/tags/:id', async (req, res) => {
   }
 });
 
+// GET /nfc/search-uid/:uid - Search for a specific NFC tag by UID (public)
+router.get('/search-uid/:uid', async (req, res) => {
+  try {
+    const { uid } = req.params;
+    
+    if (!uid) {
+      return res.status(400).json({
+        ok: false,
+        error: 'UID is required'
+      });
+    }
+
+    const result = await query(`
+      SELECT 
+        id,
+        uid,
+        bizcode,
+        title,
+        description,
+        active_target_url,
+        target_url,
+        click_count,
+        last_clicked,
+        is_active,
+        organization_id,
+        created_at
+      FROM app.nfc_tags 
+      WHERE uid = $1 AND deleted_at IS NULL
+    `, [uid]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'NFC tag not found'
+      });
+    }
+
+    const tag = result.rows[0];
+
+    res.json({
+      ok: true,
+      data: {
+        id: tag.id,
+        uid: tag.uid,
+        bizcode: tag.bizcode,
+        title: tag.title || 'Untitled BizTag',
+        description: tag.description || '',
+        active_target_url: tag.active_target_url,
+        target_url: tag.target_url,
+        click_count: tag.click_count || 0,
+        last_clicked: tag.last_clicked,
+        is_active: tag.is_active,
+        organization_id: tag.organization_id,
+        created_at: tag.created_at
+      }
+    });
+  } catch (error: any) {
+    console.error('Error searching NFC tag by UID:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// POST /nfc/scan - Record an NFC scan (public)
+router.post('/scan', async (req, res) => {
+  try {
+    const { nfc_tag_id, uid, bizcode, client_ip, user_agent, resolved_url, redirect_type } = req.body;
+    
+    if (!nfc_tag_id) {
+      return res.status(400).json({
+        ok: false,
+        error: 'nfc_tag_id is required'
+      });
+    }
+
+    // Update click count and last clicked time
+    await query(`
+      UPDATE app.nfc_tags 
+      SET click_count = COALESCE(click_count, 0) + 1, 
+          last_clicked = NOW(),
+          updated_at = NOW()
+      WHERE id = $1
+    `, [nfc_tag_id]);
+
+    // Record redirect event
+    try {
+      await query(`
+        INSERT INTO app.nfc_redirects (nfc_tag_id, resolved_url, client_ip, user_agent)
+        VALUES ($1, $2, $3, $4)
+      `, [nfc_tag_id, resolved_url, client_ip, user_agent]);
+    } catch (error) {
+      console.error('Failed to record redirect:', error);
+    }
+
+    res.json({
+      ok: true,
+      message: 'NFC scan recorded successfully'
+    });
+  } catch (error: any) {
+    console.error('Error recording NFC scan:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
 
 export default router;
