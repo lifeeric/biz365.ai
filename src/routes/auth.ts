@@ -154,13 +154,13 @@ router.post('/request-otp', async (req: Request, res: Response) => {
 // POST /auth/verify-otp - Verify OTP and authenticate user
 router.post('/verify-otp', async (req: Request, res: Response) => {
   try {
-    const { email, code } = req.body;
+    const { email, code, purpose, firstName, lastName, mobile, countryCode } = req.body;
     
     if (!email || !code || code.length !== 6) {
       return res.status(400).json({ ok: false, error: 'Email and 6-digit code required' });
     }
     
-    // Get latest unexpired OTP for this email
+    // Get latest unexpired OTP for this email and purpose
     const otpResult = await db.query(`
       SELECT id, email, purpose, otp_hash, expires_at
       FROM app.otp_requests 
@@ -175,28 +175,14 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     const otpRecord = otpResult.rows[0];
     
-    // Rate limiting disabled for better user experience
-    // Rate limiting disabled for better user experience
-    // Check if too many attempts
-    // if (otpRecord.attempts >= OTP_VERIFY_LIMIT) {
-    //   return res.status(429).json({ ok: false, code: 'too_many_attempts' });
-    // }
-    
     // Verify the code
     const isValid = await bcrypt.compare(code, otpRecord.otp_hash);
-    
-    // Rate limiting disabled - no attempt tracking
-    // await db.query(`
-    //   UPDATE app.otp_requests 
-    //   SET attempts = attempts + 1 
-    //   WHERE id = $1
-    // `, [otpRecord.id]);
     
     if (!isValid) {
       return res.status(400).json({ ok: false, code: 'invalid_or_expired' });
     }
     
-    // Mark OTP as used by deleting it (since no verified_at column exists)
+    // Mark OTP as used by deleting it
     await db.query(`
       DELETE FROM app.otp_requests 
       WHERE id = $1
@@ -207,16 +193,17 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       // Update user login time and email verification
       await db.query(`
         UPDATE app.users 
-        SET email_verified_at = COALESCE(email_verified_at, NOW())
+        SET email_verified_at = COALESCE(email_verified_at, NOW()),
+            last_login_at = NOW()
         WHERE email = $1
       `, [email]);
       
       // Get user data
       const userResult = await db.query(`
-        SELECT id, email, first_name, last_name, name, 
-               email_verified_at, created_at
+        SELECT id, email, first_name, last_name, mobile, country_code,
+               email_verified_at, created_at, organization_id
         FROM app.users 
-        WHERE email = $1
+        WHERE email = $1 AND deleted_at IS NULL
       `, [email]);
       
       if (userResult.rows.length === 0) {
@@ -230,7 +217,7 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
         userId: user.id.toString(),
         email: user.email,
         firstName: user.first_name || 'User',
-        orgId: user.name || 'default',
+        orgId: user.organization_id || user.id,
         role: 'user'
       });
       
@@ -245,7 +232,8 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
           email: user.email,
           firstName: user.first_name,
           lastName: user.last_name,
-          fullName: user.name,
+          mobile: user.mobile,
+          countryCode: user.country_code,
           emailVerified: !!user.email_verified_at,
           createdAt: user.created_at,
         }
@@ -254,35 +242,47 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // For signup purpose, create the user account
     if (otpRecord.purpose === 'signup') {
-      // Get the pending user data from the request (this would need to be stored temporarily)
-      // For now, we'll extract basic info from the email
-      const email = otpRecord.email;
-      const emailName = email.split('@')[0];
-      
-      // Create user account with minimal required fields
+      // Create user account with provided data
       const userResult = await db.query(`
-        INSERT INTO app.users (email, first_name, last_name, email_verified_at, created_at)
-        VALUES ($1, $2, $3, NOW(), NOW())
-        RETURNING id, email, first_name, last_name, name, email_verified_at, created_at
-      `, [email, emailName, 'User']);
+        INSERT INTO app.users (email, first_name, last_name, mobile, country_code, 
+                              email_verified_at, organization_id, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, NOW(), $6, NOW(), NOW())
+        RETURNING id, email, first_name, last_name, mobile, country_code, 
+                  email_verified_at, created_at, organization_id
+      `, [
+        email, 
+        firstName || email.split('@')[0], 
+        lastName || 'User',
+        mobile || null,
+        countryCode || '+1',
+        // Set organization_id = user.id (will be updated after insert)
+        null
+      ]);
       
       if (userResult.rows.length === 0) {
         return res.status(500).json({ ok: false, error: 'Failed to create user account' });
       }
       
       const user = userResult.rows[0];
+      
+      // Update organization_id to match user.id
+      await db.query(`
+        UPDATE app.users 
+        SET organization_id = id 
+        WHERE id = $1
+      `, [user.id]);
 
-    // Generate JWT token
-    const token = JWTService.generateToken({
+      // Generate JWT token
+      const token = JWTService.generateToken({
         userId: user.id.toString(),
         email: user.email,
         firstName: user.first_name || 'User',
-        orgId: user.name || 'default',
+        orgId: user.id,
         role: 'user'
       });
       
       // Set JWT cookie
-    JWTService.setTokenCookie(res, token);
+      JWTService.setTokenCookie(res, token);
 
       return res.json({
         ok: true,
@@ -292,12 +292,16 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
           email: user.email,
           firstName: user.first_name,
           lastName: user.last_name,
-          fullName: user.name,
+          mobile: user.mobile,
+          countryCode: user.country_code,
           emailVerified: !!user.email_verified_at,
           createdAt: user.created_at,
         }
       });
     }
+    
+    // If purpose doesn't match, return error
+    return res.status(400).json({ ok: false, error: 'Invalid OTP purpose' });
     
   } catch (error) {
     console.error('Verify OTP error:', error);
