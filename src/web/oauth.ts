@@ -83,16 +83,21 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     if (error) {
       console.error('Google OAuth error:', error);
       
+      // Log the error to database
+      const { OAuthErrorService } = await import('../services/oauthErrorService');
+      const errorData = OAuthErrorService.extractErrorData(req, 'google');
+      await OAuthErrorService.logError(errorData);
+      
       // Handle specific OAuth errors
       if (error === 'access_denied') {
-        return res.redirect(`${env.oauthErrorRedirect}?message=access_denied`);
+        return res.redirect(`${env.oauthErrorRedirect}?message=access_denied&error_id=${errorData.errorCode}`);
       } else if (error === 'org_internal') {
-        return res.redirect(`${env.oauthErrorRedirect}?message=org_internal&error=Google OAuth is restricted to organization users. Please contact support or use email/password login.`);
+        return res.redirect(`${env.oauthErrorRedirect}?message=org_internal&error=Google OAuth is restricted to organization users. Please contact support or use email/password login.&error_id=${errorData.errorCode}`);
       } else if (error === 'invalid_client') {
-        return res.redirect(`${env.oauthErrorRedirect}?message=invalid_client&error=OAuth client configuration error. Please contact support.`);
+        return res.redirect(`${env.oauthErrorRedirect}?message=invalid_client&error=OAuth client configuration error. Please contact support.&error_id=${errorData.errorCode}`);
       }
       
-      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled&error=${encodeURIComponent(error as string)}`);
+      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled&error=${encodeURIComponent(error as string)}&error_id=${errorData.errorCode}`);
     }
 
     if (!code || !state) {
@@ -223,7 +228,20 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
 
   } catch (error) {
     console.error('Google OAuth callback error:', error);
-    return res.redirect(`${env.oauthErrorRedirect}?message=oauth_error`);
+    
+    // Log the error to database
+    try {
+      const { OAuthErrorService } = await import('../services/oauthErrorService');
+      const errorData = OAuthErrorService.extractErrorData(req, 'google');
+      errorData.errorCode = 'server_error';
+      errorData.errorDescription = error instanceof Error ? error.message : String(error);
+      errorData.responseData = { stack: error instanceof Error ? error.stack : undefined };
+      await OAuthErrorService.logError(errorData);
+    } catch (logError) {
+      console.error('Failed to log OAuth error:', logError);
+    }
+    
+    return res.redirect(`${env.oauthErrorRedirect}?message=oauth_error&error=server_error`);
   }
 });
 
@@ -235,7 +253,13 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
     // Handle OAuth errors
     if (error) {
       console.error('Apple OAuth error:', error);
-      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled`);
+      
+      // Log the error to database
+      const { OAuthErrorService } = await import('../services/oauthErrorService');
+      const errorData = OAuthErrorService.extractErrorData(req, 'apple');
+      await OAuthErrorService.logError(errorData);
+      
+      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled&error_id=${errorData.errorCode}`);
     }
 
     if (!code || !state) {
@@ -458,6 +482,64 @@ router.get('/status', async (req: Request, res: Response) => {
 
   } catch (error) {
     return res.json({ authenticated: false, error: 'Invalid token' });
+  }
+});
+
+// OAuth Error Status Endpoint
+router.get('/error-status/:errorId', async (req: RequestWithSession, res: Response) => {
+  try {
+    const { errorId } = req.params;
+    
+    const { OAuthErrorService } = await import('../services/oauthErrorService');
+    const errorDetails = await OAuthErrorService.getErrorById(errorId);
+    
+    if (!errorDetails) {
+      return res.status(404).json({ 
+        ok: false, 
+        error: 'Error not found' 
+      });
+    }
+    
+    res.json({
+      ok: true,
+      data: {
+        id: errorDetails.id,
+        provider: errorDetails.provider,
+        errorCode: errorDetails.error_code,
+        errorDescription: errorDetails.error_description,
+        resolved: errorDetails.resolved,
+        createdAt: errorDetails.created_at,
+        userEmail: errorDetails.user_email,
+        organizationName: errorDetails.organization_name
+      }
+    });
+  } catch (error) {
+    console.error('OAuth error status error:', error);
+    res.status(500).json({ 
+      ok: false, 
+      error: 'Failed to get error status' 
+    });
+  }
+});
+
+// OAuth Error List Endpoint (for admin)
+router.get('/errors', async (req: RequestWithSession, res: Response) => {
+  try {
+    const limit = parseInt(req.query.limit as string) || 50;
+    
+    const { OAuthErrorService } = await import('../services/oauthErrorService');
+    const errors = await OAuthErrorService.getRecentErrors(limit);
+    
+    res.json({
+      ok: true,
+      data: errors
+    });
+  } catch (error) {
+    console.error('OAuth errors list error:', error);
+    res.status(500).json({ 
+      ok: false, 
+      error: 'Failed to get errors list' 
+    });
   }
 });
 
