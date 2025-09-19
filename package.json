@@ -9,6 +9,9 @@
     "seed:nfc": "tsx scripts/seed_nfc_bstack.ts",
     "optimize": "tsx scripts/optimize-database.ts",
     "test:redis": "tsx src/test-redis.ts",
+    "test:profile": "node test-profile-api.js",
+    "test:profile:ps1": "powershell -ExecutionPolicy Bypass -File scripts/test-profile-api.ps1",
+    "migrate:profile": "powershell -ExecutionPolicy Bypass -File scripts/run-profile-migrations.ps1",
     "health": "curl -s http://localhost:3000/health"
   },
   "dependencies": {
@@ -32,7 +35,9 @@
     "express-session": "^1.18.0",
     "pino": "^9.2.0",
     "pino-http": "^9.0.0",
-    "redis": "^4.7.1"
+    "redis": "^4.7.1",
+    "zod": "^3.22.4",
+    "node-fetch": "^2.7.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

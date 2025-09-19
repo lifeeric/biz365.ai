@@ -9,6 +9,7 @@ import session from 'express-session';
 import { env } from './config/env';
 import { pingDb, pool } from './db/pg';
 import authRoutes from './routes/auth';
+import profileRoutes from './routes/profile';
 import onboardingRoutes from './routes/onboarding';
 import onboardingTestRoutes from './routes/onboarding-test';
 import onboardingMultiUserRoutes from './routes/onboarding-multi-user';
@@ -184,6 +185,7 @@ app.get('/_debug/email', async (req, res) => {
 
 // Core routers
 app.use('/auth', authRoutes);
+app.use('/api/profile', profileRoutes); // Profile management
 app.use('/onboarding', onboardingRoutes);
 app.use('/onboarding-test', onboardingTestRoutes); // Test version without auth
 app.use('/onboarding-multi', onboardingMultiUserRoutes); // Multi-user version
