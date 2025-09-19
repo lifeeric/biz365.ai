@@ -55,7 +55,8 @@ router.get('/google/callback',
       return res.redirect(env.oauthSuccessRedirect);
     } catch (error) {
       console.error('Google OAuth callback error:', error);
-      return res.redirect(`${env.oauthErrorRedirect}?error=server_error`);
+      const errorMessage = error instanceof Error ? error.message : 'Unknown server error';
+      return res.redirect(`${env.oauthErrorRedirect}?error=server_error&error_description=${encodeURIComponent(errorMessage)}`);
     }
   }
 );
@@ -110,7 +111,8 @@ router.post('/apple/callback',
       return res.redirect(env.oauthSuccessRedirect);
     } catch (error) {
       console.error('Apple OAuth callback error:', error);
-      return res.redirect(`${env.oauthErrorRedirect}?error=server_error`);
+      const errorMessage = error instanceof Error ? error.message : 'Unknown server error';
+      return res.redirect(`${env.oauthErrorRedirect}?error=server_error&error_description=${encodeURIComponent(errorMessage)}`);
     }
   }
 );
