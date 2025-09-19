@@ -110,12 +110,12 @@ if (oauthConfig.google.clientID && oauthConfig.google.clientSecret) {
       console.log('✅ Returning new user data:', userData);
       return done(null, userData);
 
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('❌ Google OAuth Strategy Error:', error);
       console.error('Error details:', {
-        message: error.message,
-        stack: error.stack,
-        name: error.name
+        message: error instanceof Error ? error.message : 'Unknown error',
+        stack: error instanceof Error ? error.stack : undefined,
+        name: error instanceof Error ? error.name : 'Unknown'
       });
       return done(error, false);
     }
