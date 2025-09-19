@@ -44,6 +44,8 @@ services:
       - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
       - JWT_COOKIE_NAME=auth_token
       - COOKIE_DOMAIN=.biz365.ai
+      - API_BASE_URL=https://api.biz365.ai
+      - FRONTEND_URLS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai,https://get.biz365.ai
       - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
     ports:
       - "3000:3000"
