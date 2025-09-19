@@ -14,12 +14,28 @@ router.get('/google/callback',
   (req: Request, res: Response, next: any) => {
     console.log('🔍 Google OAuth Callback - Starting authentication');
     console.log('Query params:', req.query);
+    console.log('Authorization code:', req.query.code ? 'Present' : 'Missing');
+    console.log('State parameter:', req.query.state ? 'Present' : 'Missing');
     
     passport.authenticate('google', { 
-      failureRedirect: `${env.oauthErrorRedirect}?error=token_exchange_failed&error_description=Google authentication failed`
+      failureRedirect: `${env.oauthErrorRedirect}?error=token_exchange_failed&error_description=Google authentication failed`,
+      failureMessage: true
     })(req, res, (err: any) => {
       if (err) {
         console.error('❌ Passport authentication error:', err);
+        console.error('Error type:', err.constructor.name);
+        console.error('Error message:', err.message);
+        console.error('Error stack:', err.stack);
+        
+        // Check for specific OAuth errors
+        if (err.message && err.message.includes('invalid_grant')) {
+          return res.redirect(`${env.oauthErrorRedirect}?error=invalid_grant&error_description=Authorization code is invalid or expired`);
+        } else if (err.message && err.message.includes('invalid_client')) {
+          return res.redirect(`${env.oauthErrorRedirect}?error=invalid_client&error_description=Invalid client credentials`);
+        } else if (err.message && err.message.includes('redirect_uri_mismatch')) {
+          return res.redirect(`${env.oauthErrorRedirect}?error=redirect_uri_mismatch&error_description=Redirect URI does not match`);
+        }
+        
         return res.redirect(`${env.oauthErrorRedirect}?error=server_error&error_description=${encodeURIComponent(err.message)}`);
       }
       

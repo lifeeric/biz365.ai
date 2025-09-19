@@ -20,14 +20,19 @@ if (oauthConfig.google.clientID && oauthConfig.google.clientSecret) {
     clientID: oauthConfig.google.clientID,
     clientSecret: oauthConfig.google.clientSecret,
     callbackURL: oauthConfig.google.callbackURL,
-    scope: oauthConfig.google.scope
-  }, async (accessToken, refreshToken, profile, done) => {
+    scope: oauthConfig.google.scope,
+    passReqToCallback: true
+  }, async (req, accessToken, refreshToken, profile, done) => {
     try {
-      console.log('🔍 Google OAuth Strategy - Profile received:', {
-        id: profile.id,
-        emails: profile.emails,
-        name: profile.name,
-        displayName: profile.displayName
+      console.log('🔍 Google OAuth Strategy - Callback received');
+      console.log('Request query params:', req.query);
+      console.log('Access token received:', accessToken ? 'YES' : 'NO');
+      console.log('Refresh token received:', refreshToken ? 'YES' : 'NO');
+      console.log('Profile received:', {
+        id: profile?.id,
+        emails: profile?.emails,
+        name: profile?.name,
+        displayName: profile?.displayName
       });
       
       // Validate profile data
