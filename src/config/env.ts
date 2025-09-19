@@ -42,7 +42,10 @@ export const env = {
       ],
 
   jwtCookieName: process.env.JWT_COOKIE_NAME || 'auth_token',
-  jwtSecret: required('JWT_SECRET'),
+  jwtSecret: process.env.JWT_SECRET || (() => {
+    console.warn('⚠️  JWT_SECRET not set, using fallback secret (NOT SECURE FOR PRODUCTION)');
+    return 'fallback-jwt-secret-for-development-only';
+  })(),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
 
   databaseUrl: required('DATABASE_URL'),
