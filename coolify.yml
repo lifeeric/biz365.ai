@@ -42,7 +42,7 @@ services:
       - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai
       - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
       - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
-      - GOOGLE_ALLOWED_REDIRECTS=https://biz365.ai/oauth/google/callback,https://app.biz365.ai/oauth/google/callback,https://admin.biz365.ai/oauth/google/callback
+      - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
     ports:
       - "3000:3000"
     healthcheck:
