@@ -28,7 +28,10 @@ export interface AuthenticatedUser extends JWTPayload {
 }
 
 export class JWTService {
-  private static readonly SECRET = process.env.JWT_SECRET || 'fallback-secret';
+  private static readonly SECRET = process.env.JWT_SECRET || (() => {
+    console.warn('⚠️  JWT_SECRET not set, using fallback secret (NOT SECURE FOR PRODUCTION)');
+    return 'fallback-jwt-secret-for-development-only';
+  })();
   private static readonly EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
   private static readonly COOKIE_NAME = process.env.JWT_COOKIE_NAME || 'auth_token';
 
