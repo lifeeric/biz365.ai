@@ -44,6 +44,12 @@ services:
       - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
       - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
       - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
+      # Cookie Configuration
+      - COOKIE_SECURE=true
+      - COOKIE_HTTP_ONLY=true
+      - COOKIE_SAME_SITE=lax
+      - COOKIE_MAX_AGE=86400000
+      - COOKIE_PATH=/
     ports:
       - "3000:3000"
     depends_on:
