@@ -213,11 +213,10 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // Handle user authentication based on purpose
     if (otpRecord.purpose === 'login') {
-      // Update user login time and email verification
+      // Update user email verification
       await db.query(`
         UPDATE app.users 
-        SET email_verified_at = COALESCE(email_verified_at, NOW()),
-            last_login_at = NOW()
+        SET email_verified_at = COALESCE(email_verified_at, NOW())
         WHERE email = $1
       `, [email]);
       
