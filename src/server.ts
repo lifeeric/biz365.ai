@@ -194,7 +194,7 @@ app.use('/demo', demoRoutes); // Demo management
 app.use('/reviews', reviewsRoutes); // Reviews management
 app.use('/pos', posRoutes); // POS integration management
 app.use('/nfc', nfcRoutes); // NFC tag management
-app.use('/biztag', biztagRoutes); // BizTag configuration
+app.use('/api/biztag', biztagRoutes); // BizTag configuration
 app.use('/oauth', oauth);
 app.use('/', redirect); // /r/:uid lives here
 

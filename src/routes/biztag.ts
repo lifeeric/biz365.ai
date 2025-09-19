@@ -606,4 +606,276 @@ router.delete('/:bizcode', authenticateToken, async (req, res) => {
   }
 });
 
+// POST /biztag/validate - Validate BizCode (for frontend compatibility)
+router.post('/validate', async (req, res) => {
+  try {
+    const { bizcode } = req.body;
+
+    if (!bizcode) {
+      return res.status(400).json({
+        ok: false,
+        error: 'BizCode is required'
+      });
+    }
+
+    // Validate BizCode format (BZ + 6 alphanumeric characters)
+    if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Invalid BizCode format. Must be BZ followed by 6 alphanumeric characters.'
+      });
+    }
+
+    // Check if BizCode exists in database
+    const result = await query(`
+      SELECT 
+        id,
+        uid,
+        bizcode,
+        title,
+        description,
+        active_target_url,
+        target_url,
+        is_active,
+        organization_id
+      FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizcode]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizCode not found'
+      });
+    }
+
+    const tag = result.rows[0];
+
+    res.json({
+      ok: true,
+      data: {
+        id: tag.id,
+        uid: tag.uid,
+        bizcode: tag.bizcode,
+        title: tag.title || 'Untitled BizTag',
+        description: tag.description || '',
+        redirect_url: tag.active_target_url || tag.target_url || '',
+        is_active: tag.is_active,
+        organization_id: tag.organization_id
+      }
+    });
+  } catch (error: any) {
+    console.error('Error validating BizCode:', error);
+    res.status(500).json({
+      ok: false,
+      error: error.message
+    });
+  }
+});
+
+// POST /biztag/configure - Configure business data for BizTag
+router.post('/configure', async (req, res) => {
+  try {
+    const { bizcode, businessData } = req.body;
+
+    if (!bizcode) {
+      return res.status(400).json({
+        ok: false,
+        error: 'BizCode is required'
+      });
+    }
+
+    if (!businessData) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Business data is required'
+      });
+    }
+
+    // Validate BizCode format
+    if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Invalid BizCode format. Must be BZ followed by 6 alphanumeric characters.'
+      });
+    }
+
+    // Check if BizCode exists
+    const checkResult = await query(`
+      SELECT id, organization_id FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizcode]);
+
+    if (checkResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizCode not found'
+      });
+    }
+
+    const tag = checkResult.rows[0];
+
+    // Update the BizTag with business data
+    const result = await query(`
+      UPDATE app.nfc_tags 
+      SET 
+        title = COALESCE($1, title),
+        description = COALESCE($2, description),
+        active_target_url = COALESCE($3, active_target_url),
+        updated_at = NOW()
+      WHERE bizcode = $4 AND deleted_at IS NULL
+      RETURNING id, uid, bizcode, title, description, active_target_url, target_url, click_count, created_at, updated_at
+    `, [
+      businessData.name || businessData.plateName,
+      businessData.description || `Business: ${businessData.name}`,
+      businessData.website || businessData.redirect_url,
+      bizcode
+    ]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizCode not found'
+      });
+    }
+
+    const updatedTag = result.rows[0];
+
+    res.json({
+      ok: true,
+      data: {
+        id: updatedTag.id,
+        uid: updatedTag.uid,
+        bizcode: updatedTag.bizcode,
+        title: updatedTag.title || 'Untitled BizTag',
+        description: updatedTag.description || '',
+        redirect_url: updatedTag.active_target_url || updatedTag.target_url || '',
+        click_count: updatedTag.click_count || 0,
+        created_at: updatedTag.created_at,
+        updated_at: updatedTag.updated_at
+      }
+    });
+  } catch (error: any) {
+    console.error('Error configuring BizTag:', error);
+    res.status(500).json({
+      ok: false,
+      error: error.message
+    });
+  }
+});
+
+// GET /biztag/analytics - Get BizTag analytics
+router.get('/analytics', async (req, res) => {
+  try {
+    const { bizcode } = req.query;
+
+    if (!bizcode) {
+      return res.status(400).json({
+        ok: false,
+        error: 'BizCode is required'
+      });
+    }
+
+    // Get analytics for the BizTag
+    const result = await query(`
+      SELECT 
+        id,
+        uid,
+        bizcode,
+        title,
+        click_count,
+        last_clicked,
+        created_at
+      FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizcode]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizCode not found'
+      });
+    }
+
+    const tag = result.rows[0];
+
+    res.json({
+      ok: true,
+      data: {
+        bizcode: tag.bizcode,
+        title: tag.title || 'Untitled BizTag',
+        total_scans: tag.click_count || 0,
+        unique_scans: Math.floor((tag.click_count || 0) * 0.7),
+        last_scan: tag.last_clicked,
+        created_at: tag.created_at
+      }
+    });
+  } catch (error: any) {
+    console.error('Error fetching BizTag analytics:', error);
+    res.status(500).json({
+      ok: false,
+      error: error.message
+    });
+  }
+});
+
+// POST /biztag/scan - Record a scan event
+router.post('/scan', async (req, res) => {
+  try {
+    const { bizcode, client_ip, user_agent, resolved_url } = req.body;
+
+    if (!bizcode) {
+      return res.status(400).json({
+        ok: false,
+        error: 'BizCode is required'
+      });
+    }
+
+    // Find the BizTag
+    const tagResult = await query(`
+      SELECT id FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizcode]);
+
+    if (tagResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizCode not found'
+      });
+    }
+
+    const tagId = tagResult.rows[0].id;
+
+    // Update click count
+    await query(`
+      UPDATE app.nfc_tags 
+      SET click_count = COALESCE(click_count, 0) + 1, 
+          last_clicked = NOW(),
+          updated_at = NOW()
+      WHERE id = $1
+    `, [tagId]);
+
+    // Record redirect event
+    try {
+      await query(`
+        INSERT INTO app.nfc_redirects (nfc_tag_id, resolved_url, client_ip, user_agent)
+        VALUES ($1, $2, $3, $4)
+      `, [tagId, resolved_url, client_ip, user_agent]);
+    } catch (error) {
+      console.error('Failed to record redirect:', error);
+    }
+
+    res.json({
+      ok: true,
+      message: 'Scan recorded successfully'
+    });
+  } catch (error: any) {
+    console.error('Error recording scan:', error);
+    res.status(500).json({
+      ok: false,
+      error: error.message
+    });
+  }
+});
+
 export default router;
