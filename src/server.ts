@@ -18,6 +18,7 @@ import reviewsRoutes from './routes/reviews';
 import posRoutes from './routes/pos';
 import nfcRoutes from './routes/nfc';
 import biztagRoutes from './routes/biztag';
+import billingRoutes from './routes/billing';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { smartRedisService } from './services/smart-redis';
@@ -195,6 +196,7 @@ app.use('/reviews', reviewsRoutes); // Reviews management
 app.use('/pos', posRoutes); // POS integration management
 app.use('/nfc', nfcRoutes); // NFC tag management
 app.use('/api/biztag', biztagRoutes); // BizTag configuration
+app.use('/api/billing', billingRoutes); // Billing and subscription management
 app.use('/oauth', oauth);
 app.use('/', redirect); // /r/:uid lives here
 

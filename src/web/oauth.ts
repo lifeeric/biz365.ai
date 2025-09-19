@@ -210,14 +210,14 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
       user.onboarding_completed = true;
     }
 
-    // Generate JWT token
+    // Generate JWT token with proper organization ID
     const token = (jwt.sign as any)(
       { 
         userId: user.id, 
         email: user.email,
         firstName: user.first_name || name.split(' ')[0] || 'User',
-        orgId: user.organization_id,
-        role: user.role || 'user'
+        orgId: user.organization_id || user.id, // Use organization_id if available, fallback to user.id
+        role: user.role || 'owner' // OAuth users are owners of their organization
       },
       env.jwtSecret,
       { expiresIn: env.jwtExpiresIn }
