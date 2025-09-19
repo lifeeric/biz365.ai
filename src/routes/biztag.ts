@@ -1,0 +1,609 @@
+import { Router } from 'express';
+import { query } from '../db/database';
+import { authenticateToken } from '../middleware/auth';
+
+const router = Router();
+
+// POST /biztag/validate-code - Validate BizCode format and availability
+router.post('/validate-code', async (req, res) => {
+  try {
+    const { bizCode } = req.body;
+
+    if (!bizCode) {
+      return res.status(400).json({
+        ok: false,
+        error: 'BizCode is required'
+      });
+    }
+
+    // Validate BizCode format (BZ + 6 alphanumeric characters)
+    if (!bizCode.match(/^BZ[A-Z0-9]{6}$/)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Invalid BizCode format. Must be BZ followed by 6 alphanumeric characters.'
+      });
+    }
+
+    // Check if BizCode exists in database
+    const result = await query(`
+      SELECT 
+        id,
+        uid,
+        bizcode,
+        title,
+        description,
+        active_target_url,
+        is_active,
+        organization_id,
+        created_at
+      FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizCode]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizCode not found. Please check your code and try again.'
+      });
+    }
+
+    const tag = result.rows[0];
+    
+    // Check if tag is active
+    if (!tag.is_active) {
+      return res.status(400).json({
+        ok: false,
+        error: 'This BizCode is currently inactive. Please contact support.'
+      });
+    }
+
+    // Return validation success with tag info
+    res.json({
+      ok: true,
+      data: {
+        valid: true,
+        bizCode: tag.bizcode,
+        uid: tag.uid,
+        title: tag.title || 'Untitled BizTag',
+        description: tag.description || '',
+        currentRedirectUrl: tag.active_target_url || '',
+        isConfigured: !!tag.active_target_url,
+        qrCode: `https://get.biz365.ai/q/${tag.uid}`,
+        nfcLink: `https://get.biz365.ai/nfc/${tag.uid}`,
+        createdAt: tag.created_at
+      }
+    });
+  } catch (error: any) {
+    console.error('Error validating BizCode:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// POST /biztag/configure - Configure BizTag with business/product data
+router.post('/configure', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+
+    const { 
+      bizCode, 
+      businessType, 
+      businessName, 
+      productName, 
+      productDescription, 
+      redirectUrl, 
+      contactInfo,
+      socialMedia,
+      customFields 
+    } = req.body;
+
+    // Validate required fields
+    if (!bizCode || !businessType || !businessName) {
+      return res.status(400).json({
+        ok: false,
+        error: 'BizCode, business type, and business name are required'
+      });
+    }
+
+    // Validate BizCode format
+    if (!bizCode.match(/^BZ[A-Z0-9]{6}$/)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Invalid BizCode format'
+      });
+    }
+
+    // Check if BizTag exists
+    const checkResult = await query(`
+      SELECT id, user_id, uid FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizCode]);
+
+    if (checkResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizCode not found'
+      });
+    }
+
+    const tag = checkResult.rows[0];
+    
+    // If tag has no owner, assign it to current user
+    if (!tag.organization_id) {
+      console.log(`🔗 Assigning unowned BizTag ${bizCode} to user ${userId}`);
+      await query(`
+        UPDATE app.nfc_tags 
+        SET organization_id = $1, updated_at = NOW()
+        WHERE bizcode = $2 AND deleted_at IS NULL
+      `, [userId, bizCode]);
+    } else if (tag.organization_id !== userId) {
+      return res.status(403).json({
+        ok: false,
+        error: 'You can only configure BizTags that belong to you'
+      });
+    }
+
+    // Generate redirect URL based on business type
+    let finalRedirectUrl = redirectUrl;
+    
+    if (!finalRedirectUrl) {
+      // Generate default redirect URL based on business type
+      switch (businessType) {
+        case 'restaurant':
+          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=restaurant&name=${encodeURIComponent(businessName)}`;
+          break;
+        case 'retail':
+          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=retail&name=${encodeURIComponent(businessName)}`;
+          break;
+        case 'service':
+          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=service&name=${encodeURIComponent(businessName)}`;
+          break;
+        case 'healthcare':
+          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=healthcare&name=${encodeURIComponent(businessName)}`;
+          break;
+        default:
+          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=${businessType}&name=${encodeURIComponent(businessName)}`;
+      }
+    }
+
+    // Update BizTag with configuration
+    const updateResult = await query(`
+      UPDATE app.nfc_tags 
+      SET 
+        title = $1,
+        description = $2,
+        active_target_url = $3,
+        updated_at = NOW()
+      WHERE bizcode = $4 AND deleted_at IS NULL
+      RETURNING id, uid, bizcode, title, description, active_target_url, click_count, created_at, updated_at
+    `, [
+      `${businessName} - ${productName || 'BizTag'}`,
+      productDescription || `Contact ${businessName} for more information`,
+      finalRedirectUrl,
+      bizCode
+    ]);
+
+    if (updateResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'Failed to update BizTag'
+      });
+    }
+
+    const updatedTag = updateResult.rows[0];
+
+    // Store business configuration in a separate table (if it exists)
+    try {
+      await query(`
+        INSERT INTO app.biztag_configurations (
+          nfc_tag_id, 
+          bizcode, 
+          business_type, 
+          business_name, 
+          product_name, 
+          product_description, 
+          contact_info, 
+          social_media, 
+          custom_fields, 
+          created_by, 
+          created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+        ON CONFLICT (bizcode) DO UPDATE SET
+          business_type = EXCLUDED.business_type,
+          business_name = EXCLUDED.business_name,
+          product_name = EXCLUDED.product_name,
+          product_description = EXCLUDED.product_description,
+          contact_info = EXCLUDED.contact_info,
+          social_media = EXCLUDED.social_media,
+          custom_fields = EXCLUDED.custom_fields,
+          updated_at = NOW()
+      `, [
+        updatedTag.id,
+        bizCode,
+        businessType,
+        businessName,
+        productName || '',
+        productDescription || '',
+        JSON.stringify(contactInfo || {}),
+        JSON.stringify(socialMedia || {}),
+        JSON.stringify(customFields || {}),
+        userId
+      ]);
+    } catch (error) {
+      console.log('Note: biztag_configurations table may not exist, skipping configuration storage');
+    }
+
+    const configuredBizTag = {
+      id: updatedTag.id,
+      uid: updatedTag.uid,
+      bizCode: updatedTag.bizcode,
+      title: updatedTag.title,
+      description: updatedTag.description,
+      redirectUrl: updatedTag.active_target_url,
+      qrCode: `https://get.biz365.ai/q/${updatedTag.uid}`,
+      nfcLink: `https://get.biz365.ai/nfc/${updatedTag.uid}`,
+      clickCount: updatedTag.click_count || 0,
+      createdAt: updatedTag.created_at,
+      updatedAt: updatedTag.updated_at,
+      businessType,
+      businessName,
+      productName,
+      productDescription
+    };
+
+    console.log(`✅ Configured BizTag ${bizCode} for user ${userId}`);
+    res.json({ ok: true, data: configuredBizTag });
+  } catch (error: any) {
+    console.error('Error configuring BizTag:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// GET /biztag/configurations - Get user's BizTag configurations
+router.get('/configurations', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+
+    const result = await query(`
+      SELECT 
+        nt.id,
+        nt.uid,
+        nt.bizcode,
+        nt.title,
+        nt.description,
+        nt.active_target_url as redirect_url,
+        nt.click_count,
+        nt.created_at,
+        nt.updated_at,
+        bc.business_type,
+        bc.business_name,
+        bc.product_name,
+        bc.product_description,
+        bc.contact_info,
+        bc.social_media,
+        bc.custom_fields
+      FROM app.nfc_tags nt
+      LEFT JOIN app.biztag_configurations bc ON nt.bizcode = bc.bizcode
+      WHERE nt.organization_id = $1 AND nt.deleted_at IS NULL
+      ORDER BY nt.updated_at DESC
+    `, [userId]);
+
+    const configurations = result.rows.map(row => ({
+      id: row.id,
+      uid: row.uid,
+      bizCode: row.bizcode,
+      title: row.title || 'Untitled BizTag',
+      description: row.description || '',
+      redirectUrl: row.redirect_url || '',
+      qrCode: `https://get.biz365.ai/q/${row.uid}`,
+      nfcLink: `https://get.biz365.ai/nfc/${row.uid}`,
+      clickCount: row.click_count || 0,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      businessType: row.business_type,
+      businessName: row.business_name,
+      productName: row.product_name,
+      productDescription: row.product_description,
+      contactInfo: row.contact_info ? JSON.parse(row.contact_info) : {},
+      socialMedia: row.social_media ? JSON.parse(row.social_media) : {},
+      customFields: row.custom_fields ? JSON.parse(row.custom_fields) : {}
+    }));
+
+    res.json({ ok: true, data: configurations });
+  } catch (error: any) {
+    console.error('Error fetching BizTag configurations:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// GET /biztag/:bizcode - Get specific BizTag configuration
+router.get('/:bizcode', async (req, res) => {
+  try {
+    const { bizcode } = req.params;
+
+    // Validate bizcode format
+    if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Invalid BizCode format'
+      });
+    }
+
+    const result = await query(`
+      SELECT 
+        nt.id,
+        nt.uid,
+        nt.bizcode,
+        nt.title,
+        nt.description,
+        nt.active_target_url as redirect_url,
+        nt.click_count,
+        nt.created_at,
+        nt.updated_at,
+        bc.business_type,
+        bc.business_name,
+        bc.product_name,
+        bc.product_description,
+        bc.contact_info,
+        bc.social_media,
+        bc.custom_fields
+      FROM app.nfc_tags nt
+      LEFT JOIN app.biztag_configurations bc ON nt.bizcode = bc.bizcode
+      WHERE nt.bizcode = $1 AND nt.deleted_at IS NULL
+    `, [bizcode]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizTag not found'
+      });
+    }
+
+    const row = result.rows[0];
+    const biztag = {
+      id: row.id,
+      uid: row.uid,
+      bizCode: row.bizcode,
+      title: row.title || 'Untitled BizTag',
+      description: row.description || '',
+      redirectUrl: row.redirect_url || '',
+      qrCode: `https://get.biz365.ai/q/${row.uid}`,
+      nfcLink: `https://get.biz365.ai/nfc/${row.uid}`,
+      clickCount: row.click_count || 0,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      businessType: row.business_type,
+      businessName: row.business_name,
+      productName: row.product_name,
+      productDescription: row.product_description,
+      contactInfo: row.contact_info ? JSON.parse(row.contact_info) : {},
+      socialMedia: row.social_media ? JSON.parse(row.social_media) : {},
+      customFields: row.custom_fields ? JSON.parse(row.custom_fields) : {}
+    };
+
+    res.json({ ok: true, data: biztag });
+  } catch (error: any) {
+    console.error('Error fetching BizTag:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// PUT /biztag/:bizcode - Update BizTag configuration
+router.put('/:bizcode', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+
+    const { bizcode } = req.params;
+    const { 
+      businessType, 
+      businessName, 
+      productName, 
+      productDescription, 
+      redirectUrl, 
+      contactInfo,
+      socialMedia,
+      customFields 
+    } = req.body;
+
+    // Validate bizcode format
+    if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Invalid BizCode format'
+      });
+    }
+
+    // Check ownership
+    const checkResult = await query(`
+      SELECT id, organization_id FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizcode]);
+
+    if (checkResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizTag not found'
+      });
+    }
+
+    const tag = checkResult.rows[0];
+    if (tag.organization_id !== userId) {
+      return res.status(403).json({
+        ok: false,
+        error: 'You can only update BizTags that belong to you'
+      });
+    }
+
+    // Update BizTag
+    const updateResult = await query(`
+      UPDATE app.nfc_tags 
+      SET 
+        title = $1,
+        description = $2,
+        active_target_url = $3,
+        updated_at = NOW()
+      WHERE bizcode = $4 AND deleted_at IS NULL
+      RETURNING id, uid, bizcode, title, description, active_target_url, click_count, created_at, updated_at
+    `, [
+      `${businessName} - ${productName || 'BizTag'}`,
+      productDescription || `Contact ${businessName} for more information`,
+      redirectUrl,
+      bizcode
+    ]);
+
+    if (updateResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'Failed to update BizTag'
+      });
+    }
+
+    const updatedTag = updateResult.rows[0];
+
+    // Update business configuration
+    try {
+      await query(`
+        UPDATE app.biztag_configurations 
+        SET 
+          business_type = $1,
+          business_name = $2,
+          product_name = $3,
+          product_description = $4,
+          contact_info = $5,
+          social_media = $6,
+          custom_fields = $7,
+          updated_at = NOW()
+        WHERE bizcode = $8
+      `, [
+        businessType,
+        businessName,
+        productName || '',
+        productDescription || '',
+        JSON.stringify(contactInfo || {}),
+        JSON.stringify(socialMedia || {}),
+        JSON.stringify(customFields || {}),
+        bizcode
+      ]);
+    } catch (error) {
+      console.log('Note: biztag_configurations table may not exist, skipping configuration update');
+    }
+
+    const updatedBizTag = {
+      id: updatedTag.id,
+      uid: updatedTag.uid,
+      bizCode: updatedTag.bizcode,
+      title: updatedTag.title,
+      description: updatedTag.description,
+      redirectUrl: updatedTag.active_target_url,
+      qrCode: `https://get.biz365.ai/q/${updatedTag.uid}`,
+      nfcLink: `https://get.biz365.ai/nfc/${updatedTag.uid}`,
+      clickCount: updatedTag.click_count || 0,
+      createdAt: updatedTag.created_at,
+      updatedAt: updatedTag.updated_at,
+      businessType,
+      businessName,
+      productName,
+      productDescription
+    };
+
+    console.log(`✅ Updated BizTag ${bizcode} for user ${userId}`);
+    res.json({ ok: true, data: updatedBizTag });
+  } catch (error: any) {
+    console.error('Error updating BizTag:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+// DELETE /biztag/:bizcode - Reset BizTag configuration
+router.delete('/:bizcode', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+
+    const { bizcode } = req.params;
+
+    // Validate bizcode format
+    if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Invalid BizCode format'
+      });
+    }
+
+    // Check ownership
+    const checkResult = await query(`
+      SELECT id, organization_id FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizcode]);
+
+    if (checkResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizTag not found'
+      });
+    }
+
+    const tag = checkResult.rows[0];
+    if (tag.organization_id !== userId) {
+      return res.status(403).json({
+        ok: false,
+        error: 'You can only reset BizTags that belong to you'
+      });
+    }
+
+    // Reset BizTag to default
+    const resetResult = await query(`
+      UPDATE app.nfc_tags 
+      SET 
+        title = 'Untitled BizTag',
+        description = '',
+        active_target_url = NULL,
+        updated_at = NOW()
+      WHERE bizcode = $1 AND deleted_at IS NULL
+      RETURNING id, uid, bizcode, title, description, active_target_url, click_count, created_at, updated_at
+    `, [bizcode]);
+
+    if (resetResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'Failed to reset BizTag'
+      });
+    }
+
+    const resetTag = resetResult.rows[0];
+
+    // Delete business configuration
+    try {
+      await query(`
+        DELETE FROM app.biztag_configurations 
+        WHERE bizcode = $1
+      `, [bizcode]);
+    } catch (error) {
+      console.log('Note: biztag_configurations table may not exist, skipping configuration deletion');
+    }
+
+    const resetBizTag = {
+      id: resetTag.id,
+      uid: resetTag.uid,
+      bizCode: resetTag.bizcode,
+      title: resetTag.title,
+      description: resetTag.description,
+      redirectUrl: resetTag.active_target_url,
+      qrCode: `https://get.biz365.ai/q/${resetTag.uid}`,
+      nfcLink: `https://get.biz365.ai/nfc/${resetTag.uid}`,
+      clickCount: resetTag.click_count || 0,
+      createdAt: resetTag.created_at,
+      updatedAt: resetTag.updated_at
+    };
+
+    console.log(`✅ Reset BizTag ${bizcode} for user ${userId}`);
+    res.json({ ok: true, data: resetBizTag });
+  } catch (error: any) {
+    console.error('Error resetting BizTag:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+export default router;

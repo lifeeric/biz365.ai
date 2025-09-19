@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import { authenticateToken } from '../middleware/auth';
 import Database from '../lib/database';
 import { z } from 'zod';
 
@@ -56,10 +56,10 @@ const socialMediaSchema = z.object({
 });
 
 // GET /api/profile - Get user profile
-router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organization_id;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId) {
       return res.status(401).json({ error: 'User not authenticated' });
@@ -139,10 +139,10 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
 });
 
 // PUT /api/profile - Update user profile
-router.put('/', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organization_id;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId) {
       return res.status(401).json({ error: 'User not authenticated' });
@@ -270,10 +270,10 @@ router.put('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
 });
 
 // PATCH /api/profile/social - Update social media links
-router.patch('/social', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/social', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organization_id;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId) {
       return res.status(401).json({ error: 'User not authenticated' });
@@ -306,10 +306,10 @@ router.patch('/social', authenticateToken, async (req: AuthenticatedRequest, res
 });
 
 // PATCH /api/profile/interests - Update interests
-router.patch('/interests', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/interests', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organization_id;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId) {
       return res.status(401).json({ error: 'User not authenticated' });
@@ -342,10 +342,10 @@ router.patch('/interests', authenticateToken, async (req: AuthenticatedRequest, 
 });
 
 // PATCH /api/profile/skills - Update skills
-router.patch('/skills', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/skills', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organization_id;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId) {
       return res.status(401).json({ error: 'User not authenticated' });
@@ -378,10 +378,10 @@ router.patch('/skills', authenticateToken, async (req: AuthenticatedRequest, res
 });
 
 // PATCH /api/profile/settings - Update profile settings
-router.patch('/settings', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/settings', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organization_id;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId) {
       return res.status(401).json({ error: 'User not authenticated' });
@@ -426,10 +426,10 @@ router.patch('/settings', authenticateToken, async (req: AuthenticatedRequest, r
 });
 
 // DELETE /api/profile - Delete user profile (soft delete)
-router.delete('/', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+router.delete('/', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organization_id;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId) {
       return res.status(401).json({ error: 'User not authenticated' });
