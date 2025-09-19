@@ -47,6 +47,7 @@ export const env = {
     return 'fallback-jwt-secret-for-development-only';
   })(),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
+  cookieDomain: process.env.COOKIE_DOMAIN || '.biz365.ai',
 
   databaseUrl: required('DATABASE_URL'),
   

@@ -1,5 +1,6 @@
 import * as jwt from 'jsonwebtoken';
 import { Request, Response, NextFunction } from 'express';
+import { env } from '../config/env';
 
 export interface JWTPayload {
   userId: string;
@@ -59,7 +60,8 @@ export class JWTService {
     res.cookie(this.COOKIE_NAME, token, {
       httpOnly: true,
       secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
+      sameSite: 'lax', // Use 'lax' for cross-subdomain compatibility
+      domain: env.cookieDomain, // Enable cross-subdomain cookie sharing
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
       path: '/',
     });
@@ -69,7 +71,8 @@ export class JWTService {
     res.clearCookie(this.COOKIE_NAME, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+      sameSite: 'lax', // Use 'lax' for cross-subdomain compatibility
+      domain: env.cookieDomain, // Enable cross-subdomain cookie sharing
       path: '/',
     });
   }

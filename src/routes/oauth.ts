@@ -80,6 +80,7 @@ router.get('/google/callback',
         httpOnly: true,
         secure: env.nodeEnv === 'production',
         sameSite: 'lax',
+        domain: env.cookieDomain, // Enable cross-subdomain cookie sharing
         maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
       });
       console.log('✅ JWT cookie set successfully');
@@ -146,6 +147,7 @@ router.post('/apple/callback',
         httpOnly: true,
         secure: env.nodeEnv === 'production',
         sameSite: 'lax',
+        domain: env.cookieDomain, // Enable cross-subdomain cookie sharing
         maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
       });
 
