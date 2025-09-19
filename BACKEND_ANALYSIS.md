@@ -75,8 +75,8 @@ EMAIL_ENABLED=true
 FRONTEND_ORIGINS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai,https://get.biz365.ai
 
 # OAuth (Google & Apple)
-GOOGLE_CLIENT_ID=837428872880-5kslhpqp6uqb8hml51aatvrfapqr21a2.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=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
+GOOGLE_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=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
 ```
 
 ---
