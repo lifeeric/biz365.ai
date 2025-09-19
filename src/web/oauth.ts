@@ -162,7 +162,7 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
       // Create new user
       const newUserResult = await pool.query(`
         INSERT INTO app.users (email, first_name, last_name, email_verified_at, onboarding_completed, created_at, updated_at)
-        VALUES ($1, $2, $3, NOW(), FALSE, NOW(), NOW())
+        VALUES ($1, $2, $3, NOW(), TRUE, NOW(), NOW())
         RETURNING *
       `, [email, name.split(' ')[0] || name, name.split(' ').slice(1).join(' ') || '']);
 
@@ -199,6 +199,16 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
         last_used_at = NOW(),
         updated_at = NOW()
     `, [user.id, id, email, name, picture, access_token]);
+
+    // Ensure OAuth users have onboarding_completed = true (they've completed signup via OAuth)
+    if (!user.onboarding_completed) {
+      await pool.query(`
+        UPDATE app.users 
+        SET onboarding_completed = TRUE, updated_at = NOW()
+        WHERE id = $1
+      `, [user.id]);
+      user.onboarding_completed = true;
+    }
 
     // Generate JWT token
     const token = (jwt.sign as any)(
