@@ -98,7 +98,7 @@ j7pClw4s5wIJXd+Bgst+GGUH1/KkCgYbZxj+cGGQRoFhN/ypeZFE61D3D29KOLmm
           appleAllowedRedirects: parseCors(process.env.APPLE_ALLOWED_REDIRECTS),
 
           // OAuth Redirect URLs
-          oauthSuccessRedirect: process.env.OAUTH_SUCCESS_REDIRECT ?? 'https://dashboard.biz365.ai',
-          oauthErrorRedirect: process.env.OAUTH_ERROR_REDIRECT ?? 'https://dashboard.biz365.ai/auth/error',
-          oauthOnboardingRedirect: process.env.OAUTH_ONBOARDING_REDIRECT ?? 'https://dashboard.biz365.ai/onboarding/step1',
+          oauthSuccessRedirect: process.env.OAUTH_SUCCESS_REDIRECT ?? 'https://app.biz365.ai',
+          oauthErrorRedirect: process.env.OAUTH_ERROR_REDIRECT ?? 'https://app.biz365.ai/auth/error',
+          oauthOnboardingRedirect: process.env.OAUTH_ONBOARDING_REDIRECT ?? 'https://app.biz365.ai/onboarding/step1',
 };
