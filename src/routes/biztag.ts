@@ -676,9 +676,12 @@ router.post('/validate', async (req, res) => {
 // POST /biztag/configure - Configure business data for BizTag
 router.post('/configure', async (req, res) => {
   try {
+    console.log('🔍 Received configure request:', JSON.stringify(req.body, null, 2));
+    
     const { bizcode, businessData } = req.body;
 
     if (!bizcode) {
+      console.log('❌ Missing bizcode in request');
       return res.status(400).json({
         ok: false,
         error: 'BizCode is required'
@@ -686,6 +689,7 @@ router.post('/configure', async (req, res) => {
     }
 
     if (!businessData) {
+      console.log('❌ Missing businessData in request');
       return res.status(400).json({
         ok: false,
         error: 'Business data is required'
@@ -694,6 +698,7 @@ router.post('/configure', async (req, res) => {
 
     // Validate BizCode format
     if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
+      console.log('❌ Invalid BizCode format:', bizcode);
       return res.status(400).json({
         ok: false,
         error: 'Invalid BizCode format. Must be BZ followed by 6 alphanumeric characters.'
@@ -701,12 +706,16 @@ router.post('/configure', async (req, res) => {
     }
 
     // Check if BizCode exists
+    console.log('🔍 Checking if BizCode exists:', bizcode);
     const checkResult = await query(`
       SELECT id, organization_id FROM app.nfc_tags 
       WHERE bizcode = $1 AND deleted_at IS NULL
     `, [bizcode]);
 
+    console.log('📊 Database check result:', checkResult.rows.length, 'rows found');
+
     if (checkResult.rows.length === 0) {
+      console.log('❌ BizCode not found in database');
       return res.status(404).json({
         ok: false,
         error: 'BizCode not found'
@@ -716,6 +725,12 @@ router.post('/configure', async (req, res) => {
     const tag = checkResult.rows[0];
 
     // Update the BizTag with business data
+    console.log('🔧 Updating BizTag with data:', {
+      name: businessData.name || businessData.plateName,
+      description: businessData.description || `Business: ${businessData.name}`,
+      website: businessData.website || businessData.redirect_url
+    });
+    
     const result = await query(`
       UPDATE app.nfc_tags 
       SET 
@@ -733,6 +748,7 @@ router.post('/configure', async (req, res) => {
     ]);
 
     if (result.rows.length === 0) {
+      console.log('❌ No rows updated - BizCode not found during update');
       return res.status(404).json({
         ok: false,
         error: 'BizCode not found'
@@ -740,6 +756,7 @@ router.post('/configure', async (req, res) => {
     }
 
     const updatedTag = result.rows[0];
+    console.log('✅ Successfully updated BizTag:', updatedTag.bizcode);
 
     res.json({
       ok: true,
