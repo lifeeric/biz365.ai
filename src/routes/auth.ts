@@ -154,13 +154,17 @@ router.post('/request-otp', async (req: Request, res: Response) => {
 // POST /auth/verify-otp - Verify OTP and authenticate user
 router.post('/verify-otp', async (req: Request, res: Response) => {
   try {
+    console.log('🔍 OTP Verification request:', { email: req.body.email, code: req.body.code, purpose: req.body.purpose });
+    
     const { email, code, purpose, firstName, lastName, mobile, countryCode, password } = req.body;
     
     if (!email || !code || code.length !== 6) {
+      console.log('❌ Invalid request:', { email, codeLength: code?.length });
       return res.status(400).json({ ok: false, error: 'Email and 6-digit code required' });
     }
     
     // Get latest unexpired OTP for this email and purpose
+    console.log('🔍 Looking for OTP for email:', email);
     const otpResult = await db.query(`
       SELECT id, email, purpose, otp_hash, expires_at
       FROM app.otp_requests 
@@ -169,16 +173,23 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       LIMIT 1
     `, [email]);
     
+    console.log('📊 OTP query result:', otpResult.rows.length, 'rows found');
+    
     if (otpResult.rows.length === 0) {
+      console.log('❌ No valid OTP found for email:', email);
       return res.status(400).json({ ok: false, code: 'invalid_or_expired' });
     }
     
     const otpRecord = otpResult.rows[0];
+    console.log('✅ Found OTP record:', { id: otpRecord.id, purpose: otpRecord.purpose, expiresAt: otpRecord.expires_at });
     
     // Verify the code
+    console.log('🔍 Verifying code:', code);
     const isValid = await bcrypt.compare(code, otpRecord.otp_hash);
+    console.log('🔍 Code verification result:', isValid);
     
     if (!isValid) {
+      console.log('❌ Invalid OTP code');
       return res.status(400).json({ ok: false, code: 'invalid_or_expired' });
     }
     
@@ -211,18 +222,29 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
       }
       
       const user = userResult.rows[0];
+      console.log('✅ User found for login:', { id: user.id, email: user.email });
       
       // Generate JWT token
-      const token = JWTService.generateToken({
-        userId: user.id.toString(),
-        email: user.email,
-        firstName: user.first_name || 'User',
-        orgId: user.id, // Use user.id as orgId since organization_id column doesn't exist
-        role: 'user'
-      });
+      console.log('🔍 Generating JWT token for user:', { id: user.id, email: user.email });
+      let token;
+      try {
+        token = JWTService.generateToken({
+          userId: user.id.toString(),
+          email: user.email,
+          firstName: user.first_name || 'User',
+          orgId: user.id, // Use user.id as orgId since organization_id column doesn't exist
+          role: 'user'
+        });
+        console.log('✅ JWT token generated successfully');
+      } catch (jwtError) {
+        console.error('❌ JWT generation failed:', jwtError);
+        return res.status(500).json({ ok: false, error: 'Failed to generate authentication token' });
+      }
       
       // Set JWT cookie
+      console.log('🔍 Setting JWT cookie');
       JWTService.setTokenCookie(res, token);
+      console.log('✅ JWT cookie set successfully');
       
       return res.json({
         ok: true,
