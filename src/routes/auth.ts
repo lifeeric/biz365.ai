@@ -155,6 +155,7 @@ router.post('/request-otp', async (req: Request, res: Response) => {
 router.post('/verify-otp', async (req: Request, res: Response) => {
   try {
     console.log('🔍 OTP Verification request:', { email: req.body.email, code: req.body.code, purpose: req.body.purpose });
+    console.log('🔍 Full request body:', JSON.stringify(req.body, null, 2));
     
     const { email, code, purpose, firstName, lastName, mobile, countryCode, password } = req.body;
     
@@ -165,15 +166,20 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // Get latest unexpired OTP for this email and purpose
     console.log('🔍 Looking for OTP for email:', email);
-    const otpResult = await db.query(`
-      SELECT id, email, purpose, otp_hash, expires_at
-      FROM app.otp_requests 
-      WHERE email = $1 AND expires_at > NOW()
-      ORDER BY created_at DESC 
-      LIMIT 1
-    `, [email]);
-    
-    console.log('📊 OTP query result:', otpResult.rows.length, 'rows found');
+    let otpResult;
+    try {
+      otpResult = await db.query(`
+        SELECT id, email, purpose, otp_hash, expires_at
+        FROM app.otp_requests 
+        WHERE email = $1 AND expires_at > NOW()
+        ORDER BY created_at DESC 
+        LIMIT 1
+      `, [email]);
+      console.log('📊 OTP query result:', otpResult.rows.length, 'rows found');
+    } catch (dbError) {
+      console.error('❌ Database query failed:', dbError);
+      return res.status(500).json({ ok: false, error: 'Database query failed', details: dbError instanceof Error ? dbError.message : String(dbError) });
+    }
     
     if (otpResult.rows.length === 0) {
       console.log('❌ No valid OTP found for email:', email);
@@ -185,8 +191,14 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // Verify the code
     console.log('🔍 Verifying code:', code);
-    const isValid = await bcrypt.compare(code, otpRecord.otp_hash);
-    console.log('🔍 Code verification result:', isValid);
+    let isValid;
+    try {
+      isValid = await bcrypt.compare(code, otpRecord.otp_hash);
+      console.log('🔍 Code verification result:', isValid);
+    } catch (bcryptError) {
+      console.error('❌ Bcrypt comparison failed:', bcryptError);
+      return res.status(500).json({ ok: false, error: 'Code verification failed', details: bcryptError instanceof Error ? bcryptError.message : String(bcryptError) });
+    }
     
     if (!isValid) {
       console.log('❌ Invalid OTP code');
