@@ -11,16 +11,43 @@ router.get('/google', passport.authenticate('google', {
 }));
 
 router.get('/google/callback', 
-  passport.authenticate('google', { failureRedirect: env.oauthErrorRedirect }),
+  (req: Request, res: Response, next: any) => {
+    console.log('🔍 Google OAuth Callback - Starting authentication');
+    console.log('Query params:', req.query);
+    
+    passport.authenticate('google', { 
+      failureRedirect: `${env.oauthErrorRedirect}?error=token_exchange_failed&error_description=Google authentication failed`
+    })(req, res, (err: any) => {
+      if (err) {
+        console.error('❌ Passport authentication error:', err);
+        return res.redirect(`${env.oauthErrorRedirect}?error=server_error&error_description=${encodeURIComponent(err.message)}`);
+      }
+      
+      if (!req.user) {
+        console.error('❌ No user in request after authentication');
+        return res.redirect(`${env.oauthErrorRedirect}?error=authentication_failed&error_description=No user data received`);
+      }
+      
+      next();
+    });
+  },
   async (req: Request, res: Response) => {
     try {
       const user = req.user as any;
+      console.log('✅ Google OAuth Callback - User authenticated:', {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName
+      });
       
       if (!user) {
-        return res.redirect(`${env.oauthErrorRedirect}?error=authentication_failed`);
+        console.error('❌ No user data in callback handler');
+        return res.redirect(`${env.oauthErrorRedirect}?error=authentication_failed&error_description=No user data received`);
       }
 
       // Generate JWT token
+      console.log('🔍 Generating JWT token for user:', user.id);
       const token = JWTService.generateToken({
         userId: user.id,
         email: user.email,
@@ -29,16 +56,20 @@ router.get('/google/callback',
         orgId: 'default',
         role: 'user'
       });
+      console.log('✅ JWT token generated successfully');
 
       // Set JWT cookie
+      console.log('🔍 Setting JWT cookie');
       res.cookie(env.jwtCookieName, token, {
         httpOnly: true,
         secure: env.nodeEnv === 'production',
         sameSite: 'lax',
         maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
       });
+      console.log('✅ JWT cookie set successfully');
 
       // Check if user needs onboarding
+      console.log('🔍 Checking onboarding status for user:', user.id);
       const db = require('../lib/database').default;
       const onboardingResult = await db.query(`
         SELECT onboarding_completed 
@@ -47,14 +78,22 @@ router.get('/google/callback',
       `, [user.id]);
 
       const needsOnboarding = !onboardingResult.rows[0]?.onboarding_completed;
+      console.log('Onboarding status:', needsOnboarding ? 'needed' : 'completed');
       
       if (needsOnboarding) {
+        console.log('🔍 Redirecting to onboarding:', env.oauthOnboardingRedirect);
         return res.redirect(env.oauthOnboardingRedirect);
       }
 
+      console.log('🔍 Redirecting to success page:', env.oauthSuccessRedirect);
       return res.redirect(env.oauthSuccessRedirect);
     } catch (error) {
-      console.error('Google OAuth callback error:', error);
+      console.error('❌ Google OAuth callback error:', error);
+      console.error('Error details:', {
+        message: error.message,
+        stack: error.stack,
+        name: error.name
+      });
       const errorMessage = error instanceof Error ? error.message : 'Unknown server error';
       return res.redirect(`${env.oauthErrorRedirect}?error=server_error&error_description=${encodeURIComponent(errorMessage)}`);
     }

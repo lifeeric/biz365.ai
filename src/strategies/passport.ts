@@ -9,6 +9,13 @@ const db = Database;
 
 // Google OAuth Strategy
 if (oauthConfig.google.clientID && oauthConfig.google.clientSecret) {
+  console.log('✅ Google OAuth Strategy - Configuration loaded:', {
+    clientID: oauthConfig.google.clientID,
+    clientSecret: oauthConfig.google.clientSecret ? '***hidden***' : 'missing',
+    callbackURL: oauthConfig.google.callbackURL,
+    scope: oauthConfig.google.scope
+  });
+  
   passport.use(new GoogleStrategy({
     clientID: oauthConfig.google.clientID,
     clientSecret: oauthConfig.google.clientSecret,
@@ -16,20 +23,42 @@ if (oauthConfig.google.clientID && oauthConfig.google.clientSecret) {
     scope: oauthConfig.google.scope
   }, async (accessToken, refreshToken, profile, done) => {
     try {
-      console.log('Google OAuth profile:', profile);
+      console.log('🔍 Google OAuth Strategy - Profile received:', {
+        id: profile.id,
+        emails: profile.emails,
+        name: profile.name,
+        displayName: profile.displayName
+      });
+      
+      // Validate profile data
+      if (!profile || !profile.id) {
+        console.error('❌ Google OAuth: Invalid profile - no ID');
+        return done(new Error('Invalid Google profile - no ID'), false);
+      }
+      
+      const email = profile.emails?.[0]?.value;
+      if (!email) {
+        console.error('❌ Google OAuth: No email in profile');
+        return done(new Error('No email provided by Google'), false);
+      }
+      
+      console.log('✅ Google OAuth: Valid profile data received');
       
       // Check if user exists by email
+      console.log('🔍 Checking existing user for email:', email);
       const existingUser = await db.query(`
         SELECT id, email, first_name, last_name, google_id
         FROM app.users 
         WHERE email = $1 OR google_id = $2
-      `, [profile.emails?.[0]?.value, profile.id]);
+      `, [email, profile.id]);
 
       if (existingUser.rows.length > 0) {
         const user = existingUser.rows[0];
+        console.log('✅ Found existing user:', user);
         
         // Update Google ID if not set
         if (!user.google_id) {
+          console.log('🔍 Updating Google ID for existing user');
           await db.query(`
             UPDATE app.users 
             SET google_id = $1, updated_at = NOW()
@@ -37,17 +66,21 @@ if (oauthConfig.google.clientID && oauthConfig.google.clientSecret) {
           `, [profile.id, user.id]);
         }
         
-        return done(null, {
+        const userData = {
           id: user.id,
           email: user.email,
           firstName: user.first_name,
           lastName: user.last_name,
           provider: 'google',
           providerId: profile.id
-        });
+        };
+        
+        console.log('✅ Returning existing user data:', userData);
+        return done(null, userData);
       }
 
       // Create new user
+      console.log('🔍 Creating new user for email:', email);
       const newUser = await db.query(`
         INSERT INTO app.users (
           email, first_name, last_name, name, google_id, 
@@ -55,7 +88,7 @@ if (oauthConfig.google.clientID && oauthConfig.google.clientSecret) {
         ) VALUES ($1, $2, $3, $4, $5, NOW(), NOW(), NOW())
         RETURNING id, email, first_name, last_name, name
       `, [
-        profile.emails?.[0]?.value,
+        email,
         profile.name?.givenName || '',
         profile.name?.familyName || '',
         profile.displayName || `${profile.name?.givenName || ''} ${profile.name?.familyName || ''}`.trim(),
@@ -63,20 +96,35 @@ if (oauthConfig.google.clientID && oauthConfig.google.clientSecret) {
       ]);
 
       const user = newUser.rows[0];
-      return done(null, {
+      console.log('✅ Created new user:', user);
+      
+      const userData = {
         id: user.id,
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
         provider: 'google',
         providerId: profile.id
-      });
+      };
+      
+      console.log('✅ Returning new user data:', userData);
+      return done(null, userData);
 
     } catch (error) {
-      console.error('Google OAuth error:', error);
+      console.error('❌ Google OAuth Strategy Error:', error);
+      console.error('Error details:', {
+        message: error.message,
+        stack: error.stack,
+        name: error.name
+      });
       return done(error, false);
     }
   }));
+} else {
+  console.error('❌ Google OAuth Strategy - Configuration missing:', {
+    clientID: oauthConfig.google.clientID ? 'present' : 'missing',
+    clientSecret: oauthConfig.google.clientSecret ? 'present' : 'missing'
+  });
 }
 
 // Apple OAuth Strategy
