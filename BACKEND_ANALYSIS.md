@@ -89,7 +89,7 @@ GOOGLE_CLIENT_SECRET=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
 app.organizations (id, name, is_demo, created_at, updated_at, deleted_at)
 
 -- Users & Authentication
-app.users (id, email, password_hash, first_name, last_name, 
+app.users (id, email, , first_name, last_name, 
           organization_id, role, is_active, onboarding_completed, 
           last_login, created_at, updated_at)
 

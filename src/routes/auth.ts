@@ -154,7 +154,7 @@ router.post('/request-otp', async (req: Request, res: Response) => {
 // POST /auth/verify-otp - Verify OTP and authenticate user
 router.post('/verify-otp', async (req: Request, res: Response) => {
   try {
-    const { email, code, purpose, firstName, lastName, mobile, countryCode } = req.body;
+    const { email, code, purpose, firstName, lastName, mobile, countryCode, password } = req.body;
     
     if (!email || !code || code.length !== 6) {
       return res.status(400).json({ ok: false, error: 'Email and 6-digit code required' });
@@ -242,11 +242,29 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // For signup purpose, create the user account
     if (otpRecord.purpose === 'signup') {
+      // Validate password if provided
+      if (password) {
+        const passwordValidation = PasswordService.validatePassword(password);
+        if (!passwordValidation.isValid) {
+          return res.status(400).json({ 
+            ok: false, 
+            error: 'Password validation failed', 
+            details: passwordValidation.errors 
+          });
+        }
+      }
+      
+      // Hash password if provided
+      let passwordHash = null;
+      if (password) {
+        passwordHash = await PasswordService.hashPassword(password);
+      }
+      
       // Create user account with provided data
       const userResult = await db.query(`
         INSERT INTO app.users (email, first_name, last_name, mobile, country_code, 
-                              email_verified_at, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, NOW(), NOW(), NOW())
+                              password_hash, email_verified_at, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW(), NOW())
         RETURNING id, email, first_name, last_name, mobile, country_code, 
                   email_verified_at, created_at
       `, [
@@ -254,7 +272,8 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
         firstName || email.split('@')[0], 
         lastName || 'User',
         mobile || null,
-        countryCode || '+1'
+        countryCode || '+1',
+        passwordHash
       ]);
       
       if (userResult.rows.length === 0) {
