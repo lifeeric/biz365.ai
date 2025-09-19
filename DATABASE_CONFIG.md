@@ -1,184 +1,145 @@
-# Database Configuration for Coolify Deployment
+# Database Configuration for Biz365 Backend
 
-## Overview
-This document outlines the database configuration changes made to ensure proper connectivity between the backend API and PostgreSQL/Redis services in Coolify.
+## 🗄️ Production Database Details
 
-## Key Changes Made
-
-### 1. Internal Hostname Configuration
-**Before (External):**
-```bash
-DATABASE_URL=postgresql://biz365_user:${POSTGRES_PASSWORD}@db.biz365.ai:5432/biz365_prod
-REDIS_URL=redis://redis.biz365.ai:6379
-```
-
-**After (Internal):**
-```bash
-DATABASE_URL=postgresql://biz365_user:${POSTGRES_PASSWORD}@postgres:5432/biz365_prod
-REDIS_URL=redis://redis:6379
-```
-
-### 2. Environment Files Updated
-- `backend/env.production` - Production environment with internal hostnames
-- `backend/coolify.env` - Coolify-specific environment file
-- `deployment/envs/backend.env` - Deployment environment with internal hostnames
-
-### 3. Database Migration Improvements
-- Enhanced `scripts/migrate.ts` with better error handling and logging
-- Added connection testing before running migrations
-- Improved migration status reporting
-
-### 4. Docker Configuration
-- Updated `backend/Dockerfile` to include migration files and scripts
-- Created `scripts/start.sh` startup script that:
-  - Waits for database to be ready
-  - Runs migrations before starting the server
-  - Provides detailed logging
-
-## Coolify Service Names
-
-### Database Service
-- **Service Name**: `postgres`
-- **Internal Hostname**: `postgres`
+### **Primary Database (Active)**
+- **Host**: `89.117.75.191`
 - **Port**: `5432`
-- **Database**: `biz365_prod`
-- **User**: `biz365_user`
+- **Database**: `postgres`
+- **Username**: `postgres`
+- **Password**: `asdfghjkl`
+- **Connection String**: `postgres://postgres:asdfghjkl@89.117.75.191:5432/postgres`
 
-### Redis Service
-- **Service Name**: `redis`
-- **Internal Hostname**: `redis`
-- **Port**: `6379`
+### **Internal Docker Database (Production Deployment)**
+- **Host**: `bizsupabase-db` (internal Docker service)
+- **Port**: `5432`
+- **Database**: `postgres`
+- **Username**: `postgres`
+- **Password**: `asdfghjkl`
+- **Connection String**: `postgres://postgres:asdfghjkl@bizsupabase-db:5432/postgres`
 
-## Environment Variables
+## 📊 Database Schema
 
-### Required Environment Variables
+### **Schema**: `app`
+
+### **Table**: `nfc_tags`
+
+| Column | Type | Nullable | Default | Description |
+|--------|------|----------|---------|-------------|
+| `id` | UUID | NO | `gen_random_uuid()` | Primary key |
+| `uid` | VARCHAR | NO | - | Unique identifier for NFC tag |
+| `bizcode` | VARCHAR | NO | - | Business code (e.g., BZ6DHL7C) |
+| `title` | VARCHAR | YES | - | Display title |
+| `description` | TEXT | YES | - | Description text |
+| `target_url` | TEXT | YES | - | Default redirect URL |
+| `active_target_url` | TEXT | YES | - | **Active redirect URL (priority)** |
+| `click_count` | INTEGER | YES | `0` | Number of clicks/scans |
+| `last_clicked` | TIMESTAMP WITH TIME ZONE | YES | - | Last scan timestamp |
+| `is_active` | BOOLEAN | YES | `true` | Whether tag is active |
+| `organization_id` | UUID | YES | - | Associated organization |
+| `created_at` | TIMESTAMP WITH TIME ZONE | YES | `NOW()` | Creation timestamp |
+| `updated_at` | TIMESTAMP WITH TIME ZONE | YES | `NOW()` | Last update timestamp |
+| `deleted_at` | TIMESTAMP WITH TIME ZONE | YES | - | Soft delete timestamp |
+| `last_provisioned_at` | TIMESTAMP WITH TIME ZONE | YES | - | Last provisioning timestamp |
+
+## 🔧 Environment Variables
+
+### **For Local Development**
 ```bash
-# Database
-POSTGRES_PASSWORD=your_secure_password
-DATABASE_URL=postgresql://biz365_user:${POSTGRES_PASSWORD}@postgres:5432/biz365_prod
-
-# Redis
-REDIS_PASSWORD=your_redis_password
-REDIS_URL=redis://redis:6379
-
-# JWT
-JWT_SECRET=your_jwt_secret
-
-# Email
-SMTP_PASSWORD=your_smtp_password
+DATABASE_URL=postgres://postgres:asdfghjkl@89.117.75.191:5432/postgres
+DB_HOST=89.117.75.191
+DB_PORT=5432
+DB_NAME=postgres
+DB_USER=postgres
+DB_PASSWORD=asdfghjkl
 ```
 
-### Optional Environment Variables
+### **For Production Deployment**
 ```bash
-# OAuth
-GOOGLE_CLIENT_ID=your_google_client_id
-GOOGLE_CLIENT_SECRET=your_google_client_secret
-APPLE_TEAM_ID=your_apple_team_id
-APPLE_KEY_ID=your_apple_key_id
-APPLE_PRIVATE_KEY=your_apple_private_key
-APPLE_CLIENT_ID=your_apple_client_id
-
-# OpenAI
-OPENAI_API_KEY=your_openai_api_key
+DATABASE_URL=postgres://postgres:asdfghjkl@bizsupabase-db:5432/postgres
 ```
 
-## Deployment Process
+## 🚀 API Endpoints
 
-### 1. Deploy Database First
-```bash
-# Deploy PostgreSQL and Redis services
-cd database/
-# Use coolify.yml configuration
+### **BizTag Configuration (No Auth Required)**
+- `POST /api/biztag/validate` - Validate BizCode
+- `POST /api/biztag/configure` - Configure business data
+- `GET /api/biztag/analytics` - Get analytics
+- `POST /api/biztag/scan` - Record scan event
+
+### **NFC Management (Auth Required)**
+- `GET /nfc/tags` - List all NFC tags
+- `GET /nfc/search/:code` - Search by BizCode
+- `GET /nfc/search-uid/:uid` - Search by UID
+- `PUT /nfc/tags/:bizcode/redirect` - Update redirect URL
+- `DELETE /nfc/tags/:bizcode/redirect` - Reset to default
+
+## 📝 Sample Data
+
+### **BZ6DHL7C Record**
+```sql
+INSERT INTO app.nfc_tags (
+  uid, bizcode, title, description, 
+  active_target_url, is_active, organization_id
+) VALUES (
+  'BZ6DHL7C', 'BZ6DHL7C', 'CoreMentors - BizTag', 
+  'Contact CoreMentors for more information',
+  'https://corementors.in', true, 
+  '2565e63c-654f-4e1d-9f3c-6ec32032895e'
+);
 ```
 
-### 2. Deploy Backend
+## 🔍 Testing Commands
+
+### **Test Database Connection**
 ```bash
-# Deploy backend with environment variables
-cd backend/
-# Use coolify.env for environment variables
+node -e "
+const { Pool } = require('pg');
+const pool = new Pool({
+  connectionString: 'postgres://postgres:asdfghjkl@89.117.75.191:5432/postgres',
+  ssl: false
+});
+pool.query('SELECT 1').then(() => console.log('✅ Connected')).catch(console.error).finally(() => pool.end());
+"
 ```
 
-### 3. Verify Connection
-The backend will automatically:
-1. Wait for database to be ready
-2. Run database migrations
-3. Start the API server
-
-## Migration Process
-
-### Automatic Migrations
-Migrations run automatically on container startup via `scripts/start.sh`:
-1. Tests database connection
-2. Runs all pending migrations
-3. Reports success/failure status
-
-### Manual Migration
+### **Test API Endpoint**
 ```bash
-# Run migrations manually
-npm run migrate
+curl -X POST https://api.biz365.ai/api/biztag/validate \
+  -H "Content-Type: application/json" \
+  -d '{"bizcode":"BZ6DHL7C"}'
 ```
 
-### Migration Files
-- Location: `backend/db/migrations/`
-- Format: `{timestamp}_{description}.sql`
-- Tracking: `app_migrations` table
+### **Test Redirect**
+```bash
+curl -I https://get.biz365.ai/q/BZ6DHL7C
+```
 
-## Troubleshooting
+## ⚠️ Important Notes
 
-### Database Connection Issues
-1. **Check service names**: Ensure `postgres` and `redis` services are deployed
-2. **Verify environment variables**: Check `POSTGRES_PASSWORD` and `REDIS_PASSWORD`
-3. **Check network connectivity**: Services must be in the same Coolify project
-4. **Review logs**: Check container logs for connection errors
+1. **Always use the production database** for development to avoid schema mismatches
+2. **The `active_target_url` column takes priority** over `target_url` for redirects
+3. **All BizTag API endpoints work without authentication** for easy frontend integration
+4. **The database is shared between local development and production** - be careful with changes
+5. **Use soft deletes** (`deleted_at` column) instead of hard deletes
 
-### Migration Issues
-1. **Check database permissions**: Ensure user has CREATE/ALTER permissions
-2. **Verify migration files**: Check syntax in SQL files
-3. **Review migration logs**: Look for specific error messages
-4. **Manual rollback**: If needed, manually revert problematic migrations
+## 🛠️ Troubleshooting
 
-### Common Error Messages
-- `ECONNREFUSED`: Database service not running or wrong hostname
-- `ENOTFOUND`: Service name not found (check Coolify service names)
-- `authentication failed`: Wrong password or user doesn't exist
-- `database does not exist`: Database not created or wrong name
+### **Common Issues**
+- **Column not found**: Make sure you're connected to the correct database
+- **Connection refused**: Check if the database server is running
+- **Authentication failed**: Verify username/password
+- **Schema not found**: Ensure you're using the `app` schema
 
-## Security Considerations
+### **Quick Fixes**
+```sql
+-- Add missing columns
+ALTER TABLE app.nfc_tags ADD COLUMN IF NOT EXISTS active_target_url TEXT;
+ALTER TABLE app.nfc_tags ADD COLUMN IF NOT EXISTS click_count INTEGER DEFAULT 0;
+ALTER TABLE app.nfc_tags ADD COLUMN IF NOT EXISTS last_clicked TIMESTAMP WITH TIME ZONE;
 
-### Database Security
-- Use strong passwords for `POSTGRES_PASSWORD` and `REDIS_PASSWORD`
-- Keep `JWT_SECRET` secure and unique
-- Regularly rotate credentials
-- Monitor database access logs
-
-### Network Security
-- Services communicate internally within Coolify
-- No external database access required
-- Use environment variables for sensitive data
-- Enable SSL/TLS for production databases
-
-## Monitoring
-
-### Health Checks
-- Database: `pg_isready` command
-- Redis: `redis-cli ping` command
-- Backend: HTTP health endpoint at `/health`
-
-### Logging
-- Migration logs: Console output during startup
-- Application logs: Structured JSON logging
-- Error tracking: Detailed error messages with context
-
-## Backup Strategy
-
-### Database Backups
-- Enable PostgreSQL automated backups in Coolify
-- Regular backup verification
-- Point-in-time recovery capability
-
-### Configuration Backups
-- Version control all environment files
-- Document all custom configurations
-- Maintain deployment runbooks
-
-This configuration ensures reliable database connectivity and proper migration handling in the Coolify deployment environment.
+-- Check table structure
+SELECT column_name, data_type FROM information_schema.columns 
+WHERE table_schema = 'app' AND table_name = 'nfc_tags' 
+ORDER BY ordinal_position;
+```
