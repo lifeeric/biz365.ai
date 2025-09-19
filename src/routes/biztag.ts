@@ -85,6 +85,9 @@ router.post('/configure', authenticateToken, async (req, res) => {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
 
+    console.log('🔍 Authenticated user ID:', userId);
+    console.log('🔍 User object:', req.user);
+
     const { 
       bizCode, 
       businessType, 
@@ -128,18 +131,58 @@ router.post('/configure', authenticateToken, async (req, res) => {
 
     const tag = checkResult.rows[0];
     
-    // If tag has no owner, assign it to current user
+    // Get user's organization_id
+    const userResult = await query(`
+      SELECT organization_id FROM app.users 
+      WHERE id = $1
+    `, [userId]);
+    
+    let userOrgId = null;
+    if (userResult.rows.length > 0) {
+      userOrgId = userResult.rows[0].organization_id;
+      console.log(`✅ Found user ${userId} with organization ${userOrgId}`);
+    } else {
+      console.log(`❌ User ${userId} not found in database - using default organization`);
+    }
+    
+    // If user not found or has no organization, assign to default organization
+    if (!userOrgId) {
+      const defaultOrgResult = await query(`
+        SELECT id FROM app.organizations 
+        WHERE name = 'Biz365 Demo' 
+        LIMIT 1
+      `);
+      
+      if (defaultOrgResult.rows.length > 0) {
+        userOrgId = defaultOrgResult.rows[0].id;
+        console.log(`🔗 Using default organization ${userOrgId}`);
+        
+        // Only update user's organization_id if user exists
+        if (userResult.rows.length > 0) {
+          await query(`
+            UPDATE app.users 
+            SET organization_id = $1, updated_at = NOW()
+            WHERE id = $2
+          `, [userOrgId, userId]);
+          console.log(`✅ Updated user ${userId} with default organization`);
+        }
+      }
+    }
+    
+    console.log(`🔍 User organization ID: ${userOrgId}`);
+    
+    // If tag has no owner, assign it to current user's organization
     if (!tag.organization_id) {
-      console.log(`🔗 Assigning unowned BizTag ${bizCode} to user ${userId}`);
+      console.log(`🔗 Assigning unowned BizTag ${bizCode} to organization ${userOrgId}`);
       await query(`
         UPDATE app.nfc_tags 
         SET organization_id = $1, updated_at = NOW()
         WHERE bizcode = $2 AND deleted_at IS NULL
-      `, [userId, bizCode]);
-    } else if (tag.organization_id !== userId) {
+      `, [userOrgId, bizCode]);
+    } else if (tag.organization_id !== userOrgId) {
       return res.status(403).json({
         ok: false,
-        error: 'You can only configure BizTags that belong to you'
+        error: 'You can only configure BizTags that belong to your organization'
       });
     }
 
@@ -673,10 +716,10 @@ router.post('/validate', async (req, res) => {
   }
 });
 
-// POST /biztag/configure - Configure business data for BizTag
+// POST /biztag/configure - Configure business data for BizTag (unauthenticated fallback)
 router.post('/configure', async (req, res) => {
   try {
-    console.log('🔍 Received configure request:', JSON.stringify(req.body, null, 2));
+    console.log('🔍 Received unauthenticated configure request:', JSON.stringify(req.body, null, 2));
     
     const { bizcode, businessData } = req.body;
 
@@ -724,6 +767,16 @@ router.post('/configure', async (req, res) => {
 
     const tag = checkResult.rows[0];
 
+    // Get default organization for unauthenticated users
+    const defaultOrgResult = await query(`
+      SELECT id FROM app.organizations 
+      WHERE name = 'Biz365 Demo' 
+      LIMIT 1
+    `);
+    
+    const defaultOrgId = defaultOrgResult.rows.length > 0 ? defaultOrgResult.rows[0].id : null;
+    console.log('🔍 Default organization ID:', defaultOrgId);
+
     // Update the BizTag with business data
     console.log('🔧 Updating BizTag with data:', {
       name: businessData.name || businessData.plateName,
@@ -737,13 +790,15 @@ router.post('/configure', async (req, res) => {
         title = COALESCE($1, title),
         description = COALESCE($2, description),
         active_target_url = COALESCE($3, active_target_url),
+        organization_id = COALESCE($4, organization_id),
         updated_at = NOW()
-      WHERE bizcode = $4 AND deleted_at IS NULL
+      WHERE bizcode = $5 AND deleted_at IS NULL
       RETURNING id, uid, bizcode, title, description, active_target_url, target_url, click_count, created_at, updated_at
     `, [
       businessData.name || businessData.plateName,
       businessData.description || `Business: ${businessData.name}`,
       businessData.website || businessData.redirect_url,
+      defaultOrgId,
       bizcode
     ]);
 
