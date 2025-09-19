@@ -161,17 +161,17 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     if (!user) {
       // Create new user
       const newUserResult = await pool.query(`
-        INSERT INTO app.users (email, first_name, last_name, avatar_url, email_verified_at, onboarding_completed)
-        VALUES ($1, $2, $3, $4, NOW(), FALSE)
+        INSERT INTO app.users (email, first_name, last_name, email_verified_at, onboarding_completed, created_at, updated_at)
+        VALUES ($1, $2, $3, NOW(), FALSE, NOW(), NOW())
         RETURNING *
-      `, [email, name.split(' ')[0] || name, name.split(' ').slice(1).join(' ') || '', picture]);
+      `, [email, name.split(' ')[0] || name, name.split(' ').slice(1).join(' ') || '']);
 
       user = newUserResult.rows[0];
 
       // Create default organization for new user
       const orgResult = await pool.query(`
-        INSERT INTO app.organizations (name, slug, is_demo)
-        VALUES ($1, $2, TRUE)
+        INSERT INTO app.organizations (name, slug, is_demo, created_at, updated_at)
+        VALUES ($1, $2, FALSE, NOW(), NOW())
         RETURNING *
       `, [`${name}'s Organization`, `org-${user.id.substring(0, 8)}`]);
 
@@ -179,8 +179,8 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
 
       // Add user as owner of organization
       await pool.query(`
-        INSERT INTO app.organization_members (organization_id, user_id, role, status, joined_at)
-        VALUES ($1, $2, 'owner', 'active', NOW())
+        INSERT INTO app.organization_members (organization_id, user_id, role, status, joined_at, created_at, updated_at)
+        VALUES ($1, $2, 'owner', 'active', NOW(), NOW(), NOW())
       `, [organization.id, user.id]);
 
       user.organization_id = organization.id;
@@ -189,21 +189,25 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
 
     // Upsert OAuth account
     await pool.query(`
-      INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, email_at_provider, name_at_provider, avatar_url, access_token, linked_at, last_used_at)
-      VALUES ($1, 'google', $2, $3, $4, $5, $6, NOW(), NOW())
+      INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, email_at_provider, name_at_provider, avatar_url, access_token, linked_at, last_used_at, created_at, updated_at)
+      VALUES ($1, 'google', $2, $3, $4, $5, $6, NOW(), NOW(), NOW(), NOW())
       ON CONFLICT (provider, provider_user_id) 
       DO UPDATE SET 
         access_token = EXCLUDED.access_token,
-        last_used_at = NOW()
+        name_at_provider = EXCLUDED.name_at_provider,
+        avatar_url = EXCLUDED.avatar_url,
+        last_used_at = NOW(),
+        updated_at = NOW()
     `, [user.id, id, email, name, picture, access_token]);
 
     // Generate JWT token
     const token = (jwt.sign as any)(
       { 
-        uid: user.id, 
+        userId: user.id, 
         email: user.email,
-        organization_id: user.organization_id,
-        role: user.role
+        firstName: user.first_name || name.split(' ')[0] || 'User',
+        orgId: user.organization_id,
+        role: user.role || 'user'
       },
       env.jwtSecret,
       { expiresIn: env.jwtExpiresIn }
@@ -312,17 +316,17 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
     if (!user) {
       // Create new user (Apple doesn't provide name in callback)
       const newUserResult = await pool.query(`
-        INSERT INTO app.users (email, email_verified_at, onboarding_completed)
-        VALUES ($1, NOW(), FALSE)
+        INSERT INTO app.users (email, first_name, last_name, email_verified_at, onboarding_completed, created_at, updated_at)
+        VALUES ($1, $2, $3, NOW(), FALSE, NOW(), NOW())
         RETURNING *
-      `, [email]);
+      `, [email, email.split('@')[0], 'User']);
 
       user = newUserResult.rows[0];
 
       // Create default organization
       const orgResult = await pool.query(`
-        INSERT INTO app.organizations (name, slug, is_demo)
-        VALUES ($1, $2, TRUE)
+        INSERT INTO app.organizations (name, slug, is_demo, created_at, updated_at)
+        VALUES ($1, $2, FALSE, NOW(), NOW())
         RETURNING *
       `, [`${email.split('@')[0]}'s Organization`, `org-${user.id.substring(0, 8)}`]);
 
@@ -330,8 +334,8 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
 
       // Add user as owner
       await pool.query(`
-        INSERT INTO app.organization_members (organization_id, user_id, role, status, joined_at)
-        VALUES ($1, $2, 'owner', 'active', NOW())
+        INSERT INTO app.organization_members (organization_id, user_id, role, status, joined_at, created_at, updated_at)
+        VALUES ($1, $2, 'owner', 'active', NOW(), NOW(), NOW())
       `, [organization.id, user.id]);
 
       user.organization_id = organization.id;
@@ -340,21 +344,24 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
 
     // Upsert OAuth account
     await pool.query(`
-      INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, email_at_provider, access_token, linked_at, last_used_at)
-      VALUES ($1, 'apple', $2, $3, $4, NOW(), NOW())
+      INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, email_at_provider, name_at_provider, access_token, linked_at, last_used_at, created_at, updated_at)
+      VALUES ($1, 'apple', $2, $3, $4, $5, NOW(), NOW(), NOW(), NOW())
       ON CONFLICT (provider, provider_user_id) 
       DO UPDATE SET 
         access_token = EXCLUDED.access_token,
-        last_used_at = NOW()
-    `, [user.id, appleUserId, email, access_token]);
+        name_at_provider = EXCLUDED.name_at_provider,
+        last_used_at = NOW(),
+        updated_at = NOW()
+    `, [user.id, appleUserId, email, user.first_name || email.split('@')[0], access_token]);
 
     // Generate JWT token
     const token = (jwt.sign as any)(
       { 
-        uid: user.id, 
+        userId: user.id, 
         email: user.email,
-        organization_id: user.organization_id,
-        role: user.role
+        firstName: user.first_name || email.split('@')[0],
+        orgId: user.organization_id,
+        role: user.role || 'user'
       },
       env.jwtSecret,
       { expiresIn: env.jwtExpiresIn }
@@ -452,14 +459,14 @@ router.get('/status', async (req: Request, res: Response) => {
       SELECT u.*, 
              json_agg(
                CASE WHEN oa.provider IS NOT NULL 
-               THEN json_build_object('provider', oa.provider, 'linked_at', oa.linked_at)
+               THEN json_build_object('provider', oa.provider, 'linked_at', oa.linked_at, 'name_at_provider', oa.name_at_provider)
                ELSE NULL END
              ) FILTER (WHERE oa.provider IS NOT NULL) as oauth_accounts
       FROM app.users u
       LEFT JOIN app.oauth_accounts oa ON oa.user_id = u.id
       WHERE u.id = $1 AND u.deleted_at IS NULL
       GROUP BY u.id
-    `, [payload.uid]);
+    `, [payload.userId]);
 
     if (userResult.rows.length === 0) {
       return res.json({ authenticated: false });
@@ -474,7 +481,6 @@ router.get('/status', async (req: Request, res: Response) => {
         first_name: user.first_name,
         last_name: user.last_name,
         full_name: user.full_name,
-        avatar_url: user.avatar_url,
         onboarding_completed: user.onboarding_completed,
         oauth_accounts: user.oauth_accounts || []
       }
