@@ -26,12 +26,11 @@ RUN npm prune --omit=dev
 # ship compiled code only
 COPY --from=build /app/dist ./dist
 
-# Copy database migrations and scripts if they exist
-COPY --from=build /app/db ./db
+# Copy scripts directory (it exists)
 COPY --from=build /app/scripts ./scripts
 
 # Make scripts executable
-RUN chmod +x ./scripts/*.sh || true
+RUN chmod +x ./scripts/*.sh 2>/dev/null || true
 
 # Create logs directory
 RUN mkdir -p /app/logs
