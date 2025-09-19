@@ -35,17 +35,26 @@ services:
       - API_SUBDOMAIN=api
       - APP_SUBDOMAIN=app
       - ADMIN_SUBDOMAIN=admin
+      # OAuth Configuration
+      - GOOGLE_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - JWT_COOKIE_NAME=auth_token
+      - COOKIE_DOMAIN=.biz365.ai
+      - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai
+      - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
+      - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
+      - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
     ports:
       - "3000:3000"
     depends_on:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/health',{cache:'no-store'}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     networks:
       - coolify
     volumes:

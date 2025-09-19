@@ -1,0 +1,28 @@
+version: '3.8'
+
+# OAuth-specific Docker Compose override
+# Use with: docker-compose -f docker-compose.yml -f docker-compose.oauth.yml up
+
+services:
+  backend-api:
+    environment:
+      # OAuth Configuration
+      - GOOGLE_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - JWT_COOKIE_NAME=auth_token
+      - COOKIE_DOMAIN=.biz365.ai
+      - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai
+      - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
+      - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
+      - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
+      
+      # Additional OAuth Environment Variables
+      - API_BASE_URL=https://api.biz365.ai
+      - FRONTEND_URLS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai,https://get.biz365.ai
+      
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/oauth/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
