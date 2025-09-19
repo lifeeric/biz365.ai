@@ -223,7 +223,7 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
       { expiresIn: env.jwtExpiresIn }
     );
 
-    // Set session cookie
+    // Set session cookie (fallback)
     setSessionCookie(res, token);
 
     // Update user login info
@@ -234,10 +234,14 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     `, [user.id]);
 
     // Determine redirect URL based on onboarding status
-    const redirectUrl = user.onboarding_completed 
+    const baseRedirectUrl = user.onboarding_completed 
       ? env.oauthSuccessRedirect
       : env.oauthOnboardingRedirect;
 
+    // Add token to URL for localStorage storage
+    const redirectUrl = `${baseRedirectUrl}?token=${encodeURIComponent(token)}&user_id=${user.id}`;
+
+    console.log('🔑 Redirecting with token in URL for localStorage storage');
     return res.redirect(redirectUrl);
 
   } catch (error) {

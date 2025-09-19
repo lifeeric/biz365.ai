@@ -7,11 +7,22 @@ import { pool } from '../db/database';
  */
 export const authenticateToken = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    // Get token from cookies (primary) or Authorization header (fallback)
-    const token = req.cookies[JWTService.getCookieName()] || 
-                  req.headers.authorization?.replace('Bearer ', '');
+    // Get token from Authorization header (primary) or cookies (fallback)
+    const authHeader = req.headers.authorization;
+    const cookieToken = req.cookies[JWTService.getCookieName()];
+    
+    let token = null;
+    
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.replace('Bearer ', '');
+      console.log('🔑 Token found in Authorization header');
+    } else if (cookieToken) {
+      token = cookieToken;
+      console.log('🍪 Token found in cookies');
+    }
 
     if (!token) {
+      console.log('❌ No auth token found in headers or cookies');
       res.status(401).json({ 
         error: 'Access token required',
         code: 'NO_TOKEN'
