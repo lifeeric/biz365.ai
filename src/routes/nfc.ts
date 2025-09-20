@@ -288,6 +288,58 @@ router.put('/tags/:bizcode/redirect', async (req, res) => {
   }
 });
 
+// GET /nfc/tags/user - Get user's BizTags (for sidebar display)
+router.get('/tags/user', async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+
+    // Get user's BizTags from database - FILTER BY USER_ID
+    const result = await query(`
+      SELECT 
+        id,
+        uid,
+        bizcode,
+        title as name,
+        description,
+        active_target_url as redirect_url,
+        click_count as total_scans,
+        last_clicked as last_scan,
+        is_active,
+        created_at,
+        updated_at,
+        user_id,
+        created_by
+      FROM app.nfc_tags 
+      WHERE user_id = $1 AND deleted_at IS NULL
+      ORDER BY created_at DESC
+      LIMIT 20
+    `, [userId]);
+
+    const tags = result.rows.map(tag => ({
+      id: tag.id,
+      uid: tag.uid,
+      bizcode: tag.bizcode,
+      name: tag.name || 'Untitled BizTag',
+      description: tag.description || '',
+      redirect_url: tag.redirect_url || 'https://app.biz365.ai/signup',
+      total_scans: tag.total_scans || 0,
+      last_scan: tag.last_scan,
+      is_active: tag.is_active,
+      created_at: tag.created_at,
+      updated_at: tag.updated_at,
+      user_id: tag.user_id,
+      created_by: tag.created_by
+    }));
+
+    console.log(`✅ Fetched ${tags.length} BizTags for user ${userId}`);
+    res.json({ ok: true, data: tags });
+  } catch (error: any) {
+    console.error('Error fetching user BizTags:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
 // GET /nfc/tags/:bizcode - Get specific BizTag details
 router.get('/tags/:bizcode', async (req, res) => {
   try {
@@ -438,58 +490,6 @@ function isValidUrl(string: string): boolean {
     return false;
   }
 }
-
-// GET /nfc/tags/user - Get user's BizTags (for sidebar display)
-router.get('/tags/user', async (req, res) => {
-  try {
-    const userId = req.user?.userId;
-    if (!userId) return res.status(401).json({ ok: false, error: 'Unauthorized' });
-
-    // Get user's BizTags from database - FILTER BY USER_ID
-    const result = await query(`
-      SELECT 
-        id,
-        uid,
-        bizcode,
-        title as name,
-        description,
-        active_target_url as redirect_url,
-        click_count as total_scans,
-        last_clicked as last_scan,
-        is_active,
-        created_at,
-        updated_at,
-        user_id,
-        created_by
-      FROM app.nfc_tags 
-      WHERE user_id = $1 AND deleted_at IS NULL
-      ORDER BY created_at DESC
-      LIMIT 20
-    `, [userId]);
-
-    const tags = result.rows.map(tag => ({
-      id: tag.id,
-      uid: tag.uid,
-      bizcode: tag.bizcode,
-      name: tag.name || 'Untitled BizTag',
-      description: tag.description || '',
-      redirect_url: tag.redirect_url || 'https://app.biz365.ai/signup',
-      total_scans: tag.total_scans || 0,
-      last_scan: tag.last_scan,
-      is_active: tag.is_active,
-      created_at: tag.created_at,
-      updated_at: tag.updated_at,
-      user_id: tag.user_id,
-      created_by: tag.created_by
-    }));
-
-    console.log(`✅ Fetched ${tags.length} BizTags for user ${userId}`);
-    res.json({ ok: true, data: tags });
-  } catch (error: any) {
-    console.error('Error fetching user BizTags:', error);
-    res.status(500).json({ ok: false, error: error.message });
-  }
-});
 
 // DELETE /nfc/tags/:id - Delete an NFC tag
 router.delete('/tags/:id', async (req, res) => {
