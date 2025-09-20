@@ -4,6 +4,8 @@ import * as jwt from 'jsonwebtoken';
 import dayjs from 'dayjs';
 import { pool } from '../db/pg';
 import { env } from '../config/env';
+import { setAuthCookie, clearAuthCookie } from '../utils/cookies';
+import { JWTService } from '../lib/jwt';
 import { sendHtml } from '../services/email';
 import { renderOtpEmail } from '../templates/otp';
 import { strictRateLimiter } from '../middleware/rateLimiter';
@@ -16,18 +18,7 @@ export const router = Router();
 
 const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
-function setSessionCookie(res: any, token: string) {
-  const cookieOpts = {
-    httpOnly: true,
-    secure: true,       // SameSite=None requires Secure over HTTPS
-    sameSite: 'none' as const,
-    domain: `.${env.baseDomain}`, // e.g. .biz365.ai
-    path: '/',
-    maxAge: 7*24*3600*1000
-  };
-  
-  res.cookie(env.jwtCookieName, token, cookieOpts);
-}
+// Use standardized cookie helper instead of custom function
 
 // Extract request-otp handler for reuse
 const requestOtpHandler = async (req: any, res: any) => {
@@ -229,7 +220,7 @@ router.post('/verify-otp', strictRateLimiter(30, 5 * 60 * 1000), async (req, res
       { expiresIn: env.jwtExpiresIn as any }
     );
     
-    setSessionCookie(res, token);
+    setAuthCookie(res, token);
     res.json({ 
       message: 'Account created successfully',
       user: {
@@ -303,7 +294,7 @@ router.post('/verify-login-otp', strictRateLimiter(30, 5 * 60 * 1000), async (re
       { expiresIn: env.jwtExpiresIn as any }
     );
     
-    setSessionCookie(res, token);
+    setAuthCookie(res, token);
     res.json({ 
       message: 'Login successful',
       user: {
@@ -324,7 +315,7 @@ router.post('/verify-login-otp', strictRateLimiter(30, 5 * 60 * 1000), async (re
 });
 
 router.get('/me', async (req, res) => {
-  const token = (req as any).cookies?.[env.jwtCookieName];
+  const token = (req as any).cookies?.[JWTService.getCookieName()];
   if (!token) return res.json({ user: null });
   try {
     const payload = jwt.verify(token, env.jwtSecret) as any;
@@ -336,13 +327,6 @@ router.get('/me', async (req, res) => {
 });
 
 router.post('/logout', async (_req, res) => {
-  const cookieOpts = {
-    httpOnly: true,
-    secure: true,
-    sameSite: 'none' as const,
-    domain: `.${env.baseDomain}`,
-    path: '/'
-  };
-  res.clearCookie(env.jwtCookieName, cookieOpts);
+  clearAuthCookie(res);
   res.json({ ok: true });
 });

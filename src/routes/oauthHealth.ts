@@ -1,18 +1,17 @@
 import { Router } from 'express';
-import { oauthEnv } from '../config/oauthEnv';
-import { getGoogleRedirectUri } from '../config/oauth';
+import { runtimeEnv } from '../config/runtimeEnv';
 
 export const oauthHealth = Router();
 
 oauthHealth.get('/oauth/health', (req, res) => {
   res.json({
     ok: true,
-    nodeEnv: oauthEnv.nodeEnv,
-    apiUrl: oauthEnv.apiUrl,
-    appUrl: oauthEnv.appUrl,
-    googleClientIdTail: oauthEnv.googleClientId.slice(-8),
-    redirectUri: getGoogleRedirectUri(),
-    cookieDomain: oauthEnv.cookieDomain || null,
+    nodeEnv: runtimeEnv.nodeEnv,
+    apiUrl: runtimeEnv.apiUrl,
+    appUrl: runtimeEnv.appUrl,
+    googleClientIdTail: runtimeEnv.googleClientId.slice(-8),
+    redirectUri: runtimeEnv.googleRedirectUri,
+    cookieDomain: runtimeEnv.cookieDomain || null,
     timestamp: new Date().toISOString()
   });
 });
@@ -20,22 +19,22 @@ oauthHealth.get('/oauth/health', (req, res) => {
 oauthHealth.get('/oauth/debug', (req, res) => {
   res.json({
     environment: {
-      NODE_ENV: process.env.NODE_ENV,
-      API_URL: process.env.API_URL,
-      APP_URL: process.env.APP_URL,
-      COOKIE_DOMAIN: process.env.COOKIE_DOMAIN,
+      NODE_ENV: runtimeEnv.nodeEnv,
+      API_URL: runtimeEnv.apiUrl,
+      APP_URL: runtimeEnv.appUrl,
+      COOKIE_DOMAIN: runtimeEnv.cookieDomain,
     },
     oauth: {
-      googleClientId: oauthEnv.googleClientId ? `${oauthEnv.googleClientId.slice(0, 8)}...${oauthEnv.googleClientId.slice(-8)}` : 'NOT_SET',
-      googleClientSecret: oauthEnv.googleClientSecret ? 'SET' : 'NOT_SET',
-      redirectUri: getGoogleRedirectUri(),
-      successRedirect: oauthEnv.oauthSuccessRedirect,
-      errorRedirect: oauthEnv.oauthErrorRedirect,
-      onboardingRedirect: oauthEnv.oauthOnboardingRedirect,
+      googleClientId: runtimeEnv.googleClientId ? `${runtimeEnv.googleClientId.slice(0, 8)}...${runtimeEnv.googleClientId.slice(-8)}` : 'NOT_SET',
+      googleClientSecret: runtimeEnv.googleClientSecret ? 'SET' : 'NOT_SET',
+      redirectUri: runtimeEnv.googleRedirectUri,
+      successRedirect: runtimeEnv.successRedirectApp,
+      errorRedirect: runtimeEnv.errorRedirect,
+      onboardingRedirect: runtimeEnv.successRedirectApp + '/onboarding/step1',
     },
     jwt: {
-      secret: oauthEnv.jwtSecret ? 'SET' : 'NOT_SET',
-      expiresIn: oauthEnv.jwtExpiresIn,
+      secret: process.env.JWT_SECRET ? 'SET' : 'NOT_SET',
+      expiresIn: process.env.JWT_EXPIRES_IN || '7d',
     },
     timestamp: new Date().toISOString()
   });

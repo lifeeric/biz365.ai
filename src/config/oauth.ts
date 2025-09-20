@@ -1,21 +1,21 @@
-import { oauthEnv } from './oauthEnv';
+import { runtimeEnv } from './runtimeEnv';
 
 export function getGoogleRedirectUri() {
   // Single canonical callback used everywhere
-  return `${oauthEnv.apiUrl}/oauth/google/callback`;
+  return runtimeEnv.googleRedirectUri;
 }
 
 export function getAppleRedirectUri() {
   // Single canonical callback used everywhere
-  return `${oauthEnv.apiUrl}/oauth/apple/callback`;
+  return runtimeEnv.appleRedirectUri;
 }
 
 export const googleScope = 'openid email profile';
 
 export const oauthConfig = {
   google: {
-    clientID: oauthEnv.googleClientId,
-    clientSecret: oauthEnv.googleClientSecret,
+    clientID: runtimeEnv.googleClientId,
+    clientSecret: runtimeEnv.googleClientSecret,
     callbackURL: getGoogleRedirectUri(),
     scope: googleScope.split(' ')
   },

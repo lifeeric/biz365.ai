@@ -7,28 +7,26 @@ import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { pool } from '../db/pg';
-import { oauthEnv } from '../config/oauthEnv';
-import { getGoogleRedirectUri, googleScope } from '../config/oauth';
-import { setSessionCookie } from '../utils/cookies';
+import { runtimeEnv } from '../config/runtimeEnv';
+import { setAuthCookie } from '../utils/cookies';
 import { generatePKCEChallenge, generateNonce, verifyCodeChallenge, validateNonce } from '../utils/pkce';
 import { validateIDToken, GOOGLE_OIDC_CONFIG } from '../utils/oidc';
+import { JWTService } from '../lib/jwt';
 import '../types/session';
 
 // Add error handling for missing environment variables
-if (!oauthEnv.googleClientId || !oauthEnv.googleClientSecret) {
+if (!runtimeEnv.googleClientId || !runtimeEnv.googleClientSecret) {
   console.warn('⚠️ OAuth environment variables not properly configured. OAuth will not work.');
 }
 
 export const router = Router();
 
-const JWT_COOKIE_NAME = process.env.JWT_COOKIE_NAME || 'biz365_token';
-
 // --- Google OAuth initiation ---
 router.get('/google', (req, res) => {
   // Check if OAuth is properly configured
-  if (!oauthEnv.googleClientId || !oauthEnv.googleClientSecret) {
+  if (!runtimeEnv.googleClientId || !runtimeEnv.googleClientSecret) {
     console.error('[OAuth] Google OAuth not configured properly');
-    return res.redirect(`${oauthEnv.oauthErrorRedirect}?message=oauth_not_configured&error=missing_credentials`);
+    return res.redirect(`${runtimeEnv.errorRedirect}?message=oauth_not_configured&error=missing_credentials`);
   }
 
   try {
@@ -48,8 +46,8 @@ router.get('/google', (req, res) => {
     req.session.nonce = nonce;
 
     const authUrl = new URL(GOOGLE_OIDC_CONFIG.authorization_endpoint);
-    authUrl.searchParams.set('client_id', oauthEnv.googleClientId);
-    authUrl.searchParams.set('redirect_uri', getGoogleRedirectUri());
+    authUrl.searchParams.set('client_id', runtimeEnv.googleClientId);
+    authUrl.searchParams.set('redirect_uri', runtimeEnv.googleRedirectUri);
     authUrl.searchParams.set('scope', 'openid email profile');
     authUrl.searchParams.set('response_type', 'code');
     authUrl.searchParams.set('state', state);
@@ -60,8 +58,8 @@ router.get('/google', (req, res) => {
     // Only add prompt=consent if forced (not by default)
 
     console.log('[OAuth] Google initiation with PKCE:', { 
-      clientId: oauthEnv.googleClientId.slice(-8), 
-      redirectUri: getGoogleRedirectUri(),
+      clientId: runtimeEnv.googleClientId.slice(-8), 
+      redirectUri: runtimeEnv.googleRedirectUri,
       state: state.slice(0, 8) + '...',
       codeChallenge: pkce.codeChallenge.slice(0, 8) + '...',
       nonce: nonce.slice(0, 8) + '...'
@@ -70,7 +68,7 @@ router.get('/google', (req, res) => {
     return res.redirect(authUrl.toString());
   } catch (error) {
     console.error('[OAuth] Error generating PKCE challenge:', error);
-    return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=server_error&error_description=Failed to generate PKCE challenge`);
+    return res.redirect(`${runtimeEnv.errorRedirect}?error=server_error&error_description=Failed to generate PKCE challenge`);
   }
 });
 
@@ -92,11 +90,11 @@ router.get('/google/callback', async (req, res) => {
       
       // Log structured error
       await pool.query(`
-        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, provider, request_path, request_method, user_agent, ip_address)
-        VALUES ($1, NOW(), 'oauth_error', $2, 'google', $3, 'GET', $4, $5)
-      `, [correlationId, error, req.path, req.get('User-Agent'), req.ip]);
+        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, additional_data)
+        VALUES ($1, NOW(), 'oauth_error', $2, $3, 'GET', $4, $5, $6)
+      `, [correlationId, error, req.path, req.get('User-Agent'), req.ip, JSON.stringify({provider: 'google'})]);
       
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=${error}&error_description=oauth_error&correlation_id=${correlationId}`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=${error}&error_description=oauth_error&correlation_id=${correlationId}`);
     }
 
     if (!code) {
@@ -104,11 +102,11 @@ router.get('/google/callback', async (req, res) => {
       
       // Log structured error
       await pool.query(`
-        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, provider, request_path, request_method, user_agent, ip_address)
-        VALUES ($1, NOW(), 'no_code', 'No authorization code received', 'google', $2, 'GET', $3, $4)
-      `, [correlationId, req.path, req.get('User-Agent'), req.ip]);
+        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, additional_data)
+        VALUES ($1, NOW(), 'no_code', 'No authorization code received', $2, 'GET', $3, $4, $5)
+      `, [correlationId, req.path, req.get('User-Agent'), req.ip, JSON.stringify({provider: 'google'})]);
       
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=no_code&error_description=missing_authorization_code&correlation_id=${correlationId}`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=no_code&error_description=missing_authorization_code&correlation_id=${correlationId}`);
     }
 
     // Validate state parameter
@@ -117,11 +115,11 @@ router.get('/google/callback', async (req, res) => {
       
       // Log structured error
       await pool.query(`
-        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, provider, request_path, request_method, user_agent, ip_address)
-        VALUES ($1, NOW(), 'state_mismatch', 'Invalid state parameter', 'google', $2, 'GET', $3, $4)
-      `, [correlationId, req.path, req.get('User-Agent'), req.ip]);
+        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, additional_data)
+        VALUES ($1, NOW(), 'state_mismatch', 'Invalid state parameter', $2, 'GET', $3, $4, $5)
+      `, [correlationId, req.path, req.get('User-Agent'), req.ip, JSON.stringify({provider: 'google'})]);
       
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=state_mismatch&error_description=Invalid state parameter&correlation_id=${correlationId}`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=state_mismatch&error_description=Invalid state parameter&correlation_id=${correlationId}`);
     }
 
     // Get PKCE code verifier from session
@@ -130,7 +128,7 @@ router.get('/google/callback', async (req, res) => {
 
     if (!codeVerifier) {
       console.error('[OAuth] No code verifier in session');
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=missing_code_verifier&error_description=PKCE code verifier not found`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=missing_code_verifier&error_description=PKCE code verifier not found`);
     }
 
     // Exchange code for tokens with PKCE
@@ -138,11 +136,11 @@ router.get('/google/callback', async (req, res) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        client_id: oauthEnv.googleClientId,
-        client_secret: oauthEnv.googleClientSecret,
+        client_id: runtimeEnv.googleClientId,
+        client_secret: runtimeEnv.googleClientSecret,
         code,
         grant_type: 'authorization_code',
-        redirect_uri: getGoogleRedirectUri(),
+        redirect_uri: runtimeEnv.googleRedirectUri,
         code_verifier: codeVerifier,
       }),
     });
@@ -150,7 +148,7 @@ router.get('/google/callback', async (req, res) => {
     if (!tokenResponse.ok) {
       const errorData = await tokenResponse.text();
       console.error('[OAuth] Token exchange failed:', errorData);
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=token_exchange_failed&error_description=${encodeURIComponent(errorData)}`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=token_exchange_failed&error_description=${encodeURIComponent(errorData)}`);
     }
 
     const tokens = await tokenResponse.json() as {
@@ -172,14 +170,14 @@ router.get('/google/callback', async (req, res) => {
     try {
       idTokenPayload = await validateIDToken(
         tokens.id_token,
-        oauthEnv.googleClientId,
+        runtimeEnv.googleClientId,
         nonce,
         3600 // 1 hour max age
       );
       console.log('[OAuth] ID token validated successfully');
     } catch (oidcError: any) {
       console.error('[OAuth] ID token validation failed:', oidcError);
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=oidc_validation_failed&error_description=${encodeURIComponent(oidcError.message || 'ID token validation failed')}`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=oidc_validation_failed&error_description=${encodeURIComponent(oidcError.message || 'ID token validation failed')}`);
     }
 
     // Extract user info from ID token and optionally fetch additional info
@@ -222,46 +220,84 @@ router.get('/google/callback', async (req, res) => {
 
     if (!profile.email) {
       console.error('[OAuth] No email in ID token');
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=no_email&error_description=email_not_provided`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=no_email&error_description=email_not_provided`);
     }
 
     // Handle OAuth login with proper organization logic
     let user;
     try {
-      const oauthResult = await pool.query(`
-        SELECT user_id, organization_id, is_new_user, success, message
-        FROM app.handle_oauth_login($1, $2, $3, $4)
-      `, [
-        profile.email,
-        profile.id, // google_id
-        null, // apple_id
-        profile.name
-      ]);
+      console.log(`[OAuth] Calling handle_oauth_login for email: ${profile.email} [${correlationId}]`);
       
-      if (oauthResult.rows.length === 0 || !oauthResult.rows[0].success) {
-        throw new Error(oauthResult.rows[0]?.message || 'Failed to handle OAuth login');
+      // Direct user lookup instead of using problematic function
+      const existingUserResult = await pool.query(`
+        SELECT u.*, o.id as organization_id
+        FROM app.users u
+        LEFT JOIN app.organizations o ON u.organization_id = o.id
+        WHERE u.email = $1 AND u.deleted_at IS NULL
+      `, [profile.email]);
+      
+      if (existingUserResult.rows.length > 0) {
+        // Existing user found
+        user = existingUserResult.rows[0];
+        console.log(`[OAuth] Found existing user: ${user.email} [${correlationId}]`);
+        
+        // Update Google ID if missing or different
+        if (profile.id && (!user.google_id || user.google_id !== profile.id)) {
+          await pool.query(`
+            UPDATE app.users 
+            SET google_id = $1, updated_at = NOW() 
+            WHERE id = $2
+          `, [profile.id, user.id]);
+          console.log(`[OAuth] Updated Google ID for user [${correlationId}]`);
+        }
+        
+      } else {
+        // New user - create with organization
+        console.log(`[OAuth] Creating new user: ${profile.email} [${correlationId}]`);
+        
+        const userId = crypto.randomUUID();
+        const organizationId = crypto.randomUUID();
+        
+        // Parse name
+        const firstName = profile.name ? profile.name.split(' ')[0] : null;
+        const lastName = profile.name ? profile.name.split(' ').slice(1).join(' ') : null;
+        
+        // Create organization first
+        await pool.query(`
+          INSERT INTO app.organizations (id, name, is_demo, created_at, updated_at)
+          VALUES ($1, $2, FALSE, NOW(), NOW())
+        `, [organizationId, `${profile.name || profile.email}'s Organization`]);
+        
+        // Create user
+        await pool.query(`
+          INSERT INTO app.users (
+            id, email, first_name, last_name, google_id, 
+            organization_id, email_verified_at, onboarding_completed,
+            created_at, updated_at
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, NOW(), TRUE, NOW(), NOW())
+        `, [userId, profile.email, firstName, lastName, profile.id, organizationId]);
+        
+        // Create organization membership
+        await pool.query(`
+          INSERT INTO app.organization_members (organization_id, user_id, role, created_at, updated_at)
+          VALUES ($1, $2, 'owner', NOW(), NOW())
+        `, [organizationId, userId]);
+        
+        // Get the created user
+        const newUserResult = await pool.query(`
+          SELECT u.*, o.id as organization_id
+          FROM app.users u
+          LEFT JOIN app.organizations o ON u.organization_id = o.id
+          WHERE u.id = $1
+        `, [userId]);
+        
+        user = newUserResult.rows[0];
+        console.log(`[OAuth] Created new user: ${user.email} [${correlationId}]`);
       }
       
-      const oauthData = oauthResult.rows[0];
-      console.log('[OAuth] OAuth login handled:', { 
-        user_id: oauthData.user_id, 
-        organization_id: oauthData.organization_id,
-        is_new_user: oauthData.is_new_user 
-      });
-      
-      // Get full user data
-      const userResult = await pool.query(`
-        SELECT id, email, first_name, last_name, google_id, organization_id, onboarding_completed
-        FROM app.users 
-        WHERE id = $1 AND deleted_at IS NULL
-      `, [oauthData.user_id]);
-      
-      if (userResult.rows.length === 0) {
-        throw new Error('User not found after OAuth login');
-      }
-      
-      user = userResult.rows[0];
-      console.log('[OAuth] User data retrieved:', { id: user.id, email: user.email });
+      // User is already set from the direct lookup above
+      console.log('[OAuth] User data ready:', { id: user.id, email: user.email });
 
       // Encrypt refresh token if available
       let encryptedRefreshToken = null;
@@ -300,29 +336,83 @@ router.get('/google/callback', async (req, res) => {
       ]);
       console.log('[OAuth] Upserted OAuth account');
 
-    // Generate JWT token
+    } catch (dbError: any) {
+      console.error(`[OAuth] Database error [${correlationId}]:`, dbError);
+      
+      // Handle specific duplicate key error
+      if (dbError.code === '23505' && dbError.constraint === 'users_email_key') {
+        console.log(`[OAuth] Duplicate email detected, attempting to find existing user [${correlationId}]`);
+        
+        try {
+          // Try to find the existing user and proceed with login
+          const existingUserResult = await pool.query(`
+            SELECT u.*, o.id as organization_id
+            FROM app.users u
+            LEFT JOIN app.organizations o ON u.organization_id = o.id
+            WHERE u.email = $1 AND u.deleted_at IS NULL
+          `, [profile.email]);
+          
+          if (existingUserResult.rows.length > 0) {
+            const existingUser = existingUserResult.rows[0];
+            console.log(`[OAuth] Found existing user, proceeding with login [${correlationId}]`);
+            
+            // Update Google ID if missing
+            if (profile.id && !existingUser.google_id) {
+              await pool.query(`
+                UPDATE app.users 
+                SET google_id = $1, updated_at = NOW() 
+                WHERE id = $2
+              `, [profile.id, existingUser.id]);
+            }
+            
+            // Continue with existing user
+            user = existingUser;
+            
+            // Continue to JWT generation and cookie setting (skip the rest of the catch block)
+            console.log(`[OAuth] Proceeding with existing user login [${correlationId}]`);
+          } else {
+            throw new Error('Duplicate email but user not found');
+          }
+        } catch (findError) {
+          console.error(`[OAuth] Error finding existing user [${correlationId}]:`, findError);
+          return res.redirect(`${runtimeEnv.errorRedirect}?error=duplicate_email&error_description=Email already exists but user not found&correlation_id=${correlationId}`);
+        }
+      } else {
+        // Log other database errors
+        let errorCode = 'unknown_error';
+        try {
+          const { OAuthErrorService } = await import('../services/oauthErrorService');
+          const errorData = OAuthErrorService.extractErrorData(req, 'google');
+          errorCode = errorData.errorCode;
+          await OAuthErrorService.logError(errorData);
+        } catch (logError) {
+          console.error('Failed to log OAuth error (non-critical):', logError);
+        }
+
+        return res.redirect(`${runtimeEnv.errorRedirect}?error=${errorCode}&error_description=${encodeURIComponent(dbError.message)}&correlation_id=${correlationId}`);
+      }
+    }
+
+    // Continue with JWT generation and cookie setting for both new and existing users
+    if (user) {
+      console.log(`[OAuth] Generating JWT for user: ${user.email} [${correlationId}]`);
+      
+      // Generate JWT token
       const token = jwt.sign(
-      { 
-          userId: user.id, 
-        email: user.email,
+        {
+          userId: user.id,
+          email: user.email,
           orgId: user.organization_id || user.id,
           role: 'owner'
         },
-        oauthEnv.jwtSecret as jwt.Secret,
-        { expiresIn: oauthEnv.jwtExpiresIn as any }
+        process.env.JWT_SECRET as jwt.Secret,
+        { expiresIn: process.env.JWT_EXPIRES_IN as any || '7d' }
       );
       console.log('[OAuth] Generated JWT token');
 
-      // Set secure session cookie (no URL tokens)
-      res.cookie('biz365_session', token, {
-        httpOnly: true,
-        secure: oauthEnv.nodeEnv === 'production',
-        sameSite: 'none',
-        domain: '.biz365.ai',
-        path: '/',
-        maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-      });
-      console.log('[OAuth] Set secure session cookie');
+      // Set secure session cookie using standardized helper
+      setAuthCookie(res, token);
+      console.log(`[OAuth] Set secure session cookie: ${JWTService.getCookieName()}`);
 
       // Clear OAuth session data
       if (req.session) {
@@ -333,23 +423,10 @@ router.get('/google/callback', async (req, res) => {
 
       // Redirect to success page (no query params)
       console.log('[OAuth] Redirecting to success page');
-      return res.redirect(oauthEnv.oauthSuccessRedirect);
-
-    } catch (dbError: any) {
-      console.error('[OAuth] Database error:', dbError);
-      
-      // Log the error to database (non-blocking)
-      let errorCode = 'unknown_error';
-    try {
-      const { OAuthErrorService } = await import('../services/oauthErrorService');
-      const errorData = OAuthErrorService.extractErrorData(req, 'google');
-        errorCode = errorData.errorCode;
-      await OAuthErrorService.logError(errorData);
-    } catch (logError) {
-        console.error('Failed to log OAuth error (non-critical):', logError);
-      }
-
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=${errorCode}&error_description=${encodeURIComponent(dbError.message)}`);
+      return res.redirect(runtimeEnv.successRedirectApp);
+    } else {
+      console.error(`[OAuth] No user found after processing [${correlationId}]`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=no_user&error_description=No user found after OAuth processing&correlation_id=${correlationId}`);
     }
 
   } catch (error: any) {
@@ -358,14 +435,14 @@ router.get('/google/callback', async (req, res) => {
     // Log structured error
     try {
       await pool.query(`
-        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, provider, request_path, request_method, user_agent, ip_address, stack_trace)
-        VALUES ($1, NOW(), 'unexpected_error', $2, 'google', $3, 'GET', $4, $5, $6)
-      `, [correlationId, error.message, req.path, req.get('User-Agent'), req.ip, error.stack]);
+        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, stack_trace, additional_data)
+        VALUES ($1, NOW(), 'unexpected_error', $2, $3, 'GET', $4, $5, $6, $7)
+      `, [correlationId, error.message, req.path, req.get('User-Agent'), req.ip, error.stack, JSON.stringify({provider: 'google'})]);
     } catch (logError) {
       console.error('Failed to log OAuth error:', logError);
     }
     
-    return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=unexpected_error&error_description=${encodeURIComponent(error.message)}&correlation_id=${correlationId}`);
+    return res.redirect(`${runtimeEnv.errorRedirect}?error=unexpected_error&error_description=${encodeURIComponent(error.message)}&correlation_id=${correlationId}`);
   }
 });
 
@@ -374,7 +451,7 @@ router.get('/apple', (req, res) => {
   // Check if OAuth is properly configured
   if (!process.env.APPLE_CLIENT_ID) {
     console.error('[OAuth] Apple OAuth not configured properly');
-    return res.redirect(`${oauthEnv.oauthErrorRedirect}?message=oauth_not_configured&error=missing_apple_credentials`);
+    return res.redirect(`${runtimeEnv.errorRedirect}?message=oauth_not_configured&error=missing_apple_credentials`);
   }
 
   const state = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
@@ -407,22 +484,22 @@ router.get('/apple/callback', async (req, res) => {
 
     if (error) {
       console.error('[OAuth] Apple OAuth error:', error);
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=${error}&error_description=oauth_error`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=${error}&error_description=oauth_error`);
     }
 
     if (!code) {
       console.error('[OAuth] No authorization code received');
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=no_code&error_description=missing_authorization_code`);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=no_code&error_description=missing_authorization_code`);
     }
 
     // For Apple, we would need to implement the token exchange
     // This is a simplified version - in production, you'd need proper Apple OAuth implementation
     console.log('[OAuth] Apple OAuth not fully implemented yet');
-    return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=not_implemented&error_description=apple_oauth_not_implemented`);
+    return res.redirect(`${runtimeEnv.errorRedirect}?error=not_implemented&error_description=apple_oauth_not_implemented`);
 
   } catch (error: any) {
     console.error('[OAuth] Unexpected error in Apple callback:', error);
-    return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=unexpected_error&error_description=${encodeURIComponent(error.message)}`);
+    return res.redirect(`${runtimeEnv.errorRedirect}?error=unexpected_error&error_description=${encodeURIComponent(error.message)}`);
   }
 });
 
@@ -445,13 +522,13 @@ router.get('/.well-known/openid-configuration', (req, res) => {
 // --- OAuth status endpoint ---
 router.get('/status', async (req, res) => {
   try {
-    const token = req.cookies[JWT_COOKIE_NAME] || req.headers.authorization?.replace('Bearer ', '');
+    const token = req.cookies[JWTService.getCookieName()] || req.headers.authorization?.replace('Bearer ', '');
     
     if (!token) {
       return res.json({ authenticated: false });
     }
 
-    const decoded = jwt.verify(token, oauthEnv.jwtSecret) as any;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as any;
     
     // Get user with OAuth accounts
     const userResult = await pool.query(`
@@ -515,13 +592,19 @@ router.get('/errors', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit as string) || 50;
     const result = await pool.query(`
-      SELECT id, error_code, error_message, provider, error_timestamp as created_at
+      SELECT id, error_type as error_code, error_message, additional_data, error_timestamp as created_at
       FROM app.oauth_errors 
       ORDER BY error_timestamp DESC 
       LIMIT $1
     `, [limit]);
+    
+    // Extract provider from additional_data
+    const errors = result.rows.map(row => ({
+      ...row,
+      provider: row.additional_data?.provider || 'unknown'
+    }));
 
-    res.json({ errors: result.rows });
+    res.json({ errors });
   } catch (error: any) {
     console.error('[OAuth] Error list fetch failed:', error);
     res.status(500).json({ error: 'Failed to fetch errors' });

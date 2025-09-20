@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { runtimeEnv } from './runtimeEnv';
 
 // Debug logging for environment variables
 console.log('🔍 Environment Debug:');
@@ -31,23 +32,14 @@ export const env = {
   appUrl: process.env.PUBLIC_APP_URL ?? `https://${process.env.APP_SUBDOMAIN}.${process.env.BASE_DOMAIN}`,
   adminUrl: process.env.PUBLIC_ADMIN_URL ?? `https://${process.env.ADMIN_SUBDOMAIN}.${process.env.BASE_DOMAIN}`,
 
-  corsOrigins: parseCors(process.env.FRONTEND_ORIGINS).length > 0 
-    ? parseCors(process.env.FRONTEND_ORIGINS) 
-    : [
-        'http://localhost:3000',
-        'https://biz365.ai',
-        'https://app.biz365.ai',
-        'https://admin.biz365.ai',
-        'https://get.biz365.ai'
-      ],
-
-  jwtCookieName: process.env.JWT_COOKIE_NAME || 'auth_token',
+  corsOrigins: runtimeEnv.allowedOrigins,
+  jwtCookieName: runtimeEnv.jwtCookieName,
   jwtSecret: process.env.JWT_SECRET || (() => {
     console.warn('⚠️  JWT_SECRET not set, using fallback secret (NOT SECURE FOR PRODUCTION)');
     return 'fallback-jwt-secret-for-development-only';
   })(),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
-  cookieDomain: process.env.COOKIE_DOMAIN || '.biz365.ai',
+  cookieDomain: runtimeEnv.cookieDomain,
 
   databaseUrl: required('DATABASE_URL'),
   
@@ -84,8 +76,8 @@ export const env = {
           openaiModel: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
 
           // OAuth Configuration
-          googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
-          googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+          googleClientId: runtimeEnv.googleClientId,
+          googleClientSecret: runtimeEnv.googleClientSecret,
           appleClientId: process.env.APPLE_CLIENT_ID ?? 'com.biz365.app',
           appleTeamId: process.env.APPLE_TEAM_ID ?? 'S6P4LLGR6R',
           appleKeyId: process.env.APPLE_KEY_ID ?? '9UX9US6T2J',
@@ -99,7 +91,7 @@ j7pClw4s5wIJXd+Bgst+GGUH1/KkCgYbZxj+cGGQRoFhN/ypeZFE61D3D29KOLmm
           appleAllowedRedirects: parseCors(process.env.APPLE_ALLOWED_REDIRECTS),
 
           // OAuth Redirect URLs
-          oauthSuccessRedirect: process.env.OAUTH_SUCCESS_REDIRECT ?? 'https://app.biz365.ai',
-          oauthErrorRedirect: process.env.OAUTH_ERROR_REDIRECT ?? 'https://app.biz365.ai/auth/error',
-          oauthOnboardingRedirect: process.env.OAUTH_ONBOARDING_REDIRECT ?? 'https://app.biz365.ai/onboarding/step1',
+          oauthSuccessRedirect: runtimeEnv.successRedirectApp,
+          oauthErrorRedirect: runtimeEnv.errorRedirect,
+          oauthOnboardingRedirect: runtimeEnv.successRedirectApp + '/onboarding/step1',
 };

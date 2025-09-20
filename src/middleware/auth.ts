@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { JWTService, JWTPayload, AuthenticatedUser, DatabaseUser } from '../lib/jwt';
+import { clearAuthCookie } from '../utils/cookies';
 import { pool } from '../db/database';
 
 /**
@@ -9,7 +10,7 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
   try {
     // Get token from Authorization header (primary) or cookies (fallback)
     const authHeader = req.headers.authorization;
-    const cookieToken = req.cookies['biz365_session'] || req.cookies[JWTService.getCookieName()];
+    const cookieToken = req.cookies[JWTService.getCookieName()];
     
     let token = null;
     
@@ -51,12 +52,7 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
 
     if (userResult.rows.length === 0) {
       // User doesn't exist or is deleted - clear token and return error
-      res.clearCookie(JWTService.getCookieName(), {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-        path: '/',
-      });
+      clearAuthCookie(res);
       
       res.status(401).json({ 
         error: 'User not found or account deleted',
@@ -188,12 +184,7 @@ export const checkAuth = async (req: Request, res: Response): Promise<void> => {
 
     if (userResult.rows.length === 0 || !userResult.rows[0].is_active) {
       // Clear invalid token
-      res.clearCookie(JWTService.getCookieName(), {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-        path: '/',
-      });
+      clearAuthCookie(res);
       
       res.json({ 
         authenticated: false,

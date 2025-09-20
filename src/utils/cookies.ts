@@ -1,22 +1,53 @@
 import type { Response } from 'express';
-import { oauthEnv } from '../config/oauthEnv';
+import { runtimeEnv } from '../config/runtimeEnv';
+import { JWTService } from '../lib/jwt';
 
 export function setSessionCookie(res: Response, name: string, token: string) {
-  // In prod with HTTPS + sameSite=None we must set secure:true
-  const isProd = oauthEnv.nodeEnv === 'production';
+  // Standardized cookie configuration pattern using runtime environment
+  const cookieOpts = runtimeEnv.isProd
+    ? { 
+        httpOnly: true, 
+        secure: true, 
+        sameSite: 'none' as const, 
+        domain: runtimeEnv.cookieDomain, 
+        path: '/', 
+        maxAge: 7 * 24 * 3600 * 1000 // 7 days
+      }
+    : { 
+        httpOnly: true, 
+        secure: false, 
+        sameSite: 'lax' as const, 
+        path: '/', 
+        maxAge: 7 * 24 * 3600 * 1000 // 7 days
+      };
 
-  // If COOKIE_DOMAIN not set, derive it only for *.biz365.ai hosts
-  // Otherwise leave domain undefined (browser will default to host)
-  const domain = oauthEnv.cookieDomain && oauthEnv.cookieDomain.startsWith('.')
-    ? oauthEnv.cookieDomain
-    : undefined;
+  res.cookie(name, token, cookieOpts);
+}
 
-  res.cookie(name, token, {
-    httpOnly: true,
-    secure: isProd,               // required for SameSite=None on HTTPS
-    sameSite: isProd ? 'none' : 'lax',
-    domain,                       // allow cross-subdomain in prod
-    path: '/',
-    maxAge: 7 * 24 * 3600 * 1000, // 7 days
-  });
+// Convenience function that uses the standard cookie name
+export function setAuthCookie(res: Response, token: string) {
+  const cookieName = JWTService.getCookieName();
+  setSessionCookie(res, cookieName, token);
+}
+
+// Clear auth cookie with same options as setAuthCookie
+export function clearAuthCookie(res: Response) {
+  const cookieName = JWTService.getCookieName();
+  
+  const cookieOpts = runtimeEnv.isProd
+    ? { 
+        httpOnly: true, 
+        secure: true, 
+        sameSite: 'none' as const, 
+        domain: runtimeEnv.cookieDomain, 
+        path: '/'
+      }
+    : { 
+        httpOnly: true, 
+        secure: false, 
+        sameSite: 'lax' as const, 
+        path: '/'
+      };
+
+  res.clearCookie(cookieName, cookieOpts);
 }

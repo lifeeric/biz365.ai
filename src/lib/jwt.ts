@@ -1,6 +1,6 @@
 import * as jwt from 'jsonwebtoken';
 import { Request, Response, NextFunction } from 'express';
-import { env } from '../config/env';
+import { runtimeEnv } from '../config/runtimeEnv';
 
 export interface JWTPayload {
   userId: string;
@@ -34,7 +34,7 @@ export class JWTService {
     return 'fallback-jwt-secret-for-development-only';
   })();
   private static readonly EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
-  private static readonly COOKIE_NAME = process.env.JWT_COOKIE_NAME || 'auth_token';
+  private static readonly COOKIE_NAME = runtimeEnv.jwtCookieName;
 
   static generateToken(payload: Omit<JWTPayload, 'iat' | 'exp'>): string {
     return jwt.sign(payload, this.SECRET as jwt.Secret, {
@@ -55,26 +55,45 @@ export class JWTService {
   }
 
   static setTokenCookie(res: Response, token: string): void {
-    const isProduction = process.env.NODE_ENV === 'production';
-    
-    res.cookie(this.COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: 'lax', // Use 'lax' for cross-subdomain compatibility
-      domain: env.cookieDomain, // Enable cross-subdomain cookie sharing
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-      path: '/',
-    });
+    // Use standardized cookie configuration from runtime environment
+    const cookieOpts = runtimeEnv.isProd
+      ? { 
+          httpOnly: true, 
+          secure: true, 
+          sameSite: 'none' as const, 
+          domain: runtimeEnv.cookieDomain, 
+          path: '/', 
+          maxAge: 7 * 24 * 3600 * 1000 // 7 days
+        }
+      : { 
+          httpOnly: true, 
+          secure: false, 
+          sameSite: 'lax' as const, 
+          path: '/', 
+          maxAge: 7 * 24 * 3600 * 1000 // 7 days
+        };
+
+    res.cookie(this.COOKIE_NAME, token, cookieOpts);
   }
 
   static clearTokenCookie(res: Response): void {
-    res.clearCookie(this.COOKIE_NAME, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax', // Use 'lax' for cross-subdomain compatibility
-      domain: env.cookieDomain, // Enable cross-subdomain cookie sharing
-      path: '/',
-    });
+    // Use standardized cookie configuration from runtime environment
+    const cookieOpts = runtimeEnv.isProd
+      ? { 
+          httpOnly: true, 
+          secure: true, 
+          sameSite: 'none' as const, 
+          domain: runtimeEnv.cookieDomain, 
+          path: '/'
+        }
+      : { 
+          httpOnly: true, 
+          secure: false, 
+          sameSite: 'lax' as const, 
+          path: '/'
+        };
+
+    res.clearCookie(this.COOKIE_NAME, cookieOpts);
   }
 }
 

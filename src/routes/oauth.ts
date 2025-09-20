@@ -2,6 +2,8 @@ import { Router, Request, Response } from 'express';
 import passport from '../strategies/passport';
 import { JWTService } from '../lib/jwt';
 import { env } from '../config/env';
+import { runtimeEnv } from '../config/runtimeEnv';
+import { setAuthCookie } from '../utils/cookies';
 
 const router = Router();
 
@@ -74,15 +76,9 @@ router.get('/google/callback',
       });
       console.log('✅ JWT token generated successfully');
 
-      // Set JWT cookie
+      // Set JWT cookie using standardized helper
       console.log('🔍 Setting JWT cookie');
-      res.cookie(env.jwtCookieName, token, {
-        httpOnly: true,
-        secure: env.nodeEnv === 'production',
-        sameSite: 'lax',
-        domain: env.cookieDomain, // Enable cross-subdomain cookie sharing
-        maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-      });
+      setAuthCookie(res, token);
       console.log('✅ JWT cookie set successfully');
 
       // Check if user needs onboarding
@@ -142,14 +138,8 @@ router.post('/apple/callback',
         role: 'user'
       });
 
-      // Set JWT cookie
-      res.cookie(env.jwtCookieName, token, {
-        httpOnly: true,
-        secure: env.nodeEnv === 'production',
-        sameSite: 'lax',
-        domain: env.cookieDomain, // Enable cross-subdomain cookie sharing
-        maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-      });
+      // Set JWT cookie using standardized helper
+      setAuthCookie(res, token);
 
       // Check if user needs onboarding
       const db = require('../lib/database').default;
@@ -180,7 +170,7 @@ router.get('/status', (req: Request, res: Response) => {
     success: true,
     providers: {
       google: {
-        enabled: !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET,
+        enabled: !!runtimeEnv.googleClientId && !!runtimeEnv.googleClientSecret,
         authUrl: '/auth/oauth/google'
       },
       apple: {

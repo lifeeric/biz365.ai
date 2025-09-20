@@ -7,6 +7,7 @@ import pinoHttp from 'pino-http';
 import passport from 'passport';
 import session from 'express-session';
 import { env } from './config/env';
+import { runtimeEnv } from './config/runtimeEnv';
 import { pingDb, pool } from './db/pg';
 import authRoutes from './routes/auth';
 import profileRoutes from './routes/profile';
@@ -32,106 +33,10 @@ import './strategies/passport'; // Initialize Passport strategies
 const app = express();
 
 // Trust proxy for cookies behind CF/Nginx
-app.set('trust proxy', 1);
+// Trust proxy configuration from runtime environment
+app.set('trust proxy', runtimeEnv.trustProxy);
 
-// CORS logging middleware - FIRST
-app.use((req, _res, next) => {
-  // one-time boot log is elsewhere; here we log each preflight for /auth/*
-  if (req.method === 'OPTIONS' && req.path.startsWith('/auth')) {
-    console.warn('[CORS-OPTIONS]', {
-      origin: req.headers.origin,
-      path: req.path,
-      allowlist: env.corsOrigins,
-    });
-  }
-  next();
-});
-
-// CORS FIRST - before any other middleware
-console.log('🌐 CORS Configuration Debug:');
-console.log('Allowed origins:', env.corsOrigins);
-console.log('Base domain:', env.baseDomain);
-
-app.use(cors({
-  origin: (origin, cb) => {
-    // Allow requests with no origin (mobile apps, etc.)
-    if (!origin) {
-      return cb(null, true);
-    }
-    
-    // Check if origin is in allowed list
-    const isAllowed = env.corsOrigins.includes(origin);
-    if (isAllowed) {
-      return cb(null, true);
-    }
-    
-    // For development, allow localhost
-    if (process.env.NODE_ENV === 'development' && origin.includes('localhost')) {
-      return cb(null, true);
-    }
-    
-    return cb(new Error(`Not allowed by CORS: ${origin}`));
-  },
-  credentials: true,
-  optionsSuccessStatus: 204,
-}));
-
-// belt-and-suspenders preflight handler for auth and onboarding
-app.options('/auth/*', (req, res) => {
-  const origin = String(req.headers.origin || '');
-  const ok = env.corsOrigins.includes(origin);
-  if (ok) {
-    res.set({
-      'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
-      'Vary': 'Origin',
-    });
-    return res.sendStatus(204);
-  } else {
-    console.warn('[CORS-BLOCKED-OPTIONS]', { origin, allowlist: env.corsOrigins });
-    return res.status(403).send('CORS: origin not allowed');
-  }
-});
-
-app.options('/onboarding/*', (req, res) => {
-  const origin = String(req.headers.origin || '');
-  const ok = env.corsOrigins.includes(origin);
-  if (ok) {
-    res.set({
-      'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
-      'Vary': 'Origin',
-    });
-    return res.sendStatus(204);
-  } else {
-    console.warn('[CORS-BLOCKED-OPTIONS]', { origin, allowlist: env.corsOrigins });
-    return res.status(403).send('CORS: origin not allowed');
-  }
-});
-
-// Add CORS handling for all API routes
-app.options('/api/*', (req, res) => {
-  const origin = String(req.headers.origin || '');
-  const ok = env.corsOrigins.includes(origin);
-  if (ok) {
-    res.set({
-      'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
-      'Vary': 'Origin',
-    });
-    return res.sendStatus(204);
-  } else {
-    console.warn('[CORS-BLOCKED-API-OPTIONS]', { origin, allowlist: env.corsOrigins });
-    return res.status(403).send('CORS: origin not allowed');
-  }
-});
-
+// Basic middleware required for OAuth (must come before CORS)
 app.use(pinoHttp());
 app.use(helmet());
 app.use(express.json({ limit: '1mb' }));
@@ -152,6 +57,107 @@ app.use(session({
 // Initialize Passport
 app.use(passport.initialize());
 app.use(passport.session());
+
+// OAuth routes BEFORE CORS to bypass CORS restrictions
+app.use('/oauth', oauth);
+
+// CORS logging middleware
+app.use((req, _res, next) => {
+  // one-time boot log is elsewhere; here we log each preflight for /auth/*
+  if (req.method === 'OPTIONS' && req.path.startsWith('/auth')) {
+    console.warn('[CORS-OPTIONS]', {
+      origin: req.headers.origin,
+      path: req.path,
+      allowlist: runtimeEnv.allowedOrigins,
+    });
+  }
+  next();
+});
+
+// CORS FIRST - before any other middleware
+console.log('🌐 CORS Configuration Debug:');
+console.log('Allowed origins:', runtimeEnv.allowedOrigins);
+console.log('Base domain:', env.baseDomain);
+
+app.use(cors({
+  origin: (origin, cb) => {
+    // Allow requests with no origin (mobile apps, etc.)
+    if (!origin) {
+      return cb(null, true);
+    }
+    
+    // Check if origin is in allowed list
+    const isAllowed = runtimeEnv.allowedOrigins.includes(origin);
+    if (isAllowed) {
+      return cb(null, true);
+    }
+    
+    // For development, allow localhost
+    if (runtimeEnv.nodeEnv === 'development' && origin.includes('localhost')) {
+      return cb(null, true);
+    }
+    
+    return cb(new Error(`Not allowed by CORS: ${origin}`));
+  },
+  credentials: true,
+  optionsSuccessStatus: 204,
+}));
+
+// belt-and-suspenders preflight handler for auth and onboarding
+app.options('/auth/*', (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const ok = runtimeEnv.allowedOrigins.includes(origin);
+  if (ok) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
+      'Vary': 'Origin',
+    });
+    return res.sendStatus(204);
+  } else {
+    console.warn('[CORS-BLOCKED-OPTIONS]', { origin, allowlist: runtimeEnv.allowedOrigins });
+    return res.status(403).send('CORS: origin not allowed');
+  }
+});
+
+app.options('/onboarding/*', (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const ok = runtimeEnv.allowedOrigins.includes(origin);
+  if (ok) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
+      'Vary': 'Origin',
+    });
+    return res.sendStatus(204);
+  } else {
+    console.warn('[CORS-BLOCKED-OPTIONS]', { origin, allowlist: runtimeEnv.allowedOrigins });
+    return res.status(403).send('CORS: origin not allowed');
+  }
+});
+
+// Add CORS handling for all API routes
+app.options('/api/*', (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const ok = runtimeEnv.allowedOrigins.includes(origin);
+  if (ok) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
+      'Vary': 'Origin',
+    });
+    return res.sendStatus(204);
+  } else {
+    console.warn('[CORS-BLOCKED-API-OPTIONS]', { origin, allowlist: runtimeEnv.allowedOrigins });
+    return res.status(403).send('CORS: origin not allowed');
+  }
+});
 
 // Apply rate limiting to all routes
 app.use(rateLimiter);
@@ -175,7 +181,7 @@ app.get('/health', async (_req, res) => {
 // Debug endpoint for CORS troubleshooting
 app.get('/_debug/cors', (_req, res) => {
   res.json({ 
-    corsOrigins: env.corsOrigins,
+    corsOrigins: runtimeEnv.allowedOrigins,
     timestamp: new Date().toISOString()
   });
 });
@@ -186,7 +192,7 @@ app.get('/_debug/headers', (req, res) => {
     method: req.method,
     path: req.path,
     origin: req.headers.origin || null,
-    corsAllowlist: env.corsOrigins,
+    corsAllowlist: runtimeEnv.allowedOrigins,
     host: req.headers.host,
     forwardedProto: req.headers['x-forwarded-proto'] || null,
     cookie: req.headers.cookie || null,
@@ -222,7 +228,6 @@ app.use('/nfc', nfcRoutes); // NFC tag management
 app.use('/api/biztag', biztagRoutes); // BizTag configuration
 app.use('/api/billing', billingRoutes); // Billing and subscription management
 app.use('/api/refresh-token', refreshTokenRoutes); // Refresh token management
-app.use('/oauth', oauth);
 app.use('/', redirect); // /r/:uid lives here
 
 // IMPORTANT: avoid buggy wildcard routes that break path-to-regexp
@@ -262,7 +267,7 @@ async function startServer() {
 
   app.listen(env.port, () => {
     console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
-    console.info('[BOOT] FRONTEND_ORIGINS allowlist:', env.corsOrigins);
+    console.info('[BOOT] FRONTEND_ORIGINS allowlist:', runtimeEnv.allowedOrigins);
     console.info('[BOOT] BASE_DOMAIN:', env.baseDomain, 'COOKIE:', env.jwtCookieName);
     console.log(`🗄️  Database Status: ${dbConnected ? 'Connected' : 'Failed - will retry on requests'}`);
   });

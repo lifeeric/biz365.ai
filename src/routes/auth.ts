@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { JWTService, AuthenticatedUser } from '../lib/jwt';
 import { authenticateToken, checkAuth } from '../middleware/auth';
+import { setAuthCookie, clearAuthCookie } from '../utils/cookies';
 import { PasswordService } from '../lib/password';
 import Database from '../lib/database';
 import * as bcrypt from 'bcryptjs';
@@ -598,14 +599,8 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
 });
 
 router.post('/logout', (req: Request, res: Response) => {
-  // Clear JWT cookie
-  res.clearCookie('session', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'none',
-    domain: process.env.NODE_ENV === 'production' ? '.biz365.ai' : undefined,
-    path: '/'
-  });
+  // Clear JWT cookie using standardized helper
+  clearAuthCookie(res);
   
   res.json({ message: 'Logged out successfully' });
 });
@@ -821,17 +816,8 @@ router.get('/debug-otp/:email', async (req: Request, res: Response) => {
 // POST /auth/logout - Logout user
 router.post('/logout', (req: Request, res: Response) => {
   try {
-    // Clear the JWT cookie (legacy)
-    JWTService.clearTokenCookie(res);
-    
-    // Clear the new session cookie
-    res.clearCookie('biz365_session', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'none',
-      domain: '.biz365.ai',
-      path: '/'
-    });
+    // Clear the auth cookie using standardized helper
+    clearAuthCookie(res);
 
     res.json({
       success: true,
