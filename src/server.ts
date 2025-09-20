@@ -21,6 +21,7 @@ import biztagRoutes from './routes/biztag';
 import billingRoutes from './routes/billing';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
+import { oauthHealth } from './routes/oauthHealth';
 import { smartRedisService } from './services/smart-redis';
 import { rateLimiter } from './middleware/rateLimiter';
 import { sendMail, isMailEnabled } from './services/mailer';
@@ -190,6 +191,9 @@ app.get('/_debug/headers', (req, res) => {
     cookie: req.headers.cookie || null,
   });
 });
+
+// OAuth Health endpoints
+app.use('/', oauthHealth);
 
 // Debug email endpoint
 app.get('/_debug/email', async (req, res) => {

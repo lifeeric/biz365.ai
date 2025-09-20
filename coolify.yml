@@ -42,12 +42,14 @@ services:
       - WELCOME_EMAIL_DELAY=0
       - EMAIL_FROM_NAME=Biz365
       - EMAIL_FROM_ADDRESS=noreply@biz365.ai
+      # OAuth Configuration - Single source of truth
+      - API_URL=https://api.biz365.ai
+      - APP_URL=https://app.biz365.ai
       - GOOGLE_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
       - GOOGLE_CLIENT_SECRET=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
-      # OAuth Configuration
-      - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai
+      - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai/auth/success
       - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
-      - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
+      - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding
       - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
       # Additional URLs
       - API_BASE_URL=https://api.biz365.ai
