@@ -147,7 +147,7 @@ export const runtimeEnv = {
 try {
   runtimeEnv.validate();
 } catch (error) {
-  console.warn('⚠️  Runtime environment validation warning:', error.message);
+  console.warn('⚠️  Runtime environment validation warning:', error instanceof Error ? error.message : String(error));
 }
 
 export default runtimeEnv;

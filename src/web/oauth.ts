@@ -230,9 +230,8 @@ router.get('/google/callback', async (req, res) => {
       
       // Direct user lookup instead of using problematic function
       const existingUserResult = await pool.query(`
-        SELECT u.*, o.id as organization_id
+        SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.created_at, u.updated_at
         FROM app.users u
-        LEFT JOIN app.organizations o ON u.organization_id = o.id
         WHERE u.email = $1 AND u.deleted_at IS NULL
       `, [profile.email]);
       
@@ -286,9 +285,8 @@ router.get('/google/callback', async (req, res) => {
         
         // Get the created user
         const newUserResult = await pool.query(`
-          SELECT u.*, o.id as organization_id
+          SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.created_at, u.updated_at
           FROM app.users u
-          LEFT JOIN app.organizations o ON u.organization_id = o.id
           WHERE u.id = $1
         `, [userId]);
         
@@ -346,9 +344,8 @@ router.get('/google/callback', async (req, res) => {
         try {
           // Try to find the existing user and proceed with login
           const existingUserResult = await pool.query(`
-            SELECT u.*, o.id as organization_id
+            SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.created_at, u.updated_at
             FROM app.users u
-            LEFT JOIN app.organizations o ON u.organization_id = o.id
             WHERE u.email = $1 AND u.deleted_at IS NULL
           `, [profile.email]);
           

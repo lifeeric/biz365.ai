@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db/pg';
-import { oauthEnv } from '../config/oauthEnv';
+import { runtimeEnv } from '../config/runtimeEnv';
+import { env } from '../config/env';
 import { 
   validateRefreshToken, 
   rotateRefreshToken, 
@@ -61,8 +62,8 @@ router.post('/refresh', async (req: Request, res: Response) => {
         orgId: user.organization_id || user.id,
         role: 'owner'
       },
-      oauthEnv.jwtSecret as jwt.Secret,
-      { expiresIn: oauthEnv.jwtExpiresIn as any }
+      env.jwtSecret as jwt.Secret,
+      { expiresIn: env.jwtExpiresIn as any }
     );
     
     // Rotate refresh token (invalidate old, create new)
