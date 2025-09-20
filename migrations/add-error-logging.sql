@@ -1,11 +1,14 @@
 -- Add error logging and telemetry
 -- Migration for Task 7: Error handling & telemetry
 
+-- Drop existing oauth_errors table if it exists (it has wrong schema)
+DROP TABLE IF EXISTS app.oauth_errors;
+
 -- Create oauth_errors table for structured error logging
-CREATE TABLE IF NOT EXISTS app.oauth_errors (
+CREATE TABLE app.oauth_errors (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     correlation_id VARCHAR(36) NOT NULL,
-    timestamp TIMESTAMP WITH TIME ZONE NOT NULL,
+    error_timestamp TIMESTAMP WITH TIME ZONE NOT NULL,
     user_id UUID REFERENCES app.users(id) ON DELETE SET NULL,
     session_id VARCHAR(255),
     user_agent TEXT,
@@ -27,9 +30,9 @@ BEGIN
         CREATE INDEX idx_oauth_errors_correlation_id ON app.oauth_errors(correlation_id);
     END IF;
     
-    -- Create index on oauth_errors.timestamp if it doesn't exist
+    -- Create index on oauth_errors.error_timestamp if it doesn't exist
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'oauth_errors' AND indexname = 'idx_oauth_errors_timestamp') THEN
-        CREATE INDEX idx_oauth_errors_timestamp ON app.oauth_errors(timestamp);
+        CREATE INDEX idx_oauth_errors_timestamp ON app.oauth_errors(error_timestamp);
     END IF;
     
     -- Create index on oauth_errors.error_type if it doesn't exist
@@ -44,7 +47,7 @@ BEGIN
     
     -- Create composite index for error statistics if it doesn't exist
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'oauth_errors' AND indexname = 'idx_oauth_errors_stats') THEN
-        CREATE INDEX idx_oauth_errors_stats ON app.oauth_errors(timestamp, error_type, user_id);
+        CREATE INDEX idx_oauth_errors_stats ON app.oauth_errors(error_timestamp, error_type, user_id);
     END IF;
 END $$;
 
@@ -83,18 +86,18 @@ BEGIN
             SELECT 
                 error_type,
                 COUNT(*) as type_count,
-                MAX(timestamp) as last_occurrence
+                MAX(error_timestamp) as last_occurrence
             FROM app.oauth_errors 
-            WHERE timestamp >= since_timestamp
+            WHERE error_timestamp >= since_timestamp
             GROUP BY error_type
         ) type_stats
         CROSS JOIN (
             SELECT 
-                DATE_TRUNC('hour', timestamp) as hour_trunc,
+                DATE_TRUNC('hour', error_timestamp) as hour_trunc,
                 COUNT(*) as hour_count
             FROM app.oauth_errors 
-            WHERE timestamp >= since_timestamp
-            GROUP BY DATE_TRUNC('hour', timestamp)
+            WHERE error_timestamp >= since_timestamp
+            GROUP BY DATE_TRUNC('hour', error_timestamp)
         ) hour_stats
     )
     SELECT 
@@ -116,7 +119,7 @@ BEGIN
     cutoff_timestamp := NOW() - (days_back || ' days')::INTERVAL;
     
     DELETE FROM app.oauth_errors 
-    WHERE timestamp < cutoff_timestamp;
+    WHERE error_timestamp < cutoff_timestamp;
     
     GET DIAGNOSTICS deleted_count = ROW_COUNT;
     
@@ -129,7 +132,7 @@ CREATE OR REPLACE FUNCTION app.get_error_by_correlation_id(correlation_id_param 
 RETURNS TABLE(
     id UUID,
     correlation_id VARCHAR(36),
-    timestamp TIMESTAMP WITH TIME ZONE,
+    error_timestamp TIMESTAMP WITH TIME ZONE,
     user_id UUID,
     session_id VARCHAR(255),
     user_agent TEXT,
@@ -147,7 +150,7 @@ BEGIN
     SELECT 
         oe.id,
         oe.correlation_id,
-        oe.timestamp,
+        oe.error_timestamp,
         oe.user_id,
         oe.session_id,
         oe.user_agent,
@@ -161,7 +164,7 @@ BEGIN
         oe.created_at
     FROM app.oauth_errors oe
     WHERE oe.correlation_id = correlation_id_param
-    ORDER BY oe.timestamp DESC
+    ORDER BY oe.error_timestamp DESC
     LIMIT 1;
 END;
 $$ LANGUAGE plpgsql;
@@ -170,7 +173,7 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION app.get_user_recent_errors(user_id_param UUID, limit_count INTEGER DEFAULT 50)
 RETURNS TABLE(
     correlation_id VARCHAR(36),
-    timestamp TIMESTAMP WITH TIME ZONE,
+    error_timestamp TIMESTAMP WITH TIME ZONE,
     error_type VARCHAR(50),
     error_message TEXT,
     request_path VARCHAR(500)
@@ -179,13 +182,13 @@ BEGIN
     RETURN QUERY
     SELECT 
         oe.correlation_id,
-        oe.timestamp,
+        oe.error_timestamp,
         oe.error_type,
         oe.error_message,
         oe.request_path
     FROM app.oauth_errors oe
     WHERE oe.user_id = user_id_param
-    ORDER BY oe.timestamp DESC
+    ORDER BY oe.error_timestamp DESC
     LIMIT limit_count;
 END;
 $$ LANGUAGE plpgsql;
