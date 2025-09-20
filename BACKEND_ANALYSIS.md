@@ -48,10 +48,10 @@ PORT=3000
 BASE_DOMAIN=biz365.ai
 
 # Database (External PostgreSQL)
-DATABASE_URL=postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/biz365
+DATABASE_URL=postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/postgres
 PGHOST=89.117.75.191
 PGPORT=5432
-PGDATABASE=biz365
+PGDATABASE=postgres
 PGUSER=biz365_user
 PGPASSWORD=asdfghjkl
 
@@ -365,7 +365,7 @@ GET /health
    ```
    PGHOST=89.117.75.191
    PGPORT=5432
-   PGDATABASE=biz365
+   PGDATABASE=postgres
    PGUSER=biz365_user
    PGPASSWORD=asdfghjkl
    BASE_DOMAIN=biz365.ai

@@ -8,7 +8,7 @@
 - **Database**: `postgres`
 - **Username**: `postgres`
 - **Password**: `asdfghjkl`
-- **Connection String**: `postgres://postgres:asdfghjkl@89.117.75.191:5432/postgres`
+- **Connection String**: `postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/postgres`
 
 ### **Internal Docker Database (Production Deployment)**
 - **Host**: `bizsupabase-db` (internal Docker service)
@@ -16,7 +16,7 @@
 - **Database**: `postgres`
 - **Username**: `postgres`
 - **Password**: `asdfghjkl`
-- **Connection String**: `postgres://postgres:asdfghjkl@bizsupabase-db:5432/postgres`
+- **Connection String**: `postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/postgres`
 
 ## 📊 Database Schema
 
@@ -46,17 +46,17 @@
 
 ### **For Local Development**
 ```bash
-DATABASE_URL=postgres://postgres:asdfghjkl@89.117.75.191:5432/postgres
+DATABASE_URL=postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/postgres
 DB_HOST=89.117.75.191
 DB_PORT=5432
 DB_NAME=postgres
-DB_USER=postgres
+DB_USER=biz365_user
 DB_PASSWORD=asdfghjkl
 ```
 
 ### **For Production Deployment**
 ```bash
-DATABASE_URL=postgres://postgres:asdfghjkl@bizsupabase-db:5432/postgres
+DATABASE_URL=postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/postgres
 ```
 
 ## 🚀 API Endpoints
@@ -96,7 +96,7 @@ INSERT INTO app.nfc_tags (
 node -e "
 const { Pool } = require('pg');
 const pool = new Pool({
-  connectionString: 'postgres://postgres:asdfghjkl@89.117.75.191:5432/postgres',
+  connectionString: 'postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/postgres',
   ssl: false
 });
 pool.query('SELECT 1').then(() => console.log('✅ Connected')).catch(console.error).finally(() => pool.end());
