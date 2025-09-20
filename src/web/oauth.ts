@@ -254,7 +254,7 @@ router.get('/google/callback', async (req, res) => {
 
       // Upsert OAuth account
       await pool.query(`
-        INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, name_at_provider, email_at_provider, avatar_url, access_token, refresh_token_encrypted, last_used_at, created_at, updated_at)
+        INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, name_at_provider, email_at_provider, avatar_url, access_token, refresh_token_encrypted, last_used_at, linked_at, updated_at)
         VALUES ($1, 'google', $2, $3, $4, $5, $6, $7, NOW(), NOW(), NOW())
         ON CONFLICT (provider, provider_user_id) 
         DO UPDATE SET 
@@ -481,9 +481,9 @@ router.get('/errors', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit as string) || 50;
     const result = await pool.query(`
-      SELECT id, error_code, error_message, provider, created_at
+      SELECT id, error_code, error_message, provider, error_timestamp as created_at
       FROM app.oauth_errors 
-      ORDER BY created_at DESC 
+      ORDER BY error_timestamp DESC 
       LIMIT $1
     `, [limit]);
 
