@@ -10,12 +10,23 @@ import { oauthEnv } from '../config/oauthEnv';
 import { getGoogleRedirectUri, googleScope } from '../config/oauth';
 import { setSessionCookie } from '../utils/cookies';
 
+// Add error handling for missing environment variables
+if (!oauthEnv.googleClientId || !oauthEnv.googleClientSecret) {
+  console.warn('⚠️ OAuth environment variables not properly configured. OAuth will not work.');
+}
+
 export const router = Router();
 
 const JWT_COOKIE_NAME = process.env.JWT_COOKIE_NAME || 'biz365_token';
 
 // --- Google OAuth initiation ---
 router.get('/google', (req, res) => {
+  // Check if OAuth is properly configured
+  if (!oauthEnv.googleClientId || !oauthEnv.googleClientSecret) {
+    console.error('[OAuth] Google OAuth not configured properly');
+    return res.redirect(`${oauthEnv.oauthErrorRedirect}?message=oauth_not_configured&error=missing_credentials`);
+  }
+
   const state = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 
   const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
