@@ -449,6 +449,190 @@ router.delete('/', authenticateToken, async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/profile/analytics - Get user analytics
+router.get('/analytics', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    // Get user's NFC tag analytics
+    const nfcAnalytics = await db.query(`
+      SELECT 
+        COUNT(*) as total_tags,
+        COUNT(*) FILTER (WHERE is_active = true) as active_tags,
+        SUM(click_count) as total_scans,
+        AVG(click_count) as avg_scans_per_tag,
+        MAX(last_clicked) as last_activity
+      FROM app.nfc_tags 
+      WHERE user_id = $1 AND deleted_at IS NULL
+    `, [userId]);
+
+    // Get recent activity
+    const recentActivity = await db.query(`
+      SELECT 
+        title,
+        click_count,
+        last_clicked,
+        created_at
+      FROM app.nfc_tags 
+      WHERE user_id = $1 AND deleted_at IS NULL
+      ORDER BY last_clicked DESC NULLS LAST, created_at DESC
+      LIMIT 10
+    `, [userId]);
+
+    const analytics = {
+      nfc: {
+        total_tags: parseInt(nfcAnalytics.rows[0]?.total_tags || '0'),
+        active_tags: parseInt(nfcAnalytics.rows[0]?.active_tags || '0'),
+        total_scans: parseInt(nfcAnalytics.rows[0]?.total_scans || '0'),
+        avg_scans_per_tag: parseFloat(nfcAnalytics.rows[0]?.avg_scans_per_tag || '0'),
+        last_activity: nfcAnalytics.rows[0]?.last_activity
+      },
+      recent_activity: recentActivity.rows
+    };
+
+    res.json({ success: true, data: analytics });
+  } catch (error: any) {
+    console.error('Error fetching profile analytics:', error);
+    res.status(500).json({ error: 'Failed to fetch analytics' });
+  }
+});
+
+// GET /api/profile/stores - Get user's stores
+router.get('/stores', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    // For now, return empty stores array
+    // This can be expanded when stores functionality is implemented
+    res.json({ success: true, data: [] });
+  } catch (error: any) {
+    console.error('Error fetching stores:', error);
+    res.status(500).json({ error: 'Failed to fetch stores' });
+  }
+});
+
+// GET /api/profile/nfc-activity - Get NFC activity
+router.get('/nfc-activity', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const limit = parseInt(req.query.limit as string) || 50;
+
+    // Get NFC tags with activity data
+    const nfcActivity = await db.query(`
+      SELECT 
+        id,
+        uid,
+        bizcode,
+        title,
+        click_count,
+        last_clicked,
+        created_at,
+        is_active
+      FROM app.nfc_tags 
+      WHERE user_id = $1 AND deleted_at IS NULL
+      ORDER BY last_clicked DESC NULLS LAST, created_at DESC
+      LIMIT $2
+    `, [userId, limit]);
+
+    res.json({ success: true, data: nfcActivity.rows });
+  } catch (error: any) {
+    console.error('Error fetching NFC activity:', error);
+    res.status(500).json({ error: 'Failed to fetch NFC activity' });
+  }
+});
+
+// GET /api/profile/settings - Get profile settings
+router.get('/settings', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    // Get user settings
+    const userResult = await db.query(`
+      SELECT 
+        id,
+        email,
+        first_name,
+        last_name,
+        phone,
+        bio,
+        location,
+        timezone,
+        notification_preferences,
+        privacy_settings
+      FROM app.users 
+      WHERE id = $1 AND deleted_at IS NULL
+    `, [userId]);
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const user = userResult.rows[0];
+    const settings = {
+      profile: {
+        firstName: user.first_name,
+        lastName: user.last_name,
+        email: user.email,
+        phone: user.phone,
+        bio: user.bio,
+        location: user.location,
+        timezone: user.timezone
+      },
+      notifications: user.notification_preferences || {},
+      privacy: user.privacy_settings || {}
+    };
+
+    res.json({ success: true, data: settings });
+  } catch (error: any) {
+    console.error('Error fetching profile settings:', error);
+    res.status(500).json({ error: 'Failed to fetch settings' });
+  }
+});
+
+// GET /api/profile/activity - Get general activity
+router.get('/activity', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const limit = parseInt(req.query.limit as string) || 50;
+
+    // Get user activity (NFC tag creation, updates, etc.)
+    const activity = await db.query(`
+      SELECT 
+        'nfc_tag_created' as type,
+        title as description,
+        created_at as timestamp,
+        'NFC Tag created' as action
+      FROM app.nfc_tags 
+      WHERE user_id = $1 AND deleted_at IS NULL
+      
+      UNION ALL
+      
+      SELECT 
+        'nfc_tag_updated' as type,
+        title as description,
+        updated_at as timestamp,
+        'NFC Tag updated' as action
+      FROM app.nfc_tags 
+      WHERE user_id = $1 AND deleted_at IS NULL AND updated_at > created_at
+      
+      ORDER BY timestamp DESC
+      LIMIT $2
+    `, [userId, limit]);
+
+    res.json({ success: true, data: activity.rows });
+  } catch (error: any) {
+    console.error('Error fetching profile activity:', error);
+    res.status(500).json({ error: 'Failed to fetch activity' });
+  }
+});
+
 // Note: Public profile endpoint removed - users can only access their own profile
 
 export default router;
