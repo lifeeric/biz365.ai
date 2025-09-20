@@ -17,10 +17,16 @@ services:
       - HOST=0.0.0.0
       - DATABASE_URL=${DATABASE_URL}         # already set in Coolify env
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
-      - JWT_SECRET=${JWT_SECRET}
+      # JWT Configuration (Production Values)
+      - JWT_SECRET=315d9888830a05e474b5fc657b0c96cb5b7e8130f84dbf5c4ab550a938ac1e8af7be0f301f82a07ac720420875b7b979e8e0d62
+      - JWT_COOKIE_NAME=bz_sess
+      - JWT_EXPIRES_IN=7d
+      - COOKIE_DOMAIN=.biz365.ai
+      # CORS and Frontend URLs
       - CORS_ORIGIN=${CORS_ORIGIN}
       - FRONTEND_URLS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai,https://get.biz365.ai
       - FRONTEND_ORIGINS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai,https://get.biz365.ai
+      # Email Configuration
       - SMTP_HOST=smtp.gmail.com
       - SMTP_PORT=587
       - SMTP_SECURE=false
@@ -28,6 +34,7 @@ services:
       - SMTP_PASS=${SMTP_PASSWORD}
       - EMAIL_FROM_NAME=BIZ365
       - EMAIL_FROM_ADDRESS=noreply@biz365.ai
+      # Domain Configuration
       - BASE_DOMAIN=biz365.ai
       - PUBLIC_API_URL=https://api.biz365.ai
       - PUBLIC_APP_URL=https://app.biz365.ai
@@ -38,8 +45,6 @@ services:
       # OAuth Configuration
       - GOOGLE_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-      - JWT_COOKIE_NAME=auth_token
-      - COOKIE_DOMAIN=.biz365.ai
       - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai
       - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
       - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1

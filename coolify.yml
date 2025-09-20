@@ -15,7 +15,12 @@ services:
       - PORT=3000
       - DATABASE_URL=postgresql://postgres:asdfghjkl@bizsupabase-db:5432/postgres
       - REDIS_URL=redis://default:mdUSNjZ09ZoqE4axT0PgRV4GBKMRMMwEjN843HeFBocHy52znPGa0h4muaoKbA9G@redis-database-rckcckgscc8ws0004ksk4wcw:6379/0
+      # JWT Configuration (Production Values)
       - JWT_SECRET=315d9888830a05e474b5fc657b0c96cb5b7e8130f84dbf5c4ab550a938ac1e8af7be0f301f82a07ac720420875b7b979e8e0d62
+      - JWT_COOKIE_NAME=bz_sess
+      - JWT_EXPIRES_IN=7d
+      - COOKIE_DOMAIN=.biz365.ai
+      # Domain Configuration
       - BASE_DOMAIN=biz365.ai
       - API_SUBDOMAIN=api
       - APP_SUBDOMAIN=app
@@ -39,14 +44,14 @@ services:
       - EMAIL_FROM_ADDRESS=noreply@biz365.ai
       - GOOGLE_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
       - GOOGLE_CLIENT_SECRET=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
+      # OAuth Configuration
       - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai
       - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
       - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
-      - JWT_COOKIE_NAME=auth_token
-      - COOKIE_DOMAIN=.biz365.ai
+      - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
+      # Additional URLs
       - API_BASE_URL=https://api.biz365.ai
       - FRONTEND_URLS=https://biz365.ai,https://app.biz365.ai,https://admin.biz365.ai,https://get.biz365.ai
-      - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
     ports:
       - "3000:3000"
     healthcheck:
