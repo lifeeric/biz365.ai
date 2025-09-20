@@ -156,7 +156,7 @@ async function initializeSimpleTables() {
     // Test with biz365_user
     console.log('\n🧪 Testing with biz365_user...');
     const biz365Pool = new Pool({
-      connectionString: 'postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/biz365',
+      connectionString: 'postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/postgres',
       ssl: false
     });
     
