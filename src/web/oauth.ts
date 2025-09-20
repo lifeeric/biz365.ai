@@ -43,7 +43,7 @@ router.get('/google', (req, res) => {
 
     // Store PKCE and nonce in session for verification
     req.session = req.session || {};
-    req.session.oauthState = state;
+  req.session.oauthState = state;
     req.session.codeVerifier = pkce.codeVerifier;
     req.session.nonce = nonce;
 
@@ -76,29 +76,52 @@ router.get('/google', (req, res) => {
 
 // --- Google OAuth callback ---
 router.get('/google/callback', async (req, res) => {
+  const correlationId = crypto.randomUUID();
+  
   try {
     const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
 
-    console.log('[OAuth] Google callback received:', { 
+    console.log(`[OAuth] Google callback received [${correlationId}]:`, { 
       hasCode: !!code, 
       hasState: !!state, 
       error: error || 'none' 
     });
 
     if (error) {
-      console.error('[OAuth] Google OAuth error:', error);
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=${error}&error_description=oauth_error`);
+      console.error(`[OAuth] Google OAuth error [${correlationId}]:`, error);
+      
+      // Log structured error
+      await pool.query(`
+        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, provider, request_path, request_method, user_agent, ip_address)
+        VALUES ($1, NOW(), 'oauth_error', $2, 'google', $3, 'GET', $4, $5)
+      `, [correlationId, error, req.path, req.get('User-Agent'), req.ip]);
+      
+      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=${error}&error_description=oauth_error&correlation_id=${correlationId}`);
     }
 
     if (!code) {
-      console.error('[OAuth] No authorization code received');
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=no_code&error_description=missing_authorization_code`);
+      console.error(`[OAuth] No authorization code received [${correlationId}]`);
+      
+      // Log structured error
+      await pool.query(`
+        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, provider, request_path, request_method, user_agent, ip_address)
+        VALUES ($1, NOW(), 'no_code', 'No authorization code received', 'google', $2, 'GET', $3, $4)
+      `, [correlationId, req.path, req.get('User-Agent'), req.ip]);
+      
+      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=no_code&error_description=missing_authorization_code&correlation_id=${correlationId}`);
     }
 
     // Validate state parameter
     if (!req.session?.oauthState || state !== req.session.oauthState) {
-      console.error('[OAuth] State mismatch');
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=state_mismatch&error_description=Invalid state parameter`);
+      console.error(`[OAuth] State mismatch [${correlationId}]`);
+      
+      // Log structured error
+      await pool.query(`
+        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, provider, request_path, request_method, user_agent, ip_address)
+        VALUES ($1, NOW(), 'state_mismatch', 'Invalid state parameter', 'google', $2, 'GET', $3, $4)
+      `, [correlationId, req.path, req.get('User-Agent'), req.ip]);
+      
+      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=state_mismatch&error_description=Invalid state parameter&correlation_id=${correlationId}`);
     }
 
     // Get PKCE code verifier from session
@@ -250,19 +273,19 @@ router.get('/google/callback', async (req, res) => {
           createdAt: Date.now(),
           expiresAt: Date.now() + (30 * 24 * 60 * 60 * 1000) // 30 days
         });
-      }
+    }
 
-      // Upsert OAuth account
-      await pool.query(`
+    // Upsert OAuth account
+    await pool.query(`
         INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, name_at_provider, email_at_provider, avatar_url, access_token, refresh_token_encrypted, last_used_at, linked_at, updated_at)
         VALUES ($1, 'google', $2, $3, $4, $5, $6, $7, NOW(), NOW(), NOW())
-        ON CONFLICT (provider, provider_user_id) 
-        DO UPDATE SET 
+      ON CONFLICT (provider, provider_user_id) 
+      DO UPDATE SET 
           user_id = EXCLUDED.user_id,
           name_at_provider = EXCLUDED.name_at_provider,
           email_at_provider = EXCLUDED.email_at_provider,
           avatar_url = EXCLUDED.avatar_url,
-          access_token = EXCLUDED.access_token,
+        access_token = EXCLUDED.access_token,
           refresh_token_encrypted = EXCLUDED.refresh_token_encrypted,
           last_used_at = NOW(),
           updated_at = NOW()
@@ -277,11 +300,11 @@ router.get('/google/callback', async (req, res) => {
       ]);
       console.log('[OAuth] Upserted OAuth account');
 
-      // Generate JWT token
+    // Generate JWT token
       const token = jwt.sign(
-        { 
+      { 
           userId: user.id, 
-          email: user.email, 
+        email: user.email,
           orgId: user.organization_id || user.id,
           role: 'owner'
         },
@@ -317,12 +340,12 @@ router.get('/google/callback', async (req, res) => {
       
       // Log the error to database (non-blocking)
       let errorCode = 'unknown_error';
-      try {
-        const { OAuthErrorService } = await import('../services/oauthErrorService');
-        const errorData = OAuthErrorService.extractErrorData(req, 'google');
+    try {
+      const { OAuthErrorService } = await import('../services/oauthErrorService');
+      const errorData = OAuthErrorService.extractErrorData(req, 'google');
         errorCode = errorData.errorCode;
-        await OAuthErrorService.logError(errorData);
-      } catch (logError) {
+      await OAuthErrorService.logError(errorData);
+    } catch (logError) {
         console.error('Failed to log OAuth error (non-critical):', logError);
       }
 
@@ -330,8 +353,19 @@ router.get('/google/callback', async (req, res) => {
     }
 
   } catch (error: any) {
-    console.error('[OAuth] Unexpected error in Google callback:', error);
-    return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=unexpected_error&error_description=${encodeURIComponent(error.message)}`);
+    console.error(`[OAuth] Unexpected error in Google callback [${correlationId}]:`, error);
+    
+    // Log structured error
+    try {
+      await pool.query(`
+        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, provider, request_path, request_method, user_agent, ip_address, stack_trace)
+        VALUES ($1, NOW(), 'unexpected_error', $2, 'google', $3, 'GET', $4, $5, $6)
+      `, [correlationId, error.message, req.path, req.get('User-Agent'), req.ip, error.stack]);
+    } catch (logError) {
+      console.error('Failed to log OAuth error:', logError);
+    }
+    
+    return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=unexpected_error&error_description=${encodeURIComponent(error.message)}&correlation_id=${correlationId}`);
   }
 });
 
