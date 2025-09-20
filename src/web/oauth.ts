@@ -5,6 +5,7 @@
 
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { pool } from '../db/pg';
 import { oauthEnv } from '../config/oauthEnv';
 import { getGoogleRedirectUri, googleScope } from '../config/oauth';
@@ -56,7 +57,7 @@ router.get('/google', (req, res) => {
     authUrl.searchParams.set('code_challenge_method', 'S256');
     authUrl.searchParams.set('nonce', nonce);
     authUrl.searchParams.set('access_type', 'offline');
-    authUrl.searchParams.set('prompt', 'consent');
+    // Only add prompt=consent if forced (not by default)
 
     console.log('[OAuth] Google initiation with PKCE:', { 
       clientId: oauthEnv.googleClientId.slice(-8), 
@@ -158,16 +159,36 @@ router.get('/google/callback', async (req, res) => {
       return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=oidc_validation_failed&error_description=${encodeURIComponent(oidcError.message || 'ID token validation failed')}`);
     }
 
-    // Extract user info from ID token
-    const profile = {
+    // Extract user info from ID token and optionally fetch additional info
+    let profile = {
       id: idTokenPayload.sub,
       email: idTokenPayload.email || '',
       name: idTokenPayload.name || '',
       given_name: idTokenPayload.given_name || '',
       family_name: idTokenPayload.family_name || '',
-      picture: '', // Not available in ID token, would need to fetch from userinfo
+      picture: '', // Will be fetched from userinfo endpoint
       verified_email: idTokenPayload.email_verified || false
     };
+
+    // Fetch additional user info from OIDC userinfo endpoint
+    try {
+      const userinfoResponse = await fetch(GOOGLE_OIDC_CONFIG.userinfo_endpoint, {
+        headers: { Authorization: `Bearer ${tokens.access_token}` },
+      });
+
+      if (userinfoResponse.ok) {
+        const userinfo = await userinfoResponse.json() as any;
+        profile.picture = userinfo.picture || '';
+        // Update other fields if available in userinfo
+        if (userinfo.name) profile.name = userinfo.name;
+        if (userinfo.given_name) profile.given_name = userinfo.given_name;
+        if (userinfo.family_name) profile.family_name = userinfo.family_name;
+        console.log('[OAuth] Additional user info fetched from userinfo endpoint');
+      }
+    } catch (userinfoError) {
+      console.log('[OAuth] Failed to fetch additional user info (non-critical):', userinfoError);
+      // Continue with ID token data only
+    }
 
     console.log('[OAuth] User profile from ID token:', { 
       id: profile.id, 
@@ -181,82 +202,59 @@ router.get('/google/callback', async (req, res) => {
       return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=no_email&error_description=email_not_provided`);
     }
 
-    // Find or create user
+    // Handle OAuth login with proper organization logic
     let user;
     try {
-      // First, try to find existing user by email
-      const existingUser = await pool.query(`
+      const oauthResult = await pool.query(`
+        SELECT user_id, organization_id, is_new_user, success, message
+        FROM app.handle_oauth_login($1, $2, $3, $4)
+      `, [
+        profile.email,
+        profile.id, // google_id
+        null, // apple_id
+        profile.name
+      ]);
+      
+      if (oauthResult.rows.length === 0 || !oauthResult.rows[0].success) {
+        throw new Error(oauthResult.rows[0]?.message || 'Failed to handle OAuth login');
+      }
+      
+      const oauthData = oauthResult.rows[0];
+      console.log('[OAuth] OAuth login handled:', { 
+        user_id: oauthData.user_id, 
+        organization_id: oauthData.organization_id,
+        is_new_user: oauthData.is_new_user 
+      });
+      
+      // Get full user data
+      const userResult = await pool.query(`
         SELECT id, email, first_name, last_name, google_id, organization_id, onboarding_completed
         FROM app.users 
-        WHERE email = $1 AND deleted_at IS NULL
-      `, [profile.email]);
+        WHERE id = $1 AND deleted_at IS NULL
+      `, [oauthData.user_id]);
+      
+      if (userResult.rows.length === 0) {
+        throw new Error('User not found after OAuth login');
+      }
+      
+      user = userResult.rows[0];
+      console.log('[OAuth] User data retrieved:', { id: user.id, email: user.email });
 
-      if (existingUser.rows.length > 0) {
-        user = existingUser.rows[0];
-        console.log('[OAuth] Found existing user:', { id: user.id, email: user.email });
-
-        // Update Google ID if not set
-        if (!user.google_id) {
-          await pool.query(`
-            UPDATE app.users 
-            SET google_id = $1, updated_at = NOW()
-            WHERE id = $2
-          `, [profile.id, user.id]);
-          user.google_id = profile.id;
-        }
-
-        // Ensure user has onboarding completed for OAuth users
-        if (!user.onboarding_completed) {
-          await pool.query(`
-            UPDATE app.users 
-            SET onboarding_completed = TRUE, updated_at = NOW()
-            WHERE id = $1
-          `, [user.id]);
-          user.onboarding_completed = true;
-        }
-      } else {
-        // Create new user
-        console.log('[OAuth] Creating new user for:', profile.email);
-        
-        // Create default organization first
-        const orgResult = await pool.query(`
-          INSERT INTO app.organizations (name, is_demo, created_at, updated_at)
-          VALUES ($1, FALSE, NOW(), NOW())
-          RETURNING *
-        `, [`${profile.email.split('@')[0]}'s Organization`]);
-
-        const organization = orgResult.rows[0];
-        console.log('[OAuth] Created organization:', { id: organization.id, name: organization.name });
-
-        // Create user
-        const userResult = await pool.query(`
-          INSERT INTO app.users (
-            email, first_name, last_name, google_id, organization_id, 
-            email_verified_at, onboarding_completed, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, NOW(), TRUE, NOW(), NOW())
-          RETURNING *
-        `, [
-          profile.email,
-          profile.given_name || '',
-          profile.family_name || '',
-          profile.id,
-          organization.id
-        ]);
-
-        user = userResult.rows[0];
-        console.log('[OAuth] Created new user:', { id: user.id, email: user.email });
-
-        // Create organization membership
-        await pool.query(`
-          INSERT INTO app.organization_members (organization_id, user_id, role, created_at, updated_at)
-          VALUES ($1, $2, 'owner', NOW(), NOW())
-        `, [organization.id, user.id]);
-        console.log('[OAuth] Created organization membership');
+      // Encrypt refresh token if available
+      let encryptedRefreshToken = null;
+      if (tokens.refresh_token) {
+        const { encryptRefreshToken } = await import('../utils/refreshToken');
+        encryptedRefreshToken = encryptRefreshToken({
+          userId: user.id,
+          tokenId: crypto.randomUUID(),
+          createdAt: Date.now(),
+          expiresAt: Date.now() + (30 * 24 * 60 * 60 * 1000) // 30 days
+        });
       }
 
       // Upsert OAuth account
       await pool.query(`
-        INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, name_at_provider, email_at_provider, avatar_url, access_token, refresh_token, last_used_at, created_at, updated_at)
+        INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, name_at_provider, email_at_provider, avatar_url, access_token, refresh_token_encrypted, last_used_at, created_at, updated_at)
         VALUES ($1, 'google', $2, $3, $4, $5, $6, $7, NOW(), NOW(), NOW())
         ON CONFLICT (provider, provider_user_id) 
         DO UPDATE SET 
@@ -265,7 +263,7 @@ router.get('/google/callback', async (req, res) => {
           email_at_provider = EXCLUDED.email_at_provider,
           avatar_url = EXCLUDED.avatar_url,
           access_token = EXCLUDED.access_token,
-          refresh_token = EXCLUDED.refresh_token,
+          refresh_token_encrypted = EXCLUDED.refresh_token_encrypted,
           last_used_at = NOW(),
           updated_at = NOW()
       `, [
@@ -275,7 +273,7 @@ router.get('/google/callback', async (req, res) => {
         profile.email,
         profile.picture || null,
         tokens.access_token,
-        tokens.refresh_token || null
+        encryptedRefreshToken
       ]);
       console.log('[OAuth] Upserted OAuth account');
 
@@ -392,6 +390,22 @@ router.get('/apple/callback', async (req, res) => {
     console.error('[OAuth] Unexpected error in Apple callback:', error);
     return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=unexpected_error&error_description=${encodeURIComponent(error.message)}`);
   }
+});
+
+// --- OIDC Discovery endpoint ---
+router.get('/.well-known/openid-configuration', (req, res) => {
+  res.json({
+    issuer: GOOGLE_OIDC_CONFIG.issuer,
+    authorization_endpoint: GOOGLE_OIDC_CONFIG.authorization_endpoint,
+    token_endpoint: GOOGLE_OIDC_CONFIG.token_endpoint,
+    userinfo_endpoint: GOOGLE_OIDC_CONFIG.userinfo_endpoint,
+    jwks_uri: GOOGLE_OIDC_CONFIG.jwks_uri,
+    response_types_supported: GOOGLE_OIDC_CONFIG.response_types_supported,
+    subject_types_supported: GOOGLE_OIDC_CONFIG.subject_types_supported,
+    id_token_signing_alg_values_supported: GOOGLE_OIDC_CONFIG.id_token_signing_alg_values_supported,
+    scopes_supported: ['openid', 'email', 'profile'],
+    claims_supported: ['sub', 'iss', 'aud', 'exp', 'iat', 'nonce', 'email', 'email_verified', 'name', 'given_name', 'family_name', 'picture']
+  });
 });
 
 // --- OAuth status endpoint ---

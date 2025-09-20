@@ -22,6 +22,7 @@ import billingRoutes from './routes/billing';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { oauthHealth } from './routes/oauthHealth';
+import refreshTokenRoutes from './routes/refreshToken';
 import { smartRedisService } from './services/smart-redis';
 import { rateLimiter } from './middleware/rateLimiter';
 import { sendMail, isMailEnabled } from './services/mailer';
@@ -220,6 +221,7 @@ app.use('/pos', posRoutes); // POS integration management
 app.use('/nfc', nfcRoutes); // NFC tag management
 app.use('/api/biztag', biztagRoutes); // BizTag configuration
 app.use('/api/billing', billingRoutes); // Billing and subscription management
+app.use('/api/refresh-token', refreshTokenRoutes); // Refresh token management
 app.use('/oauth', oauth);
 app.use('/', redirect); // /r/:uid lives here
 

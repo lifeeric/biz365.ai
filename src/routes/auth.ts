@@ -821,8 +821,17 @@ router.get('/debug-otp/:email', async (req: Request, res: Response) => {
 // POST /auth/logout - Logout user
 router.post('/logout', (req: Request, res: Response) => {
   try {
-    // Clear the JWT cookie
+    // Clear the JWT cookie (legacy)
     JWTService.clearTokenCookie(res);
+    
+    // Clear the new session cookie
+    res.clearCookie('biz365_session', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'none',
+      domain: '.biz365.ai',
+      path: '/'
+    });
 
     res.json({
       success: true,
