@@ -111,6 +111,25 @@ app.options('/onboarding/*', (req, res) => {
   }
 });
 
+// Add CORS handling for all API routes
+app.options('/api/*', (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const ok = env.corsOrigins.includes(origin);
+  if (ok) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
+      'Vary': 'Origin',
+    });
+    return res.sendStatus(204);
+  } else {
+    console.warn('[CORS-BLOCKED-API-OPTIONS]', { origin, allowlist: env.corsOrigins });
+    return res.status(403).send('CORS: origin not allowed');
+  }
+});
+
 app.use(pinoHttp());
 app.use(helmet());
 app.use(express.json({ limit: '1mb' }));
