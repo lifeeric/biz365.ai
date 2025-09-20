@@ -83,21 +83,27 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     if (error) {
       console.error('Google OAuth error:', error);
       
-      // Log the error to database
-      const { OAuthErrorService } = await import('../services/oauthErrorService');
-      const errorData = OAuthErrorService.extractErrorData(req, 'google');
-      await OAuthErrorService.logError(errorData);
+      // Log the error to database (non-blocking)
+      let errorCode = 'unknown_error';
+      try {
+        const { OAuthErrorService } = await import('../services/oauthErrorService');
+        const errorData = OAuthErrorService.extractErrorData(req, 'google');
+        errorCode = errorData.errorCode;
+        await OAuthErrorService.logError(errorData);
+      } catch (logError) {
+        console.error('Failed to log OAuth error (non-critical):', logError);
+      }
       
       // Handle specific OAuth errors
       if (error === 'access_denied') {
-        return res.redirect(`${env.oauthErrorRedirect}?message=access_denied&error_id=${errorData.errorCode}`);
+        return res.redirect(`${env.oauthErrorRedirect}?message=access_denied&error_id=${errorCode}`);
       } else if (error === 'org_internal') {
-        return res.redirect(`${env.oauthErrorRedirect}?message=org_internal&error=Google OAuth is restricted to organization users. Please contact support or use email/password login.&error_id=${errorData.errorCode}`);
+        return res.redirect(`${env.oauthErrorRedirect}?message=org_internal&error=Google OAuth is restricted to organization users. Please contact support or use email/password login.&error_id=${errorCode}`);
       } else if (error === 'invalid_client') {
-        return res.redirect(`${env.oauthErrorRedirect}?message=invalid_client&error=OAuth client configuration error. Please contact support.&error_id=${errorData.errorCode}`);
+        return res.redirect(`${env.oauthErrorRedirect}?message=invalid_client&error=OAuth client configuration error. Please contact support.&error_id=${errorCode}`);
       }
       
-      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled&error=${encodeURIComponent(error as string)}&error_id=${errorData.errorCode}`);
+      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled&error=${encodeURIComponent(error as string)}&error_id=${errorCode}`);
     }
 
     if (!code || !state) {
@@ -247,7 +253,7 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
   } catch (error) {
     console.error('Google OAuth callback error:', error);
     
-    // Log the error to database
+    // Log the error to database (non-blocking)
     try {
       const { OAuthErrorService } = await import('../services/oauthErrorService');
       const errorData = OAuthErrorService.extractErrorData(req, 'google');
@@ -256,7 +262,8 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
       errorData.responseData = { stack: error instanceof Error ? error.stack : undefined };
       await OAuthErrorService.logError(errorData);
     } catch (logError) {
-      console.error('Failed to log OAuth error:', logError);
+      console.error('Failed to log OAuth error (non-critical):', logError);
+      // Don't let error logging failure block the OAuth error response
     }
     
     return res.redirect(`${env.oauthErrorRedirect}?message=oauth_error&error=server_error`);
@@ -272,12 +279,18 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
     if (error) {
       console.error('Apple OAuth error:', error);
       
-      // Log the error to database
-      const { OAuthErrorService } = await import('../services/oauthErrorService');
-      const errorData = OAuthErrorService.extractErrorData(req, 'apple');
-      await OAuthErrorService.logError(errorData);
+      // Log the error to database (non-blocking)
+      let errorCode = 'unknown_error';
+      try {
+        const { OAuthErrorService } = await import('../services/oauthErrorService');
+        const errorData = OAuthErrorService.extractErrorData(req, 'apple');
+        errorCode = errorData.errorCode;
+        await OAuthErrorService.logError(errorData);
+      } catch (logError) {
+        console.error('Failed to log OAuth error (non-critical):', logError);
+      }
       
-      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled&error_id=${errorData.errorCode}`);
+      return res.redirect(`${env.oauthErrorRedirect}?message=oauth_cancelled&error_id=${errorCode}`);
     }
 
     if (!code || !state) {
@@ -339,10 +352,10 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
 
       // Create default organization
       const orgResult = await pool.query(`
-        INSERT INTO app.organizations (name, slug, is_demo, created_at, updated_at)
-        VALUES ($1, $2, FALSE, NOW(), NOW())
+        INSERT INTO app.organizations (name, is_demo, created_at, updated_at)
+        VALUES ($1, FALSE, NOW(), NOW())
         RETURNING *
-      `, [`${email.split('@')[0]}'s Organization`, `org-${user.id.substring(0, 8)}`]);
+      `, [`${email.split('@')[0]}'s Organization`]);
 
       const organization = orgResult.rows[0];
 
@@ -400,7 +413,21 @@ router.get('/apple/callback', async (req: RequestWithSession, res: Response) => 
 
   } catch (error) {
     console.error('Apple OAuth callback error:', error);
-    return res.redirect(`${env.oauthErrorRedirect}?message=oauth_error`);
+    
+    // Log the error to database (non-blocking)
+    try {
+      const { OAuthErrorService } = await import('../services/oauthErrorService');
+      const errorData = OAuthErrorService.extractErrorData(req, 'apple');
+      errorData.errorCode = 'server_error';
+      errorData.errorDescription = error instanceof Error ? error.message : String(error);
+      errorData.responseData = { stack: error instanceof Error ? error.stack : undefined };
+      await OAuthErrorService.logError(errorData);
+    } catch (logError) {
+      console.error('Failed to log OAuth error (non-critical):', logError);
+      // Don't let error logging failure block the OAuth error response
+    }
+    
+    return res.redirect(`${env.oauthErrorRedirect}?message=oauth_error&error=server_error`);
   }
 });
 
