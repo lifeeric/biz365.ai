@@ -445,10 +445,10 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // Find user
     const userResult = await db.query(`
-      SELECT id, email, password_hash, first_name, last_name, name,
+      SELECT id, email, password_hash, first_name, last_name,
              email_verified_at, created_at, last_login_at
       FROM app.users 
-      WHERE email = $1
+      WHERE email = $1 AND deleted_at IS NULL
     `, [email]);
 
     if (userResult.rows.length === 0) {
