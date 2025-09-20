@@ -170,10 +170,10 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
 
       // Create default organization for new user
       const orgResult = await pool.query(`
-        INSERT INTO app.organizations (name, slug, is_demo, created_at, updated_at)
-        VALUES ($1, $2, FALSE, NOW(), NOW())
+        INSERT INTO app.organizations (name, is_demo, created_at, updated_at)
+        VALUES ($1, FALSE, NOW(), NOW())
         RETURNING *
-      `, [`${name}'s Organization`, `org-${user.id.substring(0, 8)}`]);
+      `, [`${name}'s Organization`]);
 
       const organization = orgResult.rows[0];
 
