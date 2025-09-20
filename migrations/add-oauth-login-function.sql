@@ -75,7 +75,7 @@ BEGIN
         
         -- Create organization first
         INSERT INTO app.organizations (id, name, is_demo, created_at, updated_at)
-        VALUES (v_organization_id, COALESCE(p_first_name || ' ' || p_last_name, 'User') || '''s Organization', FALSE, NOW(), NOW());
+        VALUES (v_organization_id, COALESCE(v_first_name || ' ' || v_last_name, 'User') || '''s Organization', FALSE, NOW(), NOW());
         
         -- Create user
         INSERT INTO app.users (
