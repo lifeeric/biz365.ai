@@ -9,6 +9,9 @@ import { pool } from '../db/pg';
 import { oauthEnv } from '../config/oauthEnv';
 import { getGoogleRedirectUri, googleScope } from '../config/oauth';
 import { setSessionCookie } from '../utils/cookies';
+import { generatePKCEChallenge, generateNonce, verifyCodeChallenge, validateNonce } from '../utils/pkce';
+import { validateIDToken, GOOGLE_OIDC_CONFIG } from '../utils/oidc';
+import '../types/session';
 
 // Add error handling for missing environment variables
 if (!oauthEnv.googleClientId || !oauthEnv.googleClientSecret) {
@@ -27,25 +30,47 @@ router.get('/google', (req, res) => {
     return res.redirect(`${oauthEnv.oauthErrorRedirect}?message=oauth_not_configured&error=missing_credentials`);
   }
 
-  const state = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  try {
+    // Generate PKCE challenge
+    const pkce = generatePKCEChallenge();
+    
+    // Generate nonce for OIDC
+    const nonce = generateNonce();
+    
+    // Generate state for CSRF protection
+    const state = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 
-  const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  authUrl.searchParams.set('client_id', oauthEnv.googleClientId);
-  authUrl.searchParams.set('redirect_uri', getGoogleRedirectUri());
-  authUrl.searchParams.set('scope', googleScope);
-  authUrl.searchParams.set('response_type', 'code');
-  authUrl.searchParams.set('state', state);
-  authUrl.searchParams.set('access_type', 'offline');
-  authUrl.searchParams.set('prompt', 'consent');
-  authUrl.searchParams.set('include_granted_scopes', 'true');
+    // Store PKCE and nonce in session for verification
+    req.session = req.session || {};
+    req.session.oauthState = state;
+    req.session.codeVerifier = pkce.codeVerifier;
+    req.session.nonce = nonce;
 
-  console.log('[OAuth] Google initiation:', { 
-    clientId: oauthEnv.googleClientId.slice(-8), 
-    redirectUri: getGoogleRedirectUri(),
-    state: state.slice(0, 8) + '...'
-  });
+    const authUrl = new URL(GOOGLE_OIDC_CONFIG.authorization_endpoint);
+    authUrl.searchParams.set('client_id', oauthEnv.googleClientId);
+    authUrl.searchParams.set('redirect_uri', getGoogleRedirectUri());
+    authUrl.searchParams.set('scope', 'openid email profile');
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('state', state);
+    authUrl.searchParams.set('code_challenge', pkce.codeChallenge);
+    authUrl.searchParams.set('code_challenge_method', 'S256');
+    authUrl.searchParams.set('nonce', nonce);
+    authUrl.searchParams.set('access_type', 'offline');
+    authUrl.searchParams.set('prompt', 'consent');
 
-  return res.redirect(authUrl.toString());
+    console.log('[OAuth] Google initiation with PKCE:', { 
+      clientId: oauthEnv.googleClientId.slice(-8), 
+      redirectUri: getGoogleRedirectUri(),
+      state: state.slice(0, 8) + '...',
+      codeChallenge: pkce.codeChallenge.slice(0, 8) + '...',
+      nonce: nonce.slice(0, 8) + '...'
+    });
+
+    return res.redirect(authUrl.toString());
+  } catch (error) {
+    console.error('[OAuth] Error generating PKCE challenge:', error);
+    return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=server_error&error_description=Failed to generate PKCE challenge`);
+  }
 });
 
 // --- Google OAuth callback ---
@@ -69,8 +94,23 @@ router.get('/google/callback', async (req, res) => {
       return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=no_code&error_description=missing_authorization_code`);
     }
 
-    // Exchange code for tokens
-    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+    // Validate state parameter
+    if (!req.session?.oauthState || state !== req.session.oauthState) {
+      console.error('[OAuth] State mismatch');
+      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=state_mismatch&error_description=Invalid state parameter`);
+    }
+
+    // Get PKCE code verifier from session
+    const codeVerifier = req.session.codeVerifier;
+    const nonce = req.session.nonce;
+
+    if (!codeVerifier) {
+      console.error('[OAuth] No code verifier in session');
+      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=missing_code_verifier&error_description=PKCE code verifier not found`);
+    }
+
+    // Exchange code for tokens with PKCE
+    const tokenResponse = await fetch(GOOGLE_OIDC_CONFIG.token_endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -79,6 +119,7 @@ router.get('/google/callback', async (req, res) => {
         code,
         grant_type: 'authorization_code',
         redirect_uri: getGoogleRedirectUri(),
+        code_verifier: codeVerifier,
       }),
     });
 
@@ -91,36 +132,44 @@ router.get('/google/callback', async (req, res) => {
     const tokens = await tokenResponse.json() as {
       access_token: string;
       refresh_token?: string;
+      id_token: string;
       token_type: string;
       expires_in: number;
     };
     console.log('[OAuth] Tokens received:', { 
       hasAccessToken: !!tokens.access_token,
       hasRefreshToken: !!tokens.refresh_token,
+      hasIdToken: !!tokens.id_token,
       tokenType: tokens.token_type 
     });
 
-    // Get user info from Google
-    const userResponse = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-      headers: { Authorization: `Bearer ${tokens.access_token}` },
-    });
-
-    if (!userResponse.ok) {
-      const errorData = await userResponse.text();
-      console.error('[OAuth] User info fetch failed:', errorData);
-      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=user_info_failed&error_description=${encodeURIComponent(errorData)}`);
+    // Validate ID token using OIDC
+    let idTokenPayload;
+    try {
+      idTokenPayload = await validateIDToken(
+        tokens.id_token,
+        oauthEnv.googleClientId,
+        nonce,
+        3600 // 1 hour max age
+      );
+      console.log('[OAuth] ID token validated successfully');
+    } catch (oidcError: any) {
+      console.error('[OAuth] ID token validation failed:', oidcError);
+      return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=oidc_validation_failed&error_description=${encodeURIComponent(oidcError.message || 'ID token validation failed')}`);
     }
 
-    const profile = await userResponse.json() as {
-      id: string;
-      email: string;
-      name: string;
-      given_name?: string;
-      family_name?: string;
-      picture?: string;
-      verified_email: boolean;
+    // Extract user info from ID token
+    const profile = {
+      id: idTokenPayload.sub,
+      email: idTokenPayload.email || '',
+      name: idTokenPayload.name || '',
+      given_name: idTokenPayload.given_name || '',
+      family_name: idTokenPayload.family_name || '',
+      picture: '', // Not available in ID token, would need to fetch from userinfo
+      verified_email: idTokenPayload.email_verified || false
     };
-    console.log('[OAuth] User profile received:', { 
+
+    console.log('[OAuth] User profile from ID token:', { 
       id: profile.id, 
       email: profile.email, 
       name: profile.name,
@@ -128,7 +177,7 @@ router.get('/google/callback', async (req, res) => {
     });
 
     if (!profile.email) {
-      console.error('[OAuth] No email in profile');
+      console.error('[OAuth] No email in ID token');
       return res.redirect(`${oauthEnv.oauthErrorRedirect}?error=no_email&error_description=email_not_provided`);
     }
 
@@ -243,18 +292,27 @@ router.get('/google/callback', async (req, res) => {
       );
       console.log('[OAuth] Generated JWT token');
 
-      // Set session cookie
-      setSessionCookie(res, JWT_COOKIE_NAME, token);
-      console.log('[OAuth] Set session cookie');
+      // Set secure session cookie (no URL tokens)
+      res.cookie('biz365_session', token, {
+        httpOnly: true,
+        secure: oauthEnv.nodeEnv === 'production',
+        sameSite: 'none',
+        domain: '.biz365.ai',
+        path: '/',
+        maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+      });
+      console.log('[OAuth] Set secure session cookie');
 
-      // Redirect based on onboarding status
-      if (user.onboarding_completed) {
-        console.log('[OAuth] Redirecting to dashboard (onboarding completed)');
-        return res.redirect(`${oauthEnv.oauthSuccessRedirect}?token=${token}&user_id=${user.id}`);
-      } else {
-        console.log('[OAuth] Redirecting to onboarding');
-        return res.redirect(`${oauthEnv.oauthOnboardingRedirect}?token=${token}&user_id=${user.id}`);
+      // Clear OAuth session data
+      if (req.session) {
+        delete req.session.oauthState;
+        delete req.session.codeVerifier;
+        delete req.session.nonce;
       }
+
+      // Redirect to success page (no query params)
+      console.log('[OAuth] Redirecting to success page');
+      return res.redirect(oauthEnv.oauthSuccessRedirect);
 
     } catch (dbError: any) {
       console.error('[OAuth] Database error:', dbError);

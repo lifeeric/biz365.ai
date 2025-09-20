@@ -9,7 +9,7 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
   try {
     // Get token from Authorization header (primary) or cookies (fallback)
     const authHeader = req.headers.authorization;
-    const cookieToken = req.cookies[JWTService.getCookieName()];
+    const cookieToken = req.cookies['biz365_session'] || req.cookies[JWTService.getCookieName()];
     
     let token = null;
     
