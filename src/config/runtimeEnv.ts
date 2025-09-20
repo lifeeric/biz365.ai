@@ -89,8 +89,8 @@ const googleRedirectUri = `${apiUrl}/oauth/google/callback`;
 const appleRedirectUri = `${apiUrl}/oauth/apple/callback`;
 
 // OAuth success/error redirects
-const successRedirectApp = process.env.OAUTH_SUCCESS_REDIRECT || `${appUrl}/auth/success`;
-const successRedirectAdmin = process.env.OAUTH_ADMIN_SUCCESS_REDIRECT || `${adminUrl}/auth/success`;
+const successRedirectApp = process.env.OAUTH_SUCCESS_REDIRECT || `${appUrl}/auth/oauth/callback`;
+const successRedirectAdmin = process.env.OAUTH_ADMIN_SUCCESS_REDIRECT || `${adminUrl}/auth/oauth/callback`;
 const errorRedirect = process.env.OAUTH_ERROR_REDIRECT || `${appUrl}/auth/error`;
 
 // Trust proxy configuration
