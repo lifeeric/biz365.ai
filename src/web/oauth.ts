@@ -167,10 +167,10 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     if (!user) {
       // Create new user
       const newUserResult = await pool.query(`
-        INSERT INTO app.users (email, first_name, last_name, email_verified_at, onboarding_completed, created_at, updated_at)
-        VALUES ($1, $2, $3, NOW(), TRUE, NOW(), NOW())
+        INSERT INTO app.users (email, first_name, last_name, google_id, email_verified_at, onboarding_completed, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, NOW(), TRUE, NOW(), NOW())
         RETURNING *
-      `, [email, name.split(' ')[0] || name, name.split(' ').slice(1).join(' ') || '']);
+      `, [email, name.split(' ')[0] || name, name.split(' ').slice(1).join(' ') || '', id]);
 
       user = newUserResult.rows[0];
 
