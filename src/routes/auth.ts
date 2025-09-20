@@ -408,7 +408,7 @@ router.post('/register', async (req: Request, res: Response) => {
       userId: user.id.toString(),
       email: user.email,
       firstName: user.first_name || 'User',
-      orgId: user.name || 'default',
+      orgId: user.id.toString(), // Use user ID as orgId since user = organization
       role: 'user'
     });
 
@@ -423,7 +423,7 @@ router.post('/register', async (req: Request, res: Response) => {
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
-        name: user.name,
+        name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'User',
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
         lastLoginAt: null
@@ -476,7 +476,7 @@ router.post('/login', async (req: Request, res: Response) => {
       userId: user.id.toString(),
       email: user.email,
       firstName: user.first_name || 'User',
-      orgId: user.name || 'default',
+      orgId: user.id.toString(), // Use user ID as orgId since user = organization
       role: 'user'
     });
 
@@ -491,7 +491,7 @@ router.post('/login', async (req: Request, res: Response) => {
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
-        name: user.name,
+        name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'User',
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
         lastLoginAt: user.last_login_at
@@ -571,7 +571,7 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
       userId: user.id.toString(),
       email: user.email,
       firstName: user.first_name || 'User',
-      orgId: user.name || 'default',
+      orgId: user.id.toString(), // Use user ID as orgId since user = organization
       role: 'user'
     });
 
@@ -585,7 +585,7 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
         email: user.email,
         firstName: user.first_name,
         lastName: user.last_name,
-        name: user.name,
+        name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'User',
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
         lastLoginAt: user.last_login_at
