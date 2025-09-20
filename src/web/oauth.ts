@@ -154,36 +154,54 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     const googleUser = await userResponse.json() as { id: string; email: string; name: string; picture: string };
     const { id, email, name, picture } = googleUser;
 
+    console.log('👤 Google user data received:', { id, email, name, picture: picture ? 'present' : 'missing' });
+
     // Find or create user
+    console.log('🔍 Looking up user in database...');
     const userResult = await pool.query(`
       SELECT u.*, om.organization_id, om.role 
       FROM app.users u
       LEFT JOIN app.organization_members om ON om.user_id = u.id AND om.status = 'active'
       WHERE u.email = $1 AND u.deleted_at IS NULL
     `, [email]);
+    
+    console.log(`📊 User lookup result: ${userResult.rows.length} users found`);
 
     let user = userResult.rows[0];
 
     if (!user) {
       // Create new user
+      console.log('👤 Creating new user...');
+      const firstName = name.split(' ')[0] || name;
+      const lastName = name.split(' ').slice(1).join(' ') || '';
+      
+      console.log('📝 User data:', { email, firstName, lastName, googleId: id });
+      
       const newUserResult = await pool.query(`
         INSERT INTO app.users (email, first_name, last_name, google_id, email_verified_at, onboarding_completed, created_at, updated_at)
         VALUES ($1, $2, $3, $4, NOW(), TRUE, NOW(), NOW())
         RETURNING *
-      `, [email, name.split(' ')[0] || name, name.split(' ').slice(1).join(' ') || '', id]);
+      `, [email, firstName, lastName, id]);
 
       user = newUserResult.rows[0];
+      console.log('✅ New user created:', { id: user.id, email: user.email });
 
       // Create default organization for new user
+      console.log('🏢 Creating organization for new user...');
+      const orgName = `${name}'s Organization`;
+      console.log('📝 Organization name:', orgName);
+      
       const orgResult = await pool.query(`
         INSERT INTO app.organizations (name, is_demo, created_at, updated_at)
         VALUES ($1, FALSE, NOW(), NOW())
         RETURNING *
-      `, [`${name}'s Organization`]);
+      `, [orgName]);
 
       const organization = orgResult.rows[0];
+      console.log('✅ Organization created:', { id: organization.id, name: organization.name });
 
       // Add user as owner of organization
+      console.log('👥 Adding user to organization...');
       await pool.query(`
         INSERT INTO app.organization_members (organization_id, user_id, role, status, joined_at, created_at, updated_at)
         VALUES ($1, $2, 'owner', 'active', NOW(), NOW(), NOW())
@@ -191,9 +209,26 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
 
       user.organization_id = organization.id;
       user.role = 'owner';
+      console.log('✅ User added to organization as owner');
+    } else {
+      // Update existing user with Google ID if not set
+      console.log('👤 Existing user found:', { id: user.id, email: user.email, googleId: user.google_id });
+      if (!user.google_id) {
+        console.log('🔄 Updating existing user with Google ID...');
+        await pool.query(`
+          UPDATE app.users 
+          SET google_id = $1, updated_at = NOW()
+          WHERE id = $2
+        `, [id, user.id]);
+        user.google_id = id;
+        console.log('✅ Google ID updated for existing user');
+      } else {
+        console.log('✅ User already has Google ID');
+      }
     }
 
     // Upsert OAuth account
+    console.log('🔗 Upserting OAuth account...');
     await pool.query(`
       INSERT INTO app.oauth_accounts (user_id, provider, provider_user_id, email_at_provider, name_at_provider, avatar_url, access_token, linked_at, last_used_at, created_at, updated_at)
       VALUES ($1, 'google', $2, $3, $4, $5, $6, NOW(), NOW(), NOW(), NOW())
@@ -205,6 +240,7 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
         last_used_at = NOW(),
         updated_at = NOW()
     `, [user.id, id, email, name, picture, access_token]);
+    console.log('✅ OAuth account upserted');
 
     // Ensure OAuth users have onboarding_completed = true (they've completed signup via OAuth)
     if (!user.onboarding_completed) {
@@ -217,17 +253,22 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
     }
 
     // Generate JWT token with proper organization ID
+    console.log('🔑 Generating JWT token...');
+    const tokenPayload = { 
+      userId: user.id, 
+      email: user.email,
+      firstName: user.first_name || name.split(' ')[0] || 'User',
+      orgId: user.organization_id || user.id, // Use organization_id if available, fallback to user.id
+      role: user.role || 'owner' // OAuth users are owners of their organization
+    };
+    console.log('📝 Token payload:', tokenPayload);
+    
     const token = (jwt.sign as any)(
-      { 
-        userId: user.id, 
-        email: user.email,
-        firstName: user.first_name || name.split(' ')[0] || 'User',
-        orgId: user.organization_id || user.id, // Use organization_id if available, fallback to user.id
-        role: user.role || 'owner' // OAuth users are owners of their organization
-      },
+      tokenPayload,
       env.jwtSecret,
       { expiresIn: env.jwtExpiresIn }
     );
+    console.log('✅ JWT token generated');
 
     // Set session cookie (fallback)
     setSessionCookie(res, token);
@@ -252,21 +293,47 @@ router.get('/google/callback', async (req: RequestWithSession, res: Response) =>
 
   } catch (error) {
     console.error('Google OAuth callback error:', error);
+    console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace');
+    
+    // Determine specific error type
+    let errorCode = 'server_error';
+    let errorDescription = 'An unexpected error occurred during authentication';
+    
+    if (error instanceof Error) {
+      if (error.message.includes('duplicate key')) {
+        errorCode = 'duplicate_user';
+        errorDescription = 'User already exists with this email';
+      } else if (error.message.includes('foreign key')) {
+        errorCode = 'database_constraint';
+        errorDescription = 'Database constraint violation';
+      } else if (error.message.includes('permission denied')) {
+        errorCode = 'database_permission';
+        errorDescription = 'Database permission denied';
+      } else if (error.message.includes('connection')) {
+        errorCode = 'database_connection';
+        errorDescription = 'Database connection failed';
+      } else {
+        errorDescription = error.message;
+      }
+    }
     
     // Log the error to database (non-blocking)
     try {
       const { OAuthErrorService } = await import('../services/oauthErrorService');
       const errorData = OAuthErrorService.extractErrorData(req, 'google');
-      errorData.errorCode = 'server_error';
-      errorData.errorDescription = error instanceof Error ? error.message : String(error);
-      errorData.responseData = { stack: error instanceof Error ? error.stack : undefined };
+      errorData.errorCode = errorCode;
+      errorData.errorDescription = errorDescription;
+      errorData.responseData = { 
+        stack: error instanceof Error ? error.stack : undefined,
+        message: error instanceof Error ? error.message : String(error)
+      };
       await OAuthErrorService.logError(errorData);
     } catch (logError) {
       console.error('Failed to log OAuth error (non-critical):', logError);
       // Don't let error logging failure block the OAuth error response
     }
     
-    return res.redirect(`${env.oauthErrorRedirect}?message=oauth_error&error=server_error`);
+    return res.redirect(`${env.oauthErrorRedirect}?message=oauth_error&error=${errorCode}&description=${encodeURIComponent(errorDescription)}`);
   }
 });
 
