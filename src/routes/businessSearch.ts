@@ -11,18 +11,23 @@ const router = Router();
 router.post('/search', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { query } = req.body;
+    console.log('Business search request:', { query, userId: req.user?.id });
 
     if (!query || typeof query !== 'string' || query.trim().length < 2) {
+      console.log('Invalid query:', query);
       return res.status(400).json({ 
         error: 'Query is required and must be at least 2 characters long' 
       });
     }
 
     if (!runtimeEnv.googleMapsApiKey) {
+      console.log('Google Maps API key not configured');
       return res.status(500).json({ 
         error: 'Google Maps API key not configured' 
       });
     }
+
+    console.log('Searching Google Places API for:', query);
 
     // Call Google Places API Text Search
     const placesResponse = await fetch(
@@ -34,8 +39,10 @@ router.post('/search', authenticateToken, async (req: Request, res: Response) =>
     }
 
     const placesData = await placesResponse.json();
+    console.log('Google Places API response:', { status: placesData.status, resultCount: placesData.results?.length || 0 });
 
     if (placesData.status !== 'OK' && placesData.status !== 'ZERO_RESULTS') {
+      console.error('Google Places API error:', placesData);
       throw new Error(`Google Places API error: ${placesData.status} - ${placesData.error_message || 'Unknown error'}`);
     }
 
