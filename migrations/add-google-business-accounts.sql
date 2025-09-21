@@ -25,6 +25,9 @@ ON app.google_business_accounts(token_expires_at);
 -- Add RLS policies
 ALTER TABLE app.google_business_accounts ENABLE ROW LEVEL SECURITY;
 
+-- Drop existing policy if it exists
+DROP POLICY IF EXISTS google_business_accounts_org_policy ON app.google_business_accounts;
+
 -- Policy: Users can only access their organization's Google Business accounts
 CREATE POLICY google_business_accounts_org_policy ON app.google_business_accounts
     FOR ALL
