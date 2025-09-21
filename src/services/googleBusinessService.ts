@@ -76,7 +76,7 @@ export class GoogleBusinessService {
       response_type: 'code',
       access_type: 'offline',
       prompt: 'consent',
-      state: organizationId, // Use organization ID as state
+      state: `business_${organizationId}`, // Prefix with 'business_' to identify Google Business OAuth
     });
 
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;

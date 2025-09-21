@@ -35,7 +35,7 @@ router.get('/connect', authenticateToken, async (req: Request, res: Response) =>
 
 /**
  * Handle Google Business Profile OAuth callback
- * GET /oauth/google-business/callback
+ * GET /oauth/google/callback?type=business
  */
 router.get('/callback', async (req: Request, res: Response) => {
   try {

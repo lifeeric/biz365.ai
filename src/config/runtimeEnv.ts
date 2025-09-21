@@ -106,7 +106,7 @@ const errorRedirect = process.env.OAUTH_ERROR_REDIRECT || `${appUrl}/auth/error`
 // Google Business Profile OAuth (separate from user OAuth)
 const googleBusinessClientId = process.env.GOOGLE_BUSINESS_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '';
 const googleBusinessClientSecret = process.env.GOOGLE_BUSINESS_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET || '';
-const googleBusinessRedirectUri = process.env.GOOGLE_BUSINESS_REDIRECT_URI || `${apiUrl}/oauth/google-business/callback`;
+const googleBusinessRedirectUri = process.env.GOOGLE_BUSINESS_REDIRECT_URI || `${apiUrl}/oauth/google/callback`;
 const googleBusinessScopes = process.env.GOOGLE_BUSINESS_SCOPES || 'https://www.googleapis.com/auth/business.manage';
 
 // Google Business Profile APIs

@@ -52,7 +52,7 @@ services:
       # Google Business Profile OAuth
       - GOOGLE_BUSINESS_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
       - GOOGLE_BUSINESS_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-      - GOOGLE_BUSINESS_REDIRECT_URI=https://api.biz365.ai/oauth/google-business/callback
+      - GOOGLE_BUSINESS_REDIRECT_URI=https://api.biz365.ai/oauth/google/callback
       - GOOGLE_BUSINESS_SCOPES=https://www.googleapis.com/auth/business.manage
       # Cookie Configuration
       - COOKIE_SECURE=true

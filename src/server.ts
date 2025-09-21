@@ -180,7 +180,6 @@ app.options('/oauth/*', (req, res) => {
 
 // OAuth routes AFTER CORS middleware
 app.use('/oauth', oauth);
-app.use('/oauth/google-business', googleBusinessRoutes); // Google Business OAuth callback
 
 // Apply rate limiting to all routes
 app.use(rateLimiter);

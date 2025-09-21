@@ -12,6 +12,7 @@ import { setAuthCookie } from '../utils/cookies';
 import { generatePKCEChallenge, generateNonce, verifyCodeChallenge, validateNonce } from '../utils/pkce';
 import { validateIDToken, GOOGLE_OIDC_CONFIG } from '../utils/oidc';
 import { JWTService } from '../lib/jwt';
+import { GoogleBusinessService } from '../services/googleBusinessService';
 import '../types/session';
 
 // Add error handling for missing environment variables
@@ -109,7 +110,34 @@ router.get('/google/callback', async (req, res) => {
       return res.redirect(`${runtimeEnv.errorRedirect}?error=no_code&error_description=missing_authorization_code&correlation_id=${correlationId}`);
     }
 
-    // Validate state parameter
+    // Check if this is a Google Business OAuth request
+    if (state && state.startsWith('business_')) {
+      console.log(`[OAuth] Google Business OAuth callback received [${correlationId}]`);
+      
+      const organizationId = state.replace('business_', '');
+      
+      try {
+        // Exchange code for Google Business tokens
+        await GoogleBusinessService.exchangeCodeForToken(code, organizationId);
+        
+        console.log(`[OAuth] Google Business OAuth successful [${correlationId}] for org: ${organizationId}`);
+        
+        // Redirect to dashboard with success message
+        return res.redirect(`${runtimeEnv.appUrl}/dashboard?google_business_connected=true`);
+      } catch (error) {
+        console.error(`[OAuth] Google Business OAuth error [${correlationId}]:`, error);
+        
+        // Log structured error
+        await pool.query(`
+          INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, additional_data)
+          VALUES ($1, NOW(), 'google_business_oauth_error', $2, $3, 'GET', $4, $5, $6)
+        `, [correlationId, error instanceof Error ? error.message : String(error), req.path, req.get('User-Agent'), req.ip, JSON.stringify({provider: 'google_business', organizationId})]);
+        
+        return res.redirect(`${runtimeEnv.appUrl}/dashboard?error=google_business_connection_failed`);
+      }
+    }
+
+    // Validate state parameter for regular Google OAuth
     if (!req.session?.oauthState || state !== req.session.oauthState) {
       console.error(`[OAuth] State mismatch [${correlationId}]`);
       
