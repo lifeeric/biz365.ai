@@ -103,6 +103,26 @@ console.log('OAuth Redirect URLs:', {
 const successRedirectAdmin = process.env.OAUTH_ADMIN_SUCCESS_REDIRECT || `${adminUrl}/auth/oauth/callback`;
 const errorRedirect = process.env.OAUTH_ERROR_REDIRECT || `${appUrl}/auth/error`;
 
+// Google Business Profile OAuth (separate from user OAuth)
+const googleBusinessClientId = process.env.GOOGLE_OAUTH_CLIENT_ID || '';
+const googleBusinessClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET || '';
+const googleBusinessRedirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI || `${apiUrl}/oauth/google-business/callback`;
+const googleBusinessScopes = process.env.GOOGLE_REQUIRED_SCOPES || 'https://www.googleapis.com/auth/business.manage';
+
+// Google Business Profile APIs
+const gbpAccountMgmtApi = process.env.GBP_ACCOUNT_MGMT_API || 'https://mybusinessaccountmanagement.googleapis.com/v1';
+const gbpBusinessInfoApi = process.env.GBP_BUSINESS_INFO_API || 'https://mybusinessbusinessinformation.googleapis.com/v1';
+const gbpPerformanceApi = process.env.GBP_PERFORMANCE_API || 'https://businessprofileperformance.googleapis.com/v1';
+const gbpVerificationsApi = process.env.GBP_VERIFICATIONS_API || 'https://mybusinessverifications.googleapis.com/v1';
+
+// Pub/Sub for real-time updates
+const gcpProjectId = process.env.GCP_PROJECT_ID || '';
+const pubsubReviewsTopic = process.env.PUBSUB_REVIEWS_TOPIC || '';
+const webhookPublicUrl = process.env.WEBHOOK_PUBLIC_URL || `${apiUrl}/webhooks/google/gbp`;
+
+// Maps API
+const googleMapsApiKey = process.env.GOOGLE_MAPS_API_KEY || '';
+
 // Trust proxy configuration
 const trustProxy = getBoolean(process.env.TRUST_PROXY, isProd);
 
@@ -131,6 +151,26 @@ export const runtimeEnv = {
   successRedirectApp: finalSuccessRedirectApp, // Force correct redirect URL
   successRedirectAdmin,
   errorRedirect,
+  
+  // Google Business Profile OAuth
+  googleBusinessClientId,
+  googleBusinessClientSecret,
+  googleBusinessRedirectUri,
+  googleBusinessScopes,
+  
+  // Google Business Profile APIs
+  gbpAccountMgmtApi,
+  gbpBusinessInfoApi,
+  gbpPerformanceApi,
+  gbpVerificationsApi,
+  
+  // Pub/Sub
+  gcpProjectId,
+  pubsubReviewsTopic,
+  webhookPublicUrl,
+  
+  // Maps
+  googleMapsApiKey,
   
   // Server
   trustProxy,
