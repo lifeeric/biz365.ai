@@ -2,6 +2,7 @@ import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { Strategy as AppleStrategy } from 'passport-apple';
 import { oauthConfig } from '../config/oauth';
+import { runtimeEnv } from '../config/runtimeEnv';
 import Database from '../lib/database';
 import { JWTService } from '../lib/jwt';
 
@@ -131,6 +132,17 @@ if (oauthConfig.google.clientID && oauthConfig.google.clientSecret) {
     clientSecret: oauthConfig.google.clientSecret ? 'present' : 'missing'
   });
 }
+
+// Google Business Profile OAuth Configuration Debug
+console.log('🔍 Google Business Profile OAuth - Configuration loaded:', {
+  clientID: runtimeEnv.googleBusinessClientId ? 'present' : 'missing',
+  clientSecret: runtimeEnv.googleBusinessClientSecret ? 'present' : 'missing',
+  redirectURI: runtimeEnv.googleBusinessRedirectUri ? 'present' : 'missing',
+  scopes: runtimeEnv.googleBusinessScopes ? 'present' : 'missing',
+  clientID_value: runtimeEnv.googleBusinessClientId || 'undefined',
+  redirectURI_value: runtimeEnv.googleBusinessRedirectUri || 'undefined',
+  scopes_value: runtimeEnv.googleBusinessScopes || 'undefined'
+});
 
 // Apple OAuth Strategy
 if (oauthConfig.apple.clientID && oauthConfig.apple.teamID && oauthConfig.apple.keyID && oauthConfig.apple.privateKey) {
