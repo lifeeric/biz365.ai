@@ -15,6 +15,11 @@ services:
       - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
       - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
       - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback
+      # Google Business Profile OAuth
+      - GOOGLE_BUSINESS_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
+      - GOOGLE_BUSINESS_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GOOGLE_BUSINESS_REDIRECT_URI=https://api.biz365.ai/oauth/google-business/callback
+      - GOOGLE_BUSINESS_SCOPES=https://www.googleapis.com/auth/business.manage
       
       # Additional OAuth Environment Variables
       - API_BASE_URL=https://api.biz365.ai
