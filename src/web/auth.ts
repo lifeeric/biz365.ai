@@ -230,7 +230,8 @@ router.post('/verify-otp', strictRateLimiter(30, 5 * 60 * 1000), async (req, res
         lastName: user.last_name,
         organizationId
       },
-      token
+      token,
+      redirectTo: '/onboarding/step1' // Frontend should redirect to onboarding
     });
 
   } catch (error) {

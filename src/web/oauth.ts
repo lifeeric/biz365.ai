@@ -230,7 +230,7 @@ router.get('/google/callback', async (req, res) => {
       
       // Direct user lookup instead of using problematic function
       const existingUserResult = await pool.query(`
-        SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.created_at, u.updated_at
+        SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.onboarding_completed, u.created_at, u.updated_at
         FROM app.users u
         WHERE u.email = $1 AND u.deleted_at IS NULL
       `, [profile.email]);
@@ -285,7 +285,7 @@ router.get('/google/callback', async (req, res) => {
         
         // Get the created user
         const newUserResult = await pool.query(`
-          SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.created_at, u.updated_at
+          SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.onboarding_completed, u.created_at, u.updated_at
           FROM app.users u
           WHERE u.id = $1
         `, [userId]);
@@ -344,7 +344,7 @@ router.get('/google/callback', async (req, res) => {
         try {
           // Try to find the existing user and proceed with login
           const existingUserResult = await pool.query(`
-            SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.created_at, u.updated_at
+            SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.onboarding_completed, u.created_at, u.updated_at
             FROM app.users u
             WHERE u.email = $1 AND u.deleted_at IS NULL
           `, [profile.email]);
@@ -418,8 +418,20 @@ router.get('/google/callback', async (req, res) => {
         delete req.session.nonce;
       }
 
-      // Redirect to success page (no query params)
-      console.log('[OAuth] Redirecting to success page');
+      // Check if user needs onboarding (new users)
+      console.log(`[OAuth] Checking onboarding status for user: ${user.email} [${correlationId}]`);
+      
+      // For new users created via OAuth, they need onboarding
+      // We can detect this by checking if the user was just created (no onboarding_completed flag)
+      const isNewUser = !user.onboarding_completed;
+      
+      if (isNewUser) {
+        console.log(`[OAuth] New user detected - redirecting to onboarding [${correlationId}]`);
+        return res.redirect(`${runtimeEnv.successRedirectApp}/onboarding/step1`);
+      }
+
+      // Redirect to success page for existing users
+      console.log(`[OAuth] Existing user - redirecting to dashboard [${correlationId}]`);
       return res.redirect(runtimeEnv.successRedirectApp);
     } else {
       console.error(`[OAuth] No user found after processing [${correlationId}]`);

@@ -340,7 +340,8 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
           countryCode: user.country_code,
           emailVerified: !!user.email_verified_at,
           createdAt: user.created_at,
-        }
+        },
+        redirectTo: '/onboarding/step1' // Frontend should redirect new users to onboarding
       });
     }
     
