@@ -526,6 +526,16 @@ router.get('/.well-known/openid-configuration', (req, res) => {
   });
 });
 
+// --- Deployment test endpoint ---
+router.get('/deployment-test', (req, res) => {
+  res.json({
+    timestamp: new Date().toISOString(),
+    deploymentMarker: 'Deployment test - ' + new Date().toISOString(),
+    successRedirect: runtimeEnv.successRedirectApp,
+    codeVersion: 'v2.1.0'
+  });
+});
+
 // --- OAuth status endpoint ---
 router.get('/status', async (req, res) => {
   try {
