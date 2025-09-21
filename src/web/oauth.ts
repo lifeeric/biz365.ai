@@ -425,12 +425,12 @@ router.get('/google/callback', async (req, res) => {
       
       if (needsOnboarding) {
         console.log(`[OAuth] User needs onboarding - redirecting to step 1 [${correlationId}]`);
-        return res.redirect(`${runtimeEnv.successRedirectApp}/auth/oauth/callback?redirect=/onboarding/step1`);
+        return res.redirect(`${runtimeEnv.successRedirectApp}?redirect=/onboarding/step1`);
       }
 
       // Redirect to dashboard for users who have completed onboarding
       console.log(`[OAuth] User onboarding complete - redirecting to dashboard [${correlationId}]`);
-      return res.redirect(`${runtimeEnv.successRedirectApp}/auth/oauth/callback?redirect=/dashboard`);
+      return res.redirect(`${runtimeEnv.successRedirectApp}?redirect=/dashboard`);
     } else {
       console.error(`[OAuth] No user found after processing [${correlationId}]`);
       return res.redirect(`${runtimeEnv.errorRedirect}?error=no_user&error_description=No user found after OAuth processing&correlation_id=${correlationId}`);
