@@ -394,17 +394,15 @@ router.get('/google/callback', async (req, res) => {
     if (user) {
       console.log(`[OAuth] Generating JWT for user: ${user.email} [${correlationId}]`);
       
-      // Generate JWT token
-      const token = jwt.sign(
-        {
-          userId: user.id,
-          email: user.email,
-          orgId: user.organization_id || user.id,
-          role: 'owner'
-        },
-        process.env.JWT_SECRET as jwt.Secret,
-        { expiresIn: process.env.JWT_EXPIRES_IN as any || '7d' }
-      );
+      // Generate JWT token using standardized service
+      const token = JWTService.generateToken({
+        userId: user.id,
+        email: user.email,
+        firstName: user.first_name || '',
+        lastName: user.last_name || '',
+        orgId: user.organization_id || user.id,
+        role: 'owner'
+      });
       console.log('[OAuth] Generated JWT token');
 
       // Set secure session cookie using standardized helper
@@ -531,13 +529,27 @@ router.get('/.well-known/openid-configuration', (req, res) => {
 // --- OAuth status endpoint ---
 router.get('/status', async (req, res) => {
   try {
-    const token = req.cookies[JWTService.getCookieName()] || req.headers.authorization?.replace('Bearer ', '');
+    const cookieName = JWTService.getCookieName();
+    const token = req.cookies[cookieName] || req.headers.authorization?.replace('Bearer ', '');
+    
+    console.log('[OAuth Status] Cookie name:', cookieName);
+    console.log('[OAuth Status] Available cookies:', Object.keys(req.cookies));
+    console.log('[OAuth Status] Token found:', !!token);
     
     if (!token) {
+      console.log('[OAuth Status] No token found - returning unauthenticated');
       return res.json({ authenticated: false });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as any;
+    console.log('[OAuth Status] Verifying token...');
+    let decoded;
+    try {
+      decoded = JWTService.verifyToken(token);
+      console.log('[OAuth Status] Token verified successfully, userId:', decoded.userId);
+    } catch (jwtError) {
+      console.log('[OAuth Status] JWT verification failed:', jwtError);
+      return res.json({ authenticated: false, error: 'Invalid token' });
+    }
     
     // Get user with OAuth accounts
     const userResult = await pool.query(`
