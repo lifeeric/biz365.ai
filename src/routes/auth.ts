@@ -446,7 +446,7 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // Find user
     const userResult = await db.query(`
-      SELECT id, email, password_hash, first_name, last_name,
+      SELECT id, email, password_hash, google_id, first_name, last_name,
              email_verified_at, created_at, last_login_at
       FROM app.users 
       WHERE email = $1 AND deleted_at IS NULL
@@ -457,6 +457,22 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     const user = userResult.rows[0];
+
+    // Check if user signed up via Google OAuth (no password)
+    if (user.google_id && !user.password_hash) {
+      return res.status(400).json({ 
+        error: 'This account was created with Google. Please use "Continue with Google" to sign in.',
+        auth_method: 'google'
+      });
+    }
+
+    // Check if user has no password set (shouldn't happen but safety check)
+    if (!user.password_hash) {
+      return res.status(400).json({ 
+        error: 'No password set for this account. Please reset your password or use Google sign-in.',
+        auth_method: 'none'
+      });
+    }
 
     // Verify password
     const isValidPassword = await PasswordService.comparePassword(password, user.password_hash);
