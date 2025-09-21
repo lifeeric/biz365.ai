@@ -58,9 +58,6 @@ app.use(session({
 app.use(passport.initialize());
 app.use(passport.session());
 
-// OAuth routes BEFORE CORS to bypass CORS restrictions
-app.use('/oauth', oauth);
-
 // CORS logging middleware
 app.use((req, _res, next) => {
   // one-time boot log is elsewhere; here we log each preflight for /auth/*
@@ -158,6 +155,28 @@ app.options('/api/*', (req, res) => {
     return res.status(403).send('CORS: origin not allowed');
   }
 });
+
+// Add CORS handling for OAuth routes
+app.options('/oauth/*', (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const ok = runtimeEnv.allowedOrigins.includes(origin);
+  if (ok) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cookie, X-Requested-With',
+      'Vary': 'Origin',
+    });
+    return res.sendStatus(204);
+  } else {
+    console.warn('[CORS-BLOCKED-OAUTH-OPTIONS]', { origin, allowlist: runtimeEnv.allowedOrigins });
+    return res.status(403).send('CORS: origin not allowed');
+  }
+});
+
+// OAuth routes AFTER CORS middleware
+app.use('/oauth', oauth);
 
 // Apply rate limiting to all routes
 app.use(rateLimiter);
