@@ -15,6 +15,7 @@ import onboardingRoutes from './routes/onboarding';
 import onboardingTestRoutes from './routes/onboarding-test';
 import onboardingMultiUserRoutes from './routes/onboarding-multi-user';
 import onboardingMultiRoutes from './routes/onboarding-multi';
+import onboardingPublicRoutes from './routes/onboarding-public';
 import demoRoutes from './routes/demo';
 import reviewsRoutes from './routes/reviews';
 import posRoutes from './routes/pos';
@@ -240,8 +241,9 @@ app.use('/auth', authRoutes);
 app.use('/api/profile', profileRoutes); // Profile management
 app.use('/onboarding', onboardingRoutes);
 app.use('/onboarding-test', onboardingTestRoutes); // Test version without auth
-app.use('/onboarding-multi', onboardingMultiUserRoutes); // Multi-user version
+app.use('/onboarding-multi-user', onboardingMultiUserRoutes); // Multi-user version (no auth)
 app.use('/onboarding-multi', onboardingMultiRoutes); // New authenticated version
+app.use('/onboarding-public', onboardingPublicRoutes); // Public version (no auth, email-based)
 app.use('/demo', demoRoutes); // Demo management
 app.use('/reviews', reviewsRoutes); // Reviews management
 app.use('/pos', posRoutes); // POS integration management
