@@ -583,6 +583,7 @@ router.get('/status', async (req, res) => {
 
     res.json({
       authenticated: true,
+      token: token, // Include the JWT token for frontend to store in localStorage
       user: {
         id: user.id,
         email: user.email,
