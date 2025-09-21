@@ -50,7 +50,7 @@ const adminUrl = process.env.ADMIN_URL || process.env.PUBLIC_ADMIN_URL ||
 
 // CORS origins - single source of truth
 const corsOrigins = (() => {
-  const envOrigins = parseCors(process.env.CORS_ALLOWED_ORIGINS || process.env.FRONTEND_ORIGINS || process.env.FRONTEND_URLS);
+  const envOrigins = parseCors(process.env.CORS_ALLOWED_ORIGINS || process.env.CORS_ORIGIN || process.env.FRONTEND_ORIGINS || process.env.FRONTEND_URLS);
   
   if (envOrigins.length > 0) {
     return envOrigins;
