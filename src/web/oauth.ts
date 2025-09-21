@@ -274,7 +274,7 @@ router.get('/google/callback', async (req, res) => {
             organization_id, email_verified_at, onboarding_completed,
             created_at, updated_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, NOW(), TRUE, NOW(), NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, NOW(), NOW())
         `, [userId, profile.email, firstName, lastName, profile.id, organizationId]);
         
         // Create organization membership
@@ -418,18 +418,18 @@ router.get('/google/callback', async (req, res) => {
 
       // Check if user needs onboarding (new users)
       console.log(`[OAuth] Checking onboarding status for user: ${user.email} [${correlationId}]`);
+      console.log(`[OAuth] User onboarding_completed status: ${user.onboarding_completed} [${correlationId}]`);
       
-      // For new users created via OAuth, they need onboarding
-      // We can detect this by checking if the user was just created (no onboarding_completed flag)
-      const isNewUser = !user.onboarding_completed;
+      // Check if user needs onboarding (new users or users who haven't completed onboarding)
+      const needsOnboarding = !user.onboarding_completed;
       
-      if (isNewUser) {
-        console.log(`[OAuth] New user detected - redirecting to onboarding [${correlationId}]`);
+      if (needsOnboarding) {
+        console.log(`[OAuth] User needs onboarding - redirecting to step 1 [${correlationId}]`);
         return res.redirect(`${runtimeEnv.successRedirectApp}/onboarding/step1`);
       }
 
-      // Redirect to success page for existing users
-      console.log(`[OAuth] Existing user - redirecting to dashboard [${correlationId}]`);
+      // Redirect to dashboard for users who have completed onboarding
+      console.log(`[OAuth] User onboarding complete - redirecting to dashboard [${correlationId}]`);
       return res.redirect(runtimeEnv.successRedirectApp);
     } else {
       console.error(`[OAuth] No user found after processing [${correlationId}]`);
