@@ -23,6 +23,7 @@ import nfcRoutes from './routes/nfc';
 import biztagRoutes from './routes/biztag';
 import billingRoutes from './routes/billing';
 import googleBusinessRoutes from './routes/googleBusiness';
+import businessSearchRoutes from './routes/businessSearch';
 import webhookRoutes from './routes/webhooks';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
@@ -253,6 +254,7 @@ app.use('/nfc', nfcRoutes); // NFC tag management
 app.use('/api/biztag', biztagRoutes); // BizTag configuration
 app.use('/api/billing', billingRoutes); // Billing and subscription management
 app.use('/api/google-business', googleBusinessRoutes); // Google Business Profile integration
+app.use('/api/business', businessSearchRoutes); // Business search using Google Places API
 app.use('/webhooks', webhookRoutes); // Webhook handlers
 app.use('/api/refresh-token', refreshTokenRoutes); // Refresh token management
 app.use('/', redirect); // /r/:uid lives here
