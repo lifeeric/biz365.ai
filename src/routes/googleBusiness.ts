@@ -261,6 +261,202 @@ router.post('/reviews/:reviewId/respond', authenticateToken, async (req: Request
 });
 
 /**
+ * Get business performance metrics
+ * GET /api/google-business/performance?accountId=xxx&locationId=xxx&dateRange=week
+ */
+router.get('/performance', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { accountId, locationId, dateRange = 'week' } = req.query;
+    
+    if (!organizationId || !accountId || !locationId) {
+      return res.status(400).json({ error: 'Organization ID, Account ID, and Location ID are required' });
+    }
+
+    const metrics = await GoogleBusinessService.getPerformanceMetrics(
+      organizationId, 
+      accountId as string, 
+      locationId as string, 
+      dateRange as string
+    );
+    
+    res.json({
+      success: true,
+      metrics
+    });
+  } catch (error) {
+    console.error('Google Business performance error:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch performance metrics',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Get business verification status
+ * GET /api/google-business/verification?accountId=xxx&locationId=xxx
+ */
+router.get('/verification', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { accountId, locationId } = req.query;
+    
+    if (!organizationId || !accountId || !locationId) {
+      return res.status(400).json({ error: 'Organization ID, Account ID, and Location ID are required' });
+    }
+
+    const verification = await GoogleBusinessService.getVerificationStatus(
+      organizationId, 
+      accountId as string, 
+      locationId as string
+    );
+    
+    res.json({
+      success: true,
+      verification
+    });
+  } catch (error) {
+    console.error('Google Business verification error:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch verification status',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Get business insights
+ * GET /api/google-business/insights?accountId=xxx&locationId=xxx&dateRange=week
+ */
+router.get('/insights', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { accountId, locationId, dateRange = 'week' } = req.query;
+    
+    if (!organizationId || !accountId || !locationId) {
+      return res.status(400).json({ error: 'Organization ID, Account ID, and Location ID are required' });
+    }
+
+    const insights = await GoogleBusinessService.getBusinessInsights(
+      organizationId, 
+      accountId as string, 
+      locationId as string, 
+      dateRange as string
+    );
+    
+    res.json({
+      success: true,
+      insights
+    });
+  } catch (error) {
+    console.error('Google Business insights error:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch business insights',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Update business information
+ * PATCH /api/google-business/info?accountId=xxx&locationId=xxx
+ */
+router.patch('/info', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { accountId, locationId } = req.query;
+    const updates = req.body;
+    
+    if (!organizationId || !accountId || !locationId) {
+      return res.status(400).json({ error: 'Organization ID, Account ID, and Location ID are required' });
+    }
+
+    await GoogleBusinessService.updateBusinessInfo(
+      organizationId, 
+      accountId as string, 
+      locationId as string, 
+      updates
+    );
+    
+    res.json({
+      success: true,
+      message: 'Business information updated successfully'
+    });
+  } catch (error) {
+    console.error('Google Business update info error:', error);
+    res.status(500).json({ 
+      error: 'Failed to update business information',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Get location details with Maps integration
+ * GET /api/google-business/location-details?accountId=xxx&locationId=xxx
+ */
+router.get('/location-details', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { accountId, locationId } = req.query;
+    
+    if (!organizationId || !accountId || !locationId) {
+      return res.status(400).json({ error: 'Organization ID, Account ID, and Location ID are required' });
+    }
+
+    const locationDetails = await GoogleBusinessService.getLocationDetails(
+      organizationId, 
+      accountId as string, 
+      locationId as string
+    );
+    
+    res.json({
+      success: true,
+      location: locationDetails
+    });
+  } catch (error) {
+    console.error('Google Business location details error:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch location details',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Setup webhook for real-time updates
+ * POST /api/google-business/webhook?accountId=xxx&locationId=xxx
+ */
+router.post('/webhook', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { accountId, locationId } = req.query;
+    
+    if (!organizationId || !accountId || !locationId) {
+      return res.status(400).json({ error: 'Organization ID, Account ID, and Location ID are required' });
+    }
+
+    await GoogleBusinessService.setupWebhook(
+      organizationId, 
+      accountId as string, 
+      locationId as string
+    );
+    
+    res.json({
+      success: true,
+      message: 'Webhook setup successfully'
+    });
+  } catch (error) {
+    console.error('Google Business webhook setup error:', error);
+    res.status(500).json({ 
+      error: 'Failed to setup webhook',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
  * Disconnect Google Business account
  * DELETE /api/google-business/disconnect
  */

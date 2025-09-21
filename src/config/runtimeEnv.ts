@@ -115,13 +115,16 @@ const gbpBusinessInfoApi = process.env.GBP_BUSINESS_INFO_API || 'https://mybusin
 const gbpPerformanceApi = process.env.GBP_PERFORMANCE_API || 'https://businessprofileperformance.googleapis.com/v1';
 const gbpVerificationsApi = process.env.GBP_VERIFICATIONS_API || 'https://mybusinessverifications.googleapis.com/v1';
 
-// Pub/Sub for real-time updates
+// Google Cloud Platform Configuration
 const gcpProjectId = process.env.GCP_PROJECT_ID || '';
-const pubsubReviewsTopic = process.env.PUBSUB_REVIEWS_TOPIC || '';
-const webhookPublicUrl = process.env.WEBHOOK_PUBLIC_URL || `${apiUrl}/webhooks/google/gbp`;
-
-// Maps API
 const googleMapsApiKey = process.env.GOOGLE_MAPS_API_KEY || '';
+
+// Pub/Sub Configuration for Real-time Updates
+const pubsubReviewsTopic = process.env.PUBSUB_REVIEWS_TOPIC || '';
+const pubsubReviewsSubscription = process.env.PUBSUB_REVIEWS_SUBSCRIPTION || '';
+const webhookPublicUrl = process.env.WEBHOOK_PUBLIC_URL || '';
+const webhookAudience = process.env.WEBHOOK_AUDIENCE || '';
+const pubsubPushServiceAccount = process.env.PUBSUB_PUSH_SERVICE_ACCOUNT || '';
 
 // Trust proxy configuration
 const trustProxy = getBoolean(process.env.TRUST_PROXY, isProd);
@@ -167,7 +170,10 @@ export const runtimeEnv = {
   // Pub/Sub
   gcpProjectId,
   pubsubReviewsTopic,
+  pubsubReviewsSubscription,
   webhookPublicUrl,
+  webhookAudience,
+  pubsubPushServiceAccount,
   
   // Maps
   googleMapsApiKey,

@@ -360,6 +360,178 @@ export class GoogleBusinessService {
   }
 
   /**
+   * Get business performance metrics
+   */
+  static async getPerformanceMetrics(organizationId: string, accountId: string, locationId: string, dateRange: string = 'week'): Promise<any> {
+    const accessToken = await this.getValidAccessToken(organizationId);
+    
+    const response = await fetch(
+      `${runtimeEnv.gbpPerformanceApi}/accounts/${accountId}/locations/${locationId}/reportInsights`,
+      {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch performance metrics: ${response.statusText}`);
+    }
+
+    return await response.json();
+  }
+
+  /**
+   * Get business verification status
+   */
+  static async getVerificationStatus(organizationId: string, accountId: string, locationId: string): Promise<any> {
+    const accessToken = await this.getValidAccessToken(organizationId);
+    
+    const response = await fetch(
+      `${runtimeEnv.gbpVerificationsApi}/accounts/${accountId}/locations/${locationId}/verifications`,
+      {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch verification status: ${response.statusText}`);
+    }
+
+    return await response.json();
+  }
+
+  /**
+   * Update business information
+   */
+  static async updateBusinessInfo(
+    organizationId: string, 
+    accountId: string, 
+    locationId: string, 
+    updates: any
+  ): Promise<void> {
+    const accessToken = await this.getValidAccessToken(organizationId);
+    
+    const response = await fetch(
+      `${runtimeEnv.gbpBusinessInfoApi}/accounts/${accountId}/locations/${locationId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(updates),
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Failed to update business info: ${response.statusText}`);
+    }
+  }
+
+  /**
+   * Get business insights and analytics
+   */
+  static async getBusinessInsights(
+    organizationId: string, 
+    accountId: string, 
+    locationId: string, 
+    dateRange: string = 'week'
+  ): Promise<any> {
+    const accessToken = await this.getValidAccessToken(organizationId);
+    
+    const response = await fetch(
+      `${runtimeEnv.gbpPerformanceApi}/accounts/${accountId}/locations/${locationId}/reportInsights?dateRange=${dateRange}`,
+      {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch business insights: ${response.statusText}`);
+    }
+
+    return await response.json();
+  }
+
+  /**
+   * Get location details with Maps integration
+   */
+  static async getLocationDetails(organizationId: string, accountId: string, locationId: string): Promise<any> {
+    const accessToken = await this.getValidAccessToken(organizationId);
+    
+    const response = await fetch(
+      `${runtimeEnv.gbpBusinessInfoApi}/accounts/${accountId}/locations/${locationId}`,
+      {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch location details: ${response.statusText}`);
+    }
+
+    const locationData = await response.json();
+    
+    // If we have Google Maps API key, enhance with Maps data
+    if (runtimeEnv.googleMapsApiKey && locationData.address) {
+      try {
+        const mapsResponse = await fetch(
+          `https://maps.googleapis.com/maps/api/place/details/json?place_id=${locationData.googlePlaceId}&fields=geometry,photos,reviews&key=${runtimeEnv.googleMapsApiKey}`
+        );
+        
+        if (mapsResponse.ok) {
+          const mapsData = await mapsResponse.json();
+          locationData.mapsData = mapsData.result;
+        }
+      } catch (error) {
+        console.warn('Failed to fetch Maps data:', error);
+      }
+    }
+
+    return locationData;
+  }
+
+  /**
+   * Set up Pub/Sub webhook for real-time updates
+   */
+  static async setupWebhook(organizationId: string, accountId: string, locationId: string): Promise<void> {
+    const accessToken = await this.getValidAccessToken(organizationId);
+    
+    const webhookConfig = {
+      topic: runtimeEnv.pubsubReviewsTopic,
+      serviceAccount: runtimeEnv.pubsubPushServiceAccount,
+      webhookUrl: `${runtimeEnv.webhookPublicUrl}/${organizationId}`,
+    };
+
+    const response = await fetch(
+      `${runtimeEnv.gbpBusinessInfoApi}/accounts/${accountId}/locations/${locationId}/notificationSettings`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(webhookConfig),
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Failed to setup webhook: ${response.statusText}`);
+    }
+  }
+
+  /**
    * Disconnect Google Business account
    */
   static async disconnect(organizationId: string): Promise<void> {
