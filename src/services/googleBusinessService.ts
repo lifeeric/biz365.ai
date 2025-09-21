@@ -481,7 +481,7 @@ export class GoogleBusinessService {
       throw new Error(`Failed to fetch location details: ${response.statusText}`);
     }
 
-    const locationData = await response.json();
+    const locationData = await response.json() as any;
     
     // If we have Google Maps API key, enhance with Maps data
     if (runtimeEnv.googleMapsApiKey && locationData.address) {
@@ -491,7 +491,7 @@ export class GoogleBusinessService {
         );
         
         if (mapsResponse.ok) {
-          const mapsData = await mapsResponse.json();
+          const mapsData = await mapsResponse.json() as any;
           locationData.mapsData = mapsData.result;
         }
       } catch (error) {
