@@ -92,6 +92,14 @@ const appleRedirectUri = `${apiUrl}/oauth/apple/callback`;
 const successRedirectApp = process.env.OAUTH_SUCCESS_REDIRECT || `${appUrl}/auth/oauth/callback`;
 // Force the correct redirect URL regardless of environment variable
 const finalSuccessRedirectApp = `${appUrl}/auth/oauth/callback`;
+
+// Debug logging for redirect URLs
+console.log('OAuth Redirect URLs:', {
+  successRedirectApp,
+  finalSuccessRedirectApp,
+  appUrl,
+  envVar: process.env.OAUTH_SUCCESS_REDIRECT
+});
 const successRedirectAdmin = process.env.OAUTH_ADMIN_SUCCESS_REDIRECT || `${adminUrl}/auth/oauth/callback`;
 const errorRedirect = process.env.OAUTH_ERROR_REDIRECT || `${appUrl}/auth/error`;
 
