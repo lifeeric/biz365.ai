@@ -11,7 +11,7 @@ const router = Router();
 router.post('/search', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { query } = req.body;
-    console.log('Business search request:', { query, userId: req.user?.id });
+    console.log('Business search request:', { query, userId: (req.user as any)?.id });
 
     if (!query || typeof query !== 'string' || query.trim().length < 2) {
       console.log('Invalid query:', query);
@@ -38,7 +38,7 @@ router.post('/search', authenticateToken, async (req: Request, res: Response) =>
       throw new Error(`Google Places API error: ${placesResponse.statusText}`);
     }
 
-    const placesData = await placesResponse.json();
+    const placesData = await placesResponse.json() as any;
     console.log('Google Places API response:', { status: placesData.status, resultCount: placesData.results?.length || 0 });
 
     if (placesData.status !== 'OK' && placesData.status !== 'ZERO_RESULTS') {
@@ -56,7 +56,7 @@ router.post('/search', authenticateToken, async (req: Request, res: Response) =>
           );
 
           if (detailsResponse.ok) {
-            const detailsData = await detailsResponse.json();
+            const detailsData = await detailsResponse.json() as any;
             if (detailsData.status === 'OK') {
               return detailsData.result;
             }
