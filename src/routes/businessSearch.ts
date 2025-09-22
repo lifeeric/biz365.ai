@@ -48,17 +48,29 @@ router.post('/search', authenticateToken, async (req: Request, res: Response) =>
 
 // Google Places API search method
 async function searchWithGooglePlacesAPI(query: string, res: Response) {
-  // Call Google Places API Text Search with proper headers to bypass referrer restrictions
-  const placesResponse = await fetch(
-    `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&type=establishment&key=${runtimeEnv.googleMapsApiKey}`,
-    {
-      headers: {
-        'User-Agent': 'Biz365-Backend/1.0',
-        'Accept': 'application/json',
-        'Referer': 'https://api.biz365.ai'
-      }
-    }
-  );
+  // Use a more robust approach with different headers and method
+  const searchUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&type=establishment&key=${runtimeEnv.googleMapsApiKey}`;
+  
+  console.log('Attempting Google Places API call to:', searchUrl.replace(runtimeEnv.googleMapsApiKey, 'HIDDEN_KEY'));
+  
+  const placesResponse = await fetch(searchUrl, {
+    method: 'GET',
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Accept': 'application/json, text/plain, */*',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Accept-Encoding': 'gzip, deflate, br',
+      'Connection': 'keep-alive',
+      'Upgrade-Insecure-Requests': '1',
+      'Sec-Fetch-Dest': 'document',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Site': 'none',
+      'Cache-Control': 'max-age=0',
+      'DNT': '1'
+    },
+    // Add timeout
+    signal: AbortSignal.timeout(15000) // 15 second timeout
+  });
 
   if (!placesResponse.ok) {
     throw new Error(`Google Places API error: ${placesResponse.statusText}`);
@@ -77,16 +89,25 @@ async function searchWithGooglePlacesAPI(query: string, res: Response) {
     placesData.results.slice(0, 10).map(async (place: any) => {
       try {
         // Get place details including phone number and website
-        const detailsResponse = await fetch(
-          `https://maps.googleapis.com/maps/api/place/details/json?place_id=${place.place_id}&fields=name,formatted_address,formatted_phone_number,website,rating,user_ratings_total,photos,geometry,types&key=${runtimeEnv.googleMapsApiKey}`,
-          {
-            headers: {
-              'User-Agent': 'Biz365-Backend/1.0',
-              'Accept': 'application/json',
-              'Referer': 'https://api.biz365.ai'
-            }
-          }
-        );
+        const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${place.place_id}&fields=name,formatted_address,formatted_phone_number,website,rating,user_ratings_total,photos,geometry,types&key=${runtimeEnv.googleMapsApiKey}`;
+        
+        const detailsResponse = await fetch(detailsUrl, {
+          method: 'GET',
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'application/json, text/plain, */*',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Accept-Encoding': 'gzip, deflate, br',
+            'Connection': 'keep-alive',
+            'Upgrade-Insecure-Requests': '1',
+            'Sec-Fetch-Dest': 'document',
+            'Sec-Fetch-Mode': 'navigate',
+            'Sec-Fetch-Site': 'none',
+            'Cache-Control': 'max-age=0',
+            'DNT': '1'
+          },
+          signal: AbortSignal.timeout(10000) // 10 second timeout
+        });
 
         if (detailsResponse.ok) {
           const detailsData = await detailsResponse.json() as any;

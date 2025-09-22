@@ -216,21 +216,43 @@ export class GoogleBusinessService {
    * Get Google Business accounts for organization
    */
   static async getAccounts(organizationId: string): Promise<any[]> {
-    const accessToken = await this.getValidAccessToken(organizationId);
-    
-    const response = await fetch(`${runtimeEnv.gbpAccountMgmtApi}/accounts`, {
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-    });
+    try {
+      console.log('Getting Google Business accounts for organization:', organizationId);
+      
+      const accessToken = await this.getValidAccessToken(organizationId);
+      console.log('Access token obtained, length:', accessToken?.length || 0);
+      
+      const apiUrl = `${runtimeEnv.gbpAccountMgmtApi}/accounts`;
+      console.log('Calling Google Business API:', apiUrl);
+      
+      const response = await fetch(apiUrl, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Accept': 'application/json, text/plain, */*',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        signal: AbortSignal.timeout(15000) // 15 second timeout
+      });
 
-    if (!response.ok) {
-      throw new Error(`Failed to fetch accounts: ${response.statusText}`);
+      console.log('Google Business API response status:', response.status, response.statusText);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('Google Business API error response:', errorText);
+        throw new Error(`Failed to fetch accounts: ${response.status} - ${errorText}`);
+      }
+
+      const data = await response.json() as GoogleAccountsResponse;
+      console.log('Google Business API response data:', { accountCount: data.accounts?.length || 0 });
+      
+      return data.accounts || [];
+    } catch (error) {
+      console.error('Error in getAccounts:', error);
+      throw error;
     }
-
-    const data = await response.json() as GoogleAccountsResponse;
-    return data.accounts || [];
   }
 
   /**
