@@ -93,8 +93,9 @@ async function handleReviewEvent(organizationId: string, eventData: any) {
       return;
     }
 
-    // Get the review details from Google Business API
-    const review = await GoogleBusinessService.getReview(organizationId, accountId, locationId, reviewId);
+    // Get all reviews and find the specific one
+    const reviews = await GoogleBusinessService.getReviews(organizationId, accountId, locationId);
+    const review = reviews.find(r => r.name === `accounts/${accountId}/locations/${locationId}/reviews/${reviewId}`);
     
     if (!review) {
       console.warn('Review not found:', reviewId);
