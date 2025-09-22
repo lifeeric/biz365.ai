@@ -1,383 +1,334 @@
 import { Router, Request, Response } from 'express';
-import { query } from '../db/database';
 import { authenticateToken } from '../middleware/auth';
+import { pool } from '../db/database';
+import { GoogleBusinessService } from '../services/googleBusinessService';
 
 const router = Router();
 
 /**
- * Get all reviews for the authenticated user
+ * Get reviews for a business
+ * GET /api/businesses/:businessId/reviews
  */
-router.get('/', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:businessId', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.userId;
-    if (!userId) {
-      return res.status(401).json({ error: 'User not authenticated' });
+    const organizationId = (req.user as any)?.orgId;
+    const businessId = req.params.businessId;
+    const { platform, rating, sentiment, limit = 50, offset = 0 } = req.query;
+
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
     }
 
-    const { 
-      establishment = 'all', 
-      platform = 'all', 
-      rating = 'all', 
-      date = 'all',
-      status = 'all',
-      page = 1,
-      limit = 10
-    } = req.query;
+    // Verify business belongs to organization
+    const businessCheck = await pool.query(`
+      SELECT id FROM app.businesses 
+      WHERE id = $1 AND organization_id = $2
+    `, [businessId, organizationId]);
 
-    let whereClause = 'WHERE r.deleted_at IS NULL';
-    let params: any[] = [userId];
-    let paramCount = 1;
-
-    // Filter by establishment
-    if (establishment !== 'all') {
-      paramCount++;
-      whereClause += ` AND r.establishment_id = $${paramCount}`;
-      params.push(establishment);
+    if (businessCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Business not found' });
     }
 
-    // Filter by platform
-    if (platform !== 'all') {
-      paramCount++;
-      whereClause += ` AND r.platform = $${paramCount}`;
-      params.push(platform);
+    // Build dynamic query
+    let whereClause = 'WHERE r.business_id = $1';
+    const queryParams = [businessId];
+    let paramIndex = 2;
+
+    if (platform) {
+      whereClause += ` AND r.platform = $${paramIndex}`;
+      queryParams.push(platform as string);
+      paramIndex++;
     }
 
-    // Filter by rating
-    if (rating !== 'all') {
-      const ratingNum = parseInt(rating as string);
-      if (!isNaN(ratingNum)) {
-        paramCount++;
-        whereClause += ` AND r.rating = $${paramCount}`;
-        params.push(ratingNum);
-      }
+    if (rating) {
+      whereClause += ` AND r.rating = $${paramIndex}`;
+      queryParams.push(rating as string);
+      paramIndex++;
     }
 
-    // Filter by date range
-    if (date !== 'all') {
-      const now = new Date();
-      let startDate: Date;
-      
-      switch (date) {
-        case 'today':
-          startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-          break;
-        case 'week':
-          startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-          break;
-        case 'month':
-          startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
-          break;
-        case 'year':
-          startDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
-          break;
-        default:
-          startDate = new Date(0);
-      }
-      
-      paramCount++;
-      whereClause += ` AND r.created_at >= $${paramCount}`;
-      params.push(startDate);
+    if (sentiment) {
+      whereClause += ` AND r.sentiment = $${paramIndex}`;
+      queryParams.push(sentiment as string);
+      paramIndex++;
     }
 
-    // Filter by status
-    if (status !== 'all') {
-      if (status === 'answered') {
-        whereClause += ` AND r.business_response IS NOT NULL`;
-      } else if (status === 'unanswered') {
-        whereClause += ` AND r.business_response IS NULL`;
-      }
-    }
-
-    // Get total count
-    const countResult = await query(`
-      SELECT COUNT(*) as total
-      FROM app.reviews r
-      LEFT JOIN app.establishments e ON r.establishment_id = e.id
-      ${whereClause}
-    `, params);
-
-    const total = parseInt(countResult.rows[0].total);
-
-    // Get reviews with pagination
-    const offset = (parseInt(page as string) - 1) * parseInt(limit as string);
-    paramCount++;
-    params.push(parseInt(limit as string));
-    paramCount++;
-    params.push(offset);
-
-    const reviewsResult = await query(`
+    const reviews = await pool.query(`
       SELECT 
         r.*,
-        e.name as establishment_name,
-        e.address as establishment_address,
-        e.phone as establishment_phone,
-        e.website as establishment_website
+        b.name as business_name
       FROM app.reviews r
-      LEFT JOIN app.establishments e ON r.establishment_id = e.id
+      JOIN app.businesses b ON r.business_id = b.id
       ${whereClause}
-      ORDER BY r.created_at DESC
-      LIMIT $${paramCount - 1} OFFSET $${paramCount}
-    `, params);
-
-    // Get review counts by status
-    const statusCounts = await query(`
-      SELECT 
-        COUNT(*) FILTER (WHERE business_response IS NOT NULL) as answered,
-        COUNT(*) FILTER (WHERE business_response IS NULL) as unanswered,
-        COUNT(*) as total
-      FROM app.reviews r
-      LEFT JOIN app.establishments e ON r.establishment_id = e.id
-      ${whereClause.replace('WHERE r.deleted_at IS NULL', 'WHERE r.deleted_at IS NULL')}
-    `, params.slice(0, -2)); // Remove limit and offset params
+      ORDER BY r.review_date DESC
+      LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
+    `, [...queryParams, parseInt(limit as string), parseInt(offset as string)]);
 
     res.json({
       success: true,
-      data: {
-        reviews: reviewsResult.rows,
-        pagination: {
-          page: parseInt(page as string),
-          limit: parseInt(limit as string),
-          total,
-          pages: Math.ceil(total / parseInt(limit as string))
-        },
-        counts: statusCounts.rows[0]
-      }
+      reviews: reviews.rows
     });
-
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error fetching reviews:', error);
     res.status(500).json({ 
-      success: false, 
-      error: 'Failed to fetch reviews' 
+      error: 'Failed to fetch reviews',
+      details: error instanceof Error ? error.message : 'Unknown error'
     });
   }
 });
 
 /**
- * Get review by ID
+ * Respond to a review
+ * POST /api/businesses/:businessId/reviews/:reviewId/respond
  */
-router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
+router.post('/:businessId/:reviewId/respond', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    const userId = req.user?.userId;
+    const organizationId = (req.user as any)?.orgId;
+    const businessId = req.params.businessId;
+    const reviewId = req.params.reviewId;
+    const { response_text } = req.body;
 
-    const result = await query(`
-      SELECT 
-        r.*,
-        e.name as establishment_name,
-        e.address as establishment_address,
-        e.phone as establishment_phone,
-        e.website as establishment_website
-      FROM app.reviews r
-      LEFT JOIN app.establishments e ON r.establishment_id = e.id
-      WHERE r.id = $1 AND r.deleted_at IS NULL
-    `, [id]);
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
 
-    if (result.rows.length === 0) {
+    if (!response_text) {
+      return res.status(400).json({ error: 'Response text is required' });
+    }
+
+    // Verify business belongs to organization
+    const businessCheck = await pool.query(`
+      SELECT id FROM app.businesses 
+      WHERE id = $1 AND organization_id = $2
+    `, [businessId, organizationId]);
+
+    if (businessCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Business not found' });
+    }
+
+    // Get review details
+    const reviewResult = await pool.query(`
+      SELECT * FROM app.reviews 
+      WHERE id = $1 AND business_id = $2
+    `, [reviewId, businessId]);
+
+    if (reviewResult.rows.length === 0) {
       return res.status(404).json({ error: 'Review not found' });
     }
 
-    res.json({
-      success: true,
-      data: result.rows[0]
-    });
+    const review = reviewResult.rows[0];
 
-  } catch (error: any) {
-    console.error('Error fetching review:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Failed to fetch review' 
-    });
-  }
-});
-
-/**
- * Respond to a review using AI
- */
-router.post('/:id/respond', authenticateToken, async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { response, useAI = false } = req.body;
-    const userId = req.user?.userId;
-
-    if (!response && !useAI) {
-      return res.status(400).json({ error: 'Response text or AI flag required' });
-    }
-
-    let finalResponse = response;
-
-    // If using AI, generate response
-    if (useAI && !response) {
-      // Get the review details
-      const reviewResult = await query(`
-        SELECT r.*, e.name as establishment_name
-        FROM app.reviews r
-        LEFT JOIN app.establishments e ON r.establishment_id = e.id
-        WHERE r.id = $1 AND r.deleted_at IS NULL
-      `, [id]);
-
-      if (reviewResult.rows.length === 0) {
-        return res.status(404).json({ error: 'Review not found' });
+    // If it's a Google review, try to respond via Google Business API
+    if (review.platform === 'google' && review.platform_review_id) {
+      try {
+        // Note: This would need accountId and locationId to work properly
+        // For now, we'll just store the response in the database
+        console.log('Google Business response not implemented yet - storing in database only');
+      } catch (error) {
+        console.error('Error responding via Google Business API:', error);
+        // Continue with database update even if API call fails
       }
-
-      const review = reviewResult.rows[0];
-      
-      // Generate AI response (placeholder - integrate with your AI service)
-      finalResponse = await generateAIResponse(review);
     }
 
-    // Update the review with the response
-    const result = await query(`
+    // Update review with response
+    const updateResult = await pool.query(`
       UPDATE app.reviews 
-      SET 
-        business_response = $1,
-        response_created_at = NOW(),
-        updated_at = NOW()
-      WHERE id = $2 AND deleted_at IS NULL
+      SET response_text = $1, response_date = NOW(), updated_at = NOW()
+      WHERE id = $2
       RETURNING *
-    `, [finalResponse, id]);
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Review not found' });
-    }
+    `, [response_text, reviewId]);
 
     res.json({
       success: true,
-      data: result.rows[0],
-      message: 'Response added successfully'
+      review: updateResult.rows[0]
     });
-
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error responding to review:', error);
     res.status(500).json({ 
-      success: false, 
-      error: 'Failed to respond to review' 
+      error: 'Failed to respond to review',
+      details: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
+/**
+ * Sync reviews from Google Business Profile
+ * POST /api/businesses/:businessId/reviews/sync
+ */
+router.post('/:businessId/sync', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = (req.user as any)?.orgId;
+    const businessId = req.params.businessId;
+
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    // Verify business belongs to organization
+    const businessResult = await pool.query(`
+      SELECT * FROM app.businesses 
+      WHERE id = $1 AND organization_id = $2
+    `, [businessId, organizationId]);
+
+    if (businessResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Business not found' });
+    }
+
+    const business = businessResult.rows[0];
+
+    if (!business.google_business_profile_id) {
+      return res.status(400).json({ error: 'Google Business Profile not connected for this business' });
+    }
+
+    // Get Google Business reviews
+    // Note: This would need accountId and locationId to work properly
+    // For now, we'll return empty array
+    const googleReviews: any[] = [];
+    console.log('Google Business reviews sync not fully implemented yet');
+
+    let syncedCount = 0;
+    let errorCount = 0;
+
+    for (const review of googleReviews) {
+      try {
+        // Check if review already exists
+        const existingReview = await pool.query(`
+          SELECT id FROM app.reviews 
+          WHERE business_id = $1 AND platform_review_id = $2
+        `, [businessId, review.reviewId]);
+
+        if (existingReview.rows.length > 0) {
+          // Update existing review
+          await pool.query(`
+            UPDATE app.reviews 
+            SET 
+              reviewer_name = $1,
+              reviewer_photo_url = $2,
+              rating = $3,
+              review_text = $4,
+              review_date = $5,
+              response_text = $6,
+              response_date = $7,
+              updated_at = NOW()
+            WHERE business_id = $8 AND platform_review_id = $9
+          `, [
+            review.reviewer?.displayName || 'Anonymous',
+            review.reviewer?.profilePhotoUrl || null,
+            review.starRating,
+            review.comment || '',
+            review.createTime ? new Date(review.createTime) : null,
+            null, // reply comment
+            null, // reply date
+            businessId,
+            review.reviewId
+          ]);
+        } else {
+          // Insert new review
+          await pool.query(`
+            INSERT INTO app.reviews (
+              business_id, platform, platform_review_id, reviewer_name,
+              reviewer_photo_url, rating, review_text, review_date,
+              response_text, response_date, sentiment
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          `, [
+            businessId,
+            'google',
+            review.reviewId,
+            review.reviewer?.displayName || 'Anonymous',
+            review.reviewer?.profilePhotoUrl || null,
+            review.starRating,
+            review.comment || '',
+            review.createTime ? new Date(review.createTime) : null,
+            null, // reply comment
+            null, // reply date
+            parseInt(review.starRating) >= 4 ? 'positive' : parseInt(review.starRating) >= 3 ? 'neutral' : 'negative'
+          ]);
+        }
+        syncedCount++;
+      } catch (error) {
+        console.error('Error syncing review:', error);
+        errorCount++;
+      }
+    }
+
+    res.json({
+      success: true,
+      message: `Synced ${syncedCount} reviews, ${errorCount} errors`,
+      synced_count: syncedCount,
+      error_count: errorCount
+    });
+  } catch (error) {
+    console.error('Error syncing reviews:', error);
+    res.status(500).json({ 
+      error: 'Failed to sync reviews',
+      details: error instanceof Error ? error.message : 'Unknown error'
     });
   }
 });
 
 /**
  * Get review statistics
+ * GET /api/businesses/:businessId/reviews/stats
  */
-router.get('/stats/overview', authenticateToken, async (req: Request, res: Response) => {
+router.get('/:businessId/stats', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.userId;
-    const { establishment = 'all', timeframe = 'month' } = req.query;
+    const organizationId = (req.user as any)?.orgId;
+    const businessId = req.params.businessId;
 
-    let whereClause = 'WHERE r.deleted_at IS NULL';
-    let params: any[] = [userId];
-    let paramCount = 1;
-
-    // Filter by establishment
-    if (establishment !== 'all') {
-      paramCount++;
-      whereClause += ` AND r.establishment_id = $${paramCount}`;
-      params.push(establishment);
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
     }
 
-    // Filter by timeframe
-    const now = new Date();
-    let startDate: Date;
-    
-    switch (timeframe) {
-      case 'week':
-        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        break;
-      case 'month':
-        startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
-        break;
-      case 'year':
-        startDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
-        break;
-      default:
-        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    }
-    
-    paramCount++;
-    whereClause += ` AND r.created_at >= $${paramCount}`;
-    params.push(startDate);
+    // Verify business belongs to organization
+    const businessCheck = await pool.query(`
+      SELECT id FROM app.businesses 
+      WHERE id = $1 AND organization_id = $2
+    `, [businessId, organizationId]);
 
-    const result = await query(`
+    if (businessCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Business not found' });
+    }
+
+    const stats = await pool.query(`
       SELECT 
-        AVG(r.rating) as average_rating,
         COUNT(*) as total_reviews,
-        COUNT(*) FILTER (WHERE r.business_response IS NOT NULL) as answered_reviews,
-        COUNT(*) FILTER (WHERE r.business_response IS NULL) as unanswered_reviews,
-        COUNT(*) FILTER (WHERE r.rating >= 4) as positive_reviews,
-        COUNT(*) FILTER (WHERE r.rating <= 2) as negative_reviews,
-        COUNT(*) FILTER (WHERE r.created_at >= NOW() - INTERVAL '7 days') as reviews_this_week,
-        COUNT(*) FILTER (WHERE r.created_at >= NOW() - INTERVAL '30 days') as reviews_this_month
+        ROUND(AVG(rating), 1) as average_rating,
+        COUNT(*) FILTER (WHERE sentiment = 'positive') as positive_count,
+        COUNT(*) FILTER (WHERE sentiment = 'neutral') as neutral_count,
+        COUNT(*) FILTER (WHERE sentiment = 'negative') as negative_count,
+        COUNT(*) FILTER (WHERE review_date >= NOW() - INTERVAL '30 days') as recent_reviews,
+        COUNT(*) FILTER (WHERE response_text IS NOT NULL) as responded_count,
+        jsonb_object_agg(
+          platform, 
+          jsonb_build_object(
+            'count', platform_stats.count,
+            'average_rating', platform_stats.avg_rating
+          )
+        ) as platform_breakdown
       FROM app.reviews r
-      LEFT JOIN app.establishments e ON r.establishment_id = e.id
-      ${whereClause}
-    `, params);
-
-    const stats = result.rows[0];
+      LEFT JOIN (
+        SELECT 
+          platform,
+          COUNT(*) as count,
+          ROUND(AVG(rating), 1) as avg_rating
+        FROM app.reviews 
+        WHERE business_id = $1
+        GROUP BY platform
+      ) platform_stats ON r.platform = platform_stats.platform
+      WHERE r.business_id = $1
+      GROUP BY r.business_id
+    `, [businessId]);
 
     res.json({
       success: true,
-      data: {
-        averageRating: parseFloat(stats.average_rating || 0).toFixed(1),
-        totalReviews: parseInt(stats.total_reviews || 0),
-        answeredReviews: parseInt(stats.answered_reviews || 0),
-        unansweredReviews: parseInt(stats.unanswered_reviews || 0),
-        positiveReviews: parseInt(stats.positive_reviews || 0),
-        negativeReviews: parseInt(stats.negative_reviews || 0),
-        reviewsThisWeek: parseInt(stats.reviews_this_week || 0),
-        reviewsThisMonth: parseInt(stats.reviews_this_month || 0),
-        responseRate: stats.total_reviews > 0 
-          ? Math.round((stats.answered_reviews / stats.total_reviews) * 100)
-          : 0
-      }
+      stats: stats.rows[0] || {}
     });
-
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error fetching review stats:', error);
     res.status(500).json({ 
-      success: false, 
-      error: 'Failed to fetch review statistics' 
+      error: 'Failed to fetch review statistics',
+      details: error instanceof Error ? error.message : 'Unknown error'
     });
   }
 });
-
-/**
- * Generate AI response for a review
- */
-async function generateAIResponse(review: any): Promise<string> {
-  // This is a placeholder - integrate with your AI service
-  // You can use OpenAI, Claude, or any other AI service
-  
-  const prompt = `Generate a professional business response to this customer review:
-
-Reviewer: ${review.reviewer_name}
-Rating: ${review.rating}/5 stars
-Review: "${review.content}"
-Business: ${review.establishment_name}
-
-Please generate a helpful, professional response that addresses the customer's feedback appropriately.`;
-
-  try {
-    // Placeholder AI response - replace with actual AI service call
-    const responses = [
-      "Thank you for your feedback! We appreciate you taking the time to share your experience with us.",
-      "We're grateful for your review and are pleased to hear about your positive experience!",
-      "Thank you for bringing this to our attention. We're committed to improving our service and would love to discuss this further with you.",
-      "We appreciate your feedback and are glad we could provide you with a great experience!",
-      "Thank you for your review! We're always working to improve our service and appreciate your input."
-    ];
-
-    // Simple logic to choose appropriate response based on rating
-    if (review.rating >= 4) {
-      return responses[1] || responses[0];
-    } else if (review.rating <= 2) {
-      return responses[2] || responses[0];
-    } else {
-      return responses[0];
-    }
-  } catch (error) {
-    console.error('AI response generation failed:', error);
-    return "Thank you for your feedback! We appreciate you taking the time to share your experience with us.";
-  }
-}
 
 export default router;
