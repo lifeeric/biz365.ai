@@ -7,7 +7,7 @@ const router = Router();
 
 /**
  * Get reviews for a business
- * GET /api/businesses/:businessId/reviews
+ * GET /api/reviews/:businessId
  */
 router.get('/:businessId', authenticateToken, async (req: Request, res: Response) => {
   try {
@@ -92,7 +92,7 @@ router.get('/:businessId', authenticateToken, async (req: Request, res: Response
 
 /**
  * Respond to a review
- * POST /api/businesses/:businessId/reviews/:reviewId/respond
+ * POST /api/reviews/:businessId/:reviewId/respond
  */
 router.post('/:businessId/:reviewId/respond', authenticateToken, async (req: Request, res: Response) => {
   try {
@@ -166,7 +166,7 @@ router.post('/:businessId/:reviewId/respond', authenticateToken, async (req: Req
 
 /**
  * Sync reviews from Google Business Profile
- * POST /api/businesses/:businessId/reviews/sync
+ * POST /api/reviews/:businessId/sync
  */
 router.post('/:businessId/sync', authenticateToken, async (req: Request, res: Response) => {
   try {
