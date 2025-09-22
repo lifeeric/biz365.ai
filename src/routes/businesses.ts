@@ -21,15 +21,24 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
         b.*,
         COALESCE(
           json_build_object(
-            'total_reviews', rs.total_reviews,
-            'average_rating', rs.average_rating,
-            'positive_reviews', rs.positive_reviews,
-            'recent_reviews', rs.recent_reviews
+            'total_reviews', COALESCE(rs.total_reviews, 0),
+            'average_rating', COALESCE(rs.average_rating, 0),
+            'positive_reviews', COALESCE(rs.positive_reviews, 0),
+            'recent_reviews', COALESCE(rs.recent_reviews, 0)
           ), 
           '{}'::json
         ) as reputation_summary
       FROM app.businesses b
-      LEFT JOIN LATERAL app.get_business_reputation_summary(b.id) rs ON true
+      LEFT JOIN (
+        SELECT 
+          establishment_id,
+          COUNT(*) as total_reviews,
+          ROUND(AVG(rating), 1) as average_rating,
+          COUNT(*) FILTER (WHERE sentiment = 'positive') as positive_reviews,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days') as recent_reviews
+        FROM app.reviews 
+        GROUP BY establishment_id
+      ) rs ON b.id = rs.establishment_id
       WHERE b.organization_id = $1
       ORDER BY b.created_at DESC
     `, [organizationId]);
@@ -255,29 +264,70 @@ router.get('/:id/reputation', authenticateToken, async (req: Request, res: Respo
       return res.status(400).json({ error: 'Organization ID not found' });
     }
 
-    // Get reputation summary
+    // Get reputation summary using direct query since function might not exist
     const reputationResult = await pool.query(`
-      SELECT * FROM app.get_business_reputation_summary($1)
+      SELECT 
+        COUNT(*) as total_reviews,
+        ROUND(AVG(r.rating), 1) as average_rating,
+        COUNT(*) FILTER (WHERE r.sentiment = 'positive') as positive_reviews,
+        COUNT(*) FILTER (WHERE r.sentiment = 'neutral') as neutral_reviews,
+        COUNT(*) FILTER (WHERE r.sentiment = 'negative') as negative_reviews,
+        COUNT(*) FILTER (WHERE r.created_at >= NOW() - INTERVAL '30 days') as recent_reviews,
+        jsonb_object_agg(
+          r.platform, 
+          jsonb_build_object(
+            'count', platform_counts.count,
+            'average_rating', platform_counts.avg_rating
+          )
+        ) as platform_breakdown
+      FROM app.reviews r
+      LEFT JOIN (
+        SELECT 
+          platform,
+          COUNT(*) as count,
+          ROUND(AVG(rating), 1) as avg_rating
+        FROM app.reviews 
+        WHERE establishment_id = $1
+        GROUP BY platform
+      ) platform_counts ON r.platform = platform_counts.platform
+      WHERE r.establishment_id = $1
+      GROUP BY r.establishment_id
     `, [businessId]);
 
     // Get recent reviews
     const reviewsResult = await pool.query(`
-      SELECT * FROM app.reviews 
-      WHERE business_id = $1 
-      ORDER BY review_date DESC 
+      SELECT 
+        id,
+        establishment_id as business_id,
+        platform,
+        platform_review_id,
+        reviewer_name,
+        reviewer_avatar_url as reviewer_photo_url,
+        rating,
+        content as review_text,
+        created_at as review_date,
+        business_response as response_text,
+        response_created_at as response_date,
+        sentiment,
+        is_verified,
+        created_at,
+        updated_at
+      FROM app.reviews 
+      WHERE establishment_id = $1 
+      ORDER BY created_at DESC 
       LIMIT 10
     `, [businessId]);
 
     // Get sentiment trends (last 12 months)
     const trendsResult = await pool.query(`
       SELECT 
-        DATE_TRUNC('month', review_date) as month,
+        DATE_TRUNC('month', created_at) as month,
         sentiment,
         COUNT(*) as count
       FROM app.reviews 
-      WHERE business_id = $1 
-        AND review_date >= NOW() - INTERVAL '12 months'
-      GROUP BY DATE_TRUNC('month', review_date), sentiment
+      WHERE establishment_id = $1 
+        AND created_at >= NOW() - INTERVAL '12 months'
+      GROUP BY DATE_TRUNC('month', created_at), sentiment
       ORDER BY month DESC
     `, [businessId]);
 

@@ -29,8 +29,8 @@ router.get('/:businessId', authenticateToken, async (req: Request, res: Response
       return res.status(404).json({ error: 'Business not found' });
     }
 
-    // Build dynamic query
-    let whereClause = 'WHERE r.business_id = $1';
+    // Build dynamic query - using establishment_id instead of business_id
+    let whereClause = 'WHERE r.establishment_id = $1';
     const queryParams = [businessId];
     let paramIndex = 2;
 
@@ -54,12 +54,26 @@ router.get('/:businessId', authenticateToken, async (req: Request, res: Response
 
     const reviews = await pool.query(`
       SELECT 
-        r.*,
+        r.id,
+        r.establishment_id as business_id,
+        r.platform,
+        r.platform_review_id,
+        r.reviewer_name,
+        r.reviewer_avatar_url as reviewer_photo_url,
+        r.rating,
+        r.content as review_text,
+        r.created_at as review_date,
+        r.business_response as response_text,
+        r.response_created_at as response_date,
+        r.sentiment,
+        r.is_verified,
+        r.created_at,
+        r.updated_at,
         b.name as business_name
       FROM app.reviews r
-      JOIN app.businesses b ON r.business_id = b.id
+      JOIN app.businesses b ON r.establishment_id = b.id
       ${whereClause}
-      ORDER BY r.review_date DESC
+      ORDER BY r.created_at DESC
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `, [...queryParams, parseInt(limit as string), parseInt(offset as string)]);
 
@@ -108,7 +122,7 @@ router.post('/:businessId/:reviewId/respond', authenticateToken, async (req: Req
     // Get review details
     const reviewResult = await pool.query(`
       SELECT * FROM app.reviews 
-      WHERE id = $1 AND business_id = $2
+      WHERE id = $1 AND establishment_id = $2
     `, [reviewId, businessId]);
 
     if (reviewResult.rows.length === 0) {
@@ -132,7 +146,7 @@ router.post('/:businessId/:reviewId/respond', authenticateToken, async (req: Req
     // Update review with response
     const updateResult = await pool.query(`
       UPDATE app.reviews 
-      SET response_text = $1, response_date = NOW(), updated_at = NOW()
+      SET business_response = $1, response_created_at = NOW(), updated_at = NOW()
       WHERE id = $2
       RETURNING *
     `, [response_text, reviewId]);
