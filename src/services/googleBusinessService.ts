@@ -524,6 +524,7 @@ export class GoogleBusinessService {
     return locationData;
   }
 
+
   /**
    * Set up Pub/Sub webhook for real-time updates
    */

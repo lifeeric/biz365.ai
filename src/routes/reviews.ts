@@ -134,9 +134,31 @@ router.post('/:businessId/:reviewId/respond', authenticateToken, async (req: Req
     // If it's a Google review, try to respond via Google Business API
     if (review.platform === 'google' && review.platform_review_id) {
       try {
-        // Note: This would need accountId and locationId to work properly
-        // For now, we'll just store the response in the database
-        console.log('Google Business response not implemented yet - storing in database only');
+        // Get business details to extract account and location IDs
+        const businessResult = await pool.query(`
+          SELECT google_business_profile_id FROM app.businesses 
+          WHERE id = $1 AND organization_id = $2
+        `, [businessId, organizationId]);
+
+        if (businessResult.rows.length > 0) {
+          const business = businessResult.rows[0];
+          const profileIdMatch = business.google_business_profile_id.match(/accounts\/([^/]+)\/locations\/([^/]+)/);
+          
+          if (profileIdMatch) {
+            const [, accountId, locationId] = profileIdMatch;
+            
+            // Respond to review via Google Business API
+            await GoogleBusinessService.respondToReview(
+              organizationId,
+              accountId,
+              locationId,
+              review.platform_review_id,
+              response_text
+            );
+            
+            console.log(`Successfully responded to Google review ${review.platform_review_id}`);
+          }
+        }
       } catch (error) {
         console.error('Error responding via Google Business API:', error);
         // Continue with database update even if API call fails
@@ -193,11 +215,29 @@ router.post('/:businessId/sync', authenticateToken, async (req: Request, res: Re
       return res.status(400).json({ error: 'Google Business Profile not connected for this business' });
     }
 
-    // Get Google Business reviews
-    // Note: This would need accountId and locationId to work properly
-    // For now, we'll return empty array
+    // Get Google Business reviews using the business profile ID
     const googleReviews: any[] = [];
-    console.log('Google Business reviews sync not fully implemented yet');
+    
+    try {
+      // Extract account and location IDs from google_business_profile_id
+      // Format: accounts/{accountId}/locations/{locationId}
+      const profileIdMatch = business.google_business_profile_id.match(/accounts\/([^/]+)\/locations\/([^/]+)/);
+      
+      if (profileIdMatch) {
+        const [, accountId, locationId] = profileIdMatch;
+        
+        // Get Google Business reviews
+        const reviews = await GoogleBusinessService.getReviews(organizationId, accountId, locationId);
+        googleReviews.push(...reviews);
+        
+        console.log(`Fetched ${reviews.length} Google Business reviews for business ${businessId}`);
+      } else {
+        console.warn(`Invalid google_business_profile_id format: ${business.google_business_profile_id}`);
+      }
+    } catch (error) {
+      console.error('Error fetching Google Business reviews:', error);
+      // Continue with empty array if Google API fails
+    }
 
     let syncedCount = 0;
     let errorCount = 0;
@@ -207,8 +247,8 @@ router.post('/:businessId/sync', authenticateToken, async (req: Request, res: Re
         // Check if review already exists
         const existingReview = await pool.query(`
           SELECT id FROM app.reviews 
-          WHERE business_id = $1 AND platform_review_id = $2
-        `, [businessId, review.reviewId]);
+          WHERE establishment_id = $1 AND platform_review_id = $2
+        `, [businessId, review.name]);
 
         if (existingReview.rows.length > 0) {
           // Update existing review
@@ -216,44 +256,46 @@ router.post('/:businessId/sync', authenticateToken, async (req: Request, res: Re
             UPDATE app.reviews 
             SET 
               reviewer_name = $1,
-              reviewer_photo_url = $2,
+              reviewer_avatar_url = $2,
               rating = $3,
-              review_text = $4,
-              review_date = $5,
-              response_text = $6,
-              response_date = $7,
+              content = $4,
+              created_at = $5,
+              business_response = $6,
+              response_created_at = $7,
+              sentiment = $8,
               updated_at = NOW()
-            WHERE business_id = $8 AND platform_review_id = $9
+            WHERE establishment_id = $9 AND platform_review_id = $10
           `, [
             review.reviewer?.displayName || 'Anonymous',
             review.reviewer?.profilePhotoUrl || null,
             review.starRating,
             review.comment || '',
             review.createTime ? new Date(review.createTime) : null,
-            null, // reply comment
-            null, // reply date
+            review.reviewReply?.comment || null,
+            review.reviewReply?.updateTime ? new Date(review.reviewReply.updateTime) : null,
+            parseInt(review.starRating) >= 4 ? 'positive' : parseInt(review.starRating) >= 3 ? 'neutral' : 'negative',
             businessId,
-            review.reviewId
+            review.name
           ]);
         } else {
           // Insert new review
           await pool.query(`
             INSERT INTO app.reviews (
-              business_id, platform, platform_review_id, reviewer_name,
-              reviewer_photo_url, rating, review_text, review_date,
-              response_text, response_date, sentiment
+              establishment_id, platform, platform_review_id, reviewer_name,
+              reviewer_avatar_url, rating, content, created_at,
+              business_response, response_created_at, sentiment
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
           `, [
             businessId,
             'google',
-            review.reviewId,
+            review.name,
             review.reviewer?.displayName || 'Anonymous',
             review.reviewer?.profilePhotoUrl || null,
             review.starRating,
             review.comment || '',
             review.createTime ? new Date(review.createTime) : null,
-            null, // reply comment
-            null, // reply date
+            review.reviewReply?.comment || null,
+            review.reviewReply?.updateTime ? new Date(review.reviewReply.updateTime) : null,
             parseInt(review.starRating) >= 4 ? 'positive' : parseInt(review.starRating) >= 3 ? 'neutral' : 'negative'
           ]);
         }

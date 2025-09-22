@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { GoogleBusinessService } from '../services/googleBusinessService';
 import { authenticateToken } from '../middleware/auth';
 import { runtimeEnv } from '../config/runtimeEnv';
+import { pool } from '../db/database';
 
 const router = Router();
 
@@ -482,5 +483,92 @@ router.delete('/disconnect', authenticateToken, async (req: Request, res: Respon
     });
   }
 });
+
+/**
+ * Generate AI draft reply for a review
+ * POST /api/google-business/reviews/:reviewId/draft-reply
+ */
+router.post('/reviews/:reviewId/draft-reply', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { reviewId } = req.params;
+    const { tone = 'auto' } = req.body;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    // Get the review details from the database
+    const reviewResult = await pool.query(`
+      SELECT 
+        r.id,
+        r.rating,
+        r.content as review_text,
+        r.reviewer_name,
+        b.name as business_name,
+        r.platform
+      FROM app.reviews r
+      JOIN app.businesses b ON r.establishment_id = b.id
+      WHERE r.id = $1 AND b.organization_id = $2
+    `, [reviewId, organizationId]);
+
+    if (reviewResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Review not found or not authorized' });
+    }
+
+    const review = reviewResult.rows[0];
+    
+    // Generate draft reply based on review content
+    const draft = generateDraftReply(review, tone);
+    
+    res.json({
+      success: true,
+      draft
+    });
+  } catch (error) {
+    console.error('Draft reply generation error:', error);
+    res.status(500).json({ 
+      error: 'Failed to generate draft reply',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Generate a draft reply based on review content
+ */
+function generateDraftReply(review: any, tone: string): string {
+  const { rating, review_text, reviewer_name, business_name, platform } = review;
+  
+  // Determine tone-specific templates
+  const templates = {
+    formal: {
+      positive: `Dear ${reviewer_name || 'Valued Customer'},\n\nThank you for taking the time to share your ${rating}-star review of ${business_name}. We are delighted to hear about your positive experience and appreciate your kind words.\n\nYour feedback is invaluable to us and helps us continue to provide excellent service. We look forward to serving you again soon.\n\nBest regards,\nThe ${business_name} Team`,
+      neutral: `Dear ${reviewer_name || 'Valued Customer'},\n\nThank you for your ${rating}-star review of ${business_name}. We appreciate you taking the time to share your feedback.\n\nWe are committed to providing the best possible experience for our customers. If you have any specific suggestions for improvement, we would love to hear from you directly.\n\nBest regards,\nThe ${business_name} Team`,
+      negative: `Dear ${reviewer_name || 'Valued Customer'},\n\nThank you for your ${rating}-star review of ${business_name}. We sincerely apologize that your experience did not meet your expectations.\n\nWe take all feedback seriously and would appreciate the opportunity to discuss your concerns directly. Please contact us so we can work towards resolving any issues.\n\nBest regards,\nThe ${business_name} Team`
+    },
+    friendly: {
+      positive: `Hi ${reviewer_name || 'there'}!\n\nWow, thank you so much for the amazing ${rating}-star review! 😊 We're thrilled to hear you had such a great experience at ${business_name}.\n\nYour kind words really make our day and motivate us to keep doing what we do best. We can't wait to see you again soon!\n\nThanks again!\nThe ${business_name} Team`,
+      neutral: `Hi ${reviewer_name || 'there'}!\n\nThanks for the ${rating}-star review! We really appreciate you taking the time to share your thoughts about ${business_name}.\n\nWe're always working to improve, so if you have any suggestions or feedback, we'd love to hear from you!\n\nHope to see you again soon!\nThe ${business_name} Team`,
+      negative: `Hi ${reviewer_name || 'there'}!\n\nThank you for the ${rating}-star review. We're really sorry to hear that your experience at ${business_name} wasn't what you expected.\n\nWe'd love to make this right! Please reach out to us directly so we can chat about what happened and see how we can improve.\n\nThanks for giving us another chance!\nThe ${business_name} Team`
+    },
+    auto: {
+      positive: `Thank you for your wonderful ${rating}-star review, ${reviewer_name || 'Valued Customer'}! We're so happy to hear about your great experience at ${business_name}.\n\nYour feedback means the world to us and helps us continue providing excellent service. We look forward to welcoming you back soon!\n\nBest regards,\nThe ${business_name} Team`,
+      neutral: `Thank you for your ${rating}-star review, ${reviewer_name || 'Valued Customer'}! We appreciate you taking the time to share your feedback about ${business_name}.\n\nWe're always striving to improve our service, so if you have any suggestions, we'd love to hear them!\n\nThanks again,\nThe ${business_name} Team`,
+      negative: `Thank you for your ${rating}-star review, ${reviewer_name || 'Valued Customer'}. We're sorry to hear that your experience at ${business_name} didn't meet your expectations.\n\nWe take all feedback seriously and would appreciate the opportunity to make this right. Please contact us directly so we can address your concerns.\n\nBest regards,\nThe ${business_name} Team`
+    }
+  };
+
+  // Determine sentiment based on rating
+  let sentiment = 'neutral';
+  if (rating >= 4) sentiment = 'positive';
+  else if (rating <= 2) sentiment = 'negative';
+
+  // Get the appropriate template
+  const template = templates[tone as keyof typeof templates] || templates.auto;
+  const draft = template[sentiment as keyof typeof template];
+
+  return draft;
+}
 
 export default router;

@@ -36,16 +36,46 @@ router.get('/integrations', async (req, res) => {
       return res.status(401).json({ ok: false, error: 'Unauthorized' });
     }
 
-    const result = await query(
-      'SELECT app.get_user_pos_integrations($1) as integrations',
+    // Get user ID first
+    const userResult = await query(
+      'SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL',
       [userEmail]
     );
-    
-    const integrations = result.rows[0].integrations;
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ ok: false, error: 'User not found' });
+    }
+
+    const userId = userResult.rows[0].id;
+
+    // Get integrations with provider details
+    const result = await query(`
+      SELECT 
+        upi.id,
+        upi.integration_name,
+        upi.pos_provider_id,
+        pp.name as provider_name,
+        pp.display_name as provider_display_name,
+        upi.api_key,
+        upi.api_secret,
+        upi.webhook_url,
+        upi.settings,
+        upi.is_active,
+        COALESCE(upi.sync_status, 'idle') as sync_status,
+        upi.last_sync_at,
+        upi.created_at,
+        upi.updated_at
+      FROM app.user_pos_integrations upi
+      JOIN app.pos_providers pp ON upi.pos_provider_id = pp.id
+      WHERE upi.user_id = $1 
+        AND upi.deleted_at IS NULL
+        AND pp.is_active = true
+      ORDER BY upi.created_at DESC
+    `, [userId]);
     
     res.json({ 
       ok: true, 
-      data: integrations 
+      data: result.rows 
     });
   } catch (error: any) {
     console.error('Error fetching user POS integrations:', error);
@@ -220,16 +250,66 @@ router.get('/clients', async (req, res) => {
 
     const { integration_id } = req.query;
 
-    const result = await query(
-      'SELECT app.get_user_pos_clients($1, $2) as clients',
-      [userEmail, integration_id || null]
+    // Get user ID first
+    const userResult = await query(
+      'SELECT id FROM app.users WHERE email = $1 AND deleted_at IS NULL',
+      [userEmail]
     );
-    
-    const clients = result.rows[0].clients;
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ ok: false, error: 'User not found' });
+    }
+
+    const userId = userResult.rows[0].id;
+
+    // Check if pos_clients table exists
+    const tableExists = await query(`
+      SELECT EXISTS (
+        SELECT FROM information_schema.tables 
+        WHERE table_schema = 'app' 
+        AND table_name = 'pos_clients'
+      )
+    `);
+
+    if (!tableExists.rows[0].exists) {
+      // Return empty array if table doesn't exist yet
+      return res.json({ 
+        ok: true, 
+        data: [] 
+      });
+    }
+
+    // Get clients with integration details
+    const result = await query(`
+      SELECT 
+        pc.id,
+        pc.pos_integration_id as integration_id,
+        pc.client_name,
+        pc.client_id,
+        pc.email,
+        pc.phone,
+        pc.address,
+        pc.total_orders,
+        pc.total_spent,
+        pc.last_order_date,
+        pc.status,
+        pc.created_at,
+        pc.updated_at,
+        upi.integration_name,
+        pp.display_name as provider_name
+      FROM app.pos_clients pc
+      JOIN app.user_pos_integrations upi ON pc.pos_integration_id = upi.id
+      JOIN app.pos_providers pp ON upi.pos_provider_id = pp.id
+      WHERE upi.user_id = $1 
+        AND pc.deleted_at IS NULL
+        AND upi.deleted_at IS NULL
+        AND ($2::uuid IS NULL OR pc.pos_integration_id = $2)
+      ORDER BY pc.last_order_date DESC NULLS LAST, pc.created_at DESC
+    `, [userId, integration_id || null]);
     
     res.json({ 
       ok: true, 
-      data: clients 
+      data: result.rows 
     });
   } catch (error: any) {
     console.error('Error fetching POS clients:', error);
@@ -278,42 +358,76 @@ router.post('/integrations/:id/sync', async (req, res) => {
 
     const integration = integrationResult.rows[0];
 
-    // Create sync log
-    const syncLogResult = await query(
-      `INSERT INTO app.pos_sync_logs (pos_integration_id, sync_type, status)
-       VALUES ($1, $2, 'started')
-       RETURNING *`,
-      [id, sync_type]
-    );
+    // Create sync log (handle missing table gracefully)
+    let syncLogId = null;
+    try {
+      const syncLogResult = await query(
+        `INSERT INTO app.pos_sync_logs (pos_integration_id, sync_type, status)
+         VALUES ($1, $2, 'started')
+         RETURNING *`,
+        [id, sync_type]
+      );
+      syncLogId = syncLogResult.rows[0].id;
+    } catch (error) {
+      console.warn('pos_sync_logs table not found, skipping sync log creation');
+      // Continue without sync log
+    }
 
-    const syncLogId = syncLogResult.rows[0].id;
-
-    // Update integration sync status
-    await query(
-      `UPDATE app.user_pos_integrations 
-       SET sync_status = 'syncing', updated_at = NOW()
-       WHERE id = $1`,
-      [id]
-    );
+    // Update integration sync status (handle missing column gracefully)
+    try {
+      await query(
+        `UPDATE app.user_pos_integrations 
+         SET sync_status = 'syncing', updated_at = NOW()
+         WHERE id = $1`,
+        [id]
+      );
+    } catch (error) {
+      // If sync_status column doesn't exist, just update the timestamp
+      console.warn('sync_status column not found, updating timestamp only');
+      await query(
+        `UPDATE app.user_pos_integrations 
+         SET updated_at = NOW()
+         WHERE id = $1`,
+        [id]
+      );
+    }
 
     // Simulate sync process (in real implementation, this would call POS APIs)
     setTimeout(async () => {
       try {
-        // Simulate successful sync
-        await query(
-          `UPDATE app.pos_sync_logs 
-           SET status = 'success', records_processed = 10, records_created = 5, records_updated = 3, records_failed = 2,
-               completed_at = NOW(), duration_seconds = 30
-           WHERE id = $1`,
-          [syncLogId]
-        );
+        // Simulate successful sync (handle missing table gracefully)
+        if (syncLogId) {
+          try {
+            await query(
+              `UPDATE app.pos_sync_logs 
+               SET status = 'success', records_processed = 10, records_created = 5, records_updated = 3, records_failed = 2,
+                   completed_at = NOW(), duration_seconds = 30
+               WHERE id = $1`,
+              [syncLogId]
+            );
+          } catch (error) {
+            console.warn('pos_sync_logs table not found, skipping sync log update');
+          }
+        }
 
-        await query(
-          `UPDATE app.user_pos_integrations 
-           SET sync_status = 'success', last_sync_at = NOW(), updated_at = NOW()
-           WHERE id = $1`,
-          [id]
-        );
+        // Update integration with sync completion (handle missing columns gracefully)
+        try {
+          await query(
+            `UPDATE app.user_pos_integrations 
+             SET sync_status = 'success', last_sync_at = NOW(), updated_at = NOW()
+             WHERE id = $1`,
+            [id]
+          );
+        } catch (error) {
+          // If columns don't exist, just update the timestamp
+          console.warn('sync_status or last_sync_at columns not found, updating timestamp only');
+          await query(
+            `UPDATE app.user_pos_integrations 
+             SET updated_at = NOW()
+             WHERE id = $1`,
+            [id]
+          );
+        }
       } catch (error) {
         console.error('Error updating sync status:', error);
       }
@@ -363,6 +477,23 @@ router.get('/integrations/:id/sync-logs', async (req, res) => {
 
     if (integrationResult.rows.length === 0) {
       return res.status(404).json({ ok: false, error: 'Integration not found' });
+    }
+
+    // Check if pos_sync_logs table exists
+    const tableExists = await query(`
+      SELECT EXISTS (
+        SELECT FROM information_schema.tables 
+        WHERE table_schema = 'app' 
+        AND table_name = 'pos_sync_logs'
+      )
+    `);
+
+    if (!tableExists.rows[0].exists) {
+      // Return empty array if table doesn't exist yet
+      return res.json({ 
+        ok: true, 
+        data: [] 
+      });
     }
 
     // Get sync logs

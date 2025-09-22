@@ -116,22 +116,7 @@ router.post('/configure', authenticateToken, async (req, res) => {
       });
     }
 
-    // Check if BizTag exists
-    const checkResult = await query(`
-      SELECT id, user_id, uid FROM app.nfc_tags 
-      WHERE bizcode = $1 AND deleted_at IS NULL
-    `, [bizCode]);
-
-    if (checkResult.rows.length === 0) {
-      return res.status(404).json({
-        ok: false,
-        error: 'BizCode not found'
-      });
-    }
-
-    const tag = checkResult.rows[0];
-    
-    // Get user's organization_id
+    // Get user's organization_id first
     const userResult = await query(`
       SELECT organization_id FROM app.users 
       WHERE id = $1
@@ -170,6 +155,30 @@ router.post('/configure', authenticateToken, async (req, res) => {
     }
     
     console.log(`🔍 User organization ID: ${userOrgId}`);
+
+    // Check if BizTag exists and is already configured by this organization
+    const checkResult = await query(`
+      SELECT id, user_id, uid, organization_id, title, active_target_url FROM app.nfc_tags 
+      WHERE bizcode = $1 AND deleted_at IS NULL
+    `, [bizCode]);
+
+    if (checkResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'BizCode not found'
+      });
+    }
+
+    const tag = checkResult.rows[0];
+    
+    // Check for duplicate configuration within the same organization
+    if (tag.organization_id === userOrgId && tag.title && tag.active_target_url) {
+      return res.status(409).json({
+        ok: false,
+        code: 'BIZCODE_EXISTS',
+        message: 'BizCode already configured for this organization'
+      });
+    }
     
     // If tag has no owner, assign it to current user's organization
     if (!tag.organization_id) {
