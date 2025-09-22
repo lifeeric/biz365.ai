@@ -29,7 +29,7 @@ router.get('/providers', async (req, res) => {
 });
 
 // Get user's POS integrations
-router.get('/integrations', async (req, res) => {
+router.get('/integrations', authenticateToken, async (req, res) => {
   try {
     const userEmail = req.user?.email;
     if (!userEmail) {
@@ -241,7 +241,7 @@ router.delete('/integrations/:id', async (req, res) => {
 });
 
 // Get POS clients
-router.get('/clients', async (req, res) => {
+router.get('/clients', authenticateToken, async (req, res) => {
   try {
     const userEmail = req.user?.email;
     if (!userEmail) {
@@ -321,7 +321,7 @@ router.get('/clients', async (req, res) => {
 });
 
 // Sync POS data
-router.post('/integrations/:id/sync', async (req, res) => {
+router.post('/integrations/:id/sync', authenticateToken, async (req, res) => {
   try {
     const userEmail = req.user?.email;
     if (!userEmail) {
@@ -448,7 +448,7 @@ router.post('/integrations/:id/sync', async (req, res) => {
 });
 
 // Get sync logs for an integration
-router.get('/integrations/:id/sync-logs', async (req, res) => {
+router.get('/integrations/:id/sync-logs', authenticateToken, async (req, res) => {
   try {
     const userEmail = req.user?.email;
     if (!userEmail) {

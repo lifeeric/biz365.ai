@@ -103,6 +103,28 @@ router.get('/accounts', authenticateToken, async (req: Request, res: Response) =
       return res.status(400).json({ error: 'Organization ID not found' });
     }
 
+    // Check if Google Business account exists
+    const accountResult = await pool.query(`
+      SELECT id, access_token, refresh_token 
+      FROM app.google_business_accounts 
+      WHERE organization_id = $1
+    `, [organizationId]);
+
+    if (accountResult.rows.length === 0) {
+      return res.status(428).json({ 
+        code: 'GBP_NOT_CONNECTED',
+        message: 'Google Business Profile not connected. Please connect your account first.'
+      });
+    }
+
+    const account = accountResult.rows[0];
+    if (!account.refresh_token) {
+      return res.status(428).json({ 
+        code: 'GBP_NO_REFRESH_TOKEN',
+        message: 'Google Business Profile connection expired. Please reconnect your account.'
+      });
+    }
+
     const accounts = await GoogleBusinessService.getAccounts(organizationId);
     
     res.json({
@@ -111,6 +133,29 @@ router.get('/accounts', authenticateToken, async (req: Request, res: Response) =
     });
   } catch (error) {
     console.error('Google Business accounts error:', error);
+    
+    // Handle specific Google API errors
+    if (error instanceof Error) {
+      if (error.message.includes('401') || error.message.includes('unauthorized')) {
+        return res.status(401).json({ 
+          code: 'GBP_UNAUTHORIZED',
+          message: 'Google Business Profile authorization expired. Please reconnect your account.'
+        });
+      }
+      if (error.message.includes('403') || error.message.includes('forbidden')) {
+        return res.status(403).json({ 
+          code: 'GBP_FORBIDDEN',
+          message: 'Insufficient permissions for Google Business Profile. Please check your account permissions.'
+        });
+      }
+      if (error.message.includes('400') || error.message.includes('invalid_grant')) {
+        return res.status(400).json({ 
+          code: 'GBP_INVALID_GRANT',
+          message: 'Invalid Google Business Profile credentials. Please reconnect your account.'
+        });
+      }
+    }
+    
     res.status(500).json({ 
       error: 'Failed to fetch Google Business accounts',
       details: error instanceof Error ? error.message : String(error)
