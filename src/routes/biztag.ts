@@ -221,19 +221,29 @@ router.post('/configure', authenticateToken, async (req, res) => {
     
     console.log(`✅ BizCode ${bizCode} is available for configuration`);
     
-    // If tag has no owner, assign it to current user's organization
-    if (!tag.organization_id) {
-      console.log(`🔗 Assigning unowned BizTag ${bizCode} to organization ${userOrgId}`);
+    // NEW LOGIC: If BizTag is not configured (no active_target_url), anyone can configure it
+    // Only restrict if the BizTag is already configured by someone else
+    if (tag.active_target_url && tag.active_target_url.trim() !== '') {
+      // BizTag is already configured - check if user owns it
+      if (tag.organization_id && tag.organization_id !== userOrgId) {
+        console.log(`❌ BizTag ${bizCode} is already configured by another organization`);
+        return res.status(409).json({
+          ok: false,
+          error: 'This BizTag is already configured by another organization',
+          code: 'BIZCODE_ALREADY_CONFIGURED',
+          currentRedirectUrl: tag.active_target_url
+        });
+      }
+    }
+    
+    // If tag has no owner or is unconfigured, assign it to current user's organization
+    if (!tag.organization_id || (!tag.active_target_url || tag.active_target_url.trim() === '')) {
+      console.log(`🔗 Assigning BizTag ${bizCode} to organization ${userOrgId}`);
       await query(`
         UPDATE app.nfc_tags 
         SET organization_id = $1, updated_at = NOW()
         WHERE bizcode = $2 AND deleted_at IS NULL
       `, [userOrgId, bizCode]);
-    } else if (tag.organization_id !== userOrgId) {
-      return res.status(403).json({
-        ok: false,
-        error: 'You can only configure BizTags that belong to your organization'
-      });
     }
 
     // Use the provided redirect URL (required field)
