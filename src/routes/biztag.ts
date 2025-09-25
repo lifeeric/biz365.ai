@@ -589,7 +589,7 @@ router.put('/:bizcode', authenticateToken, async (req, res) => {
   }
 });
 
-// DELETE /biztag/:bizcode - Reset BizTag configuration
+// DELETE /biztag/:bizcode - Delete BizTag configuration (soft delete)
 router.delete('/:bizcode', authenticateToken, async (req, res) => {
   try {
     const userId = req.user?.userId;
@@ -605,9 +605,9 @@ router.delete('/:bizcode', authenticateToken, async (req, res) => {
       });
     }
 
-    // Check ownership
+    // Check ownership and get tag details
     const checkResult = await query(`
-      SELECT id, organization_id FROM app.nfc_tags 
+      SELECT id, organization_id, title, active_target_url FROM app.nfc_tags 
       WHERE bizcode = $1 AND deleted_at IS NULL
     `, [bizcode]);
 
@@ -622,59 +622,66 @@ router.delete('/:bizcode', authenticateToken, async (req, res) => {
     if (tag.organization_id !== userId) {
       return res.status(403).json({
         ok: false,
-        error: 'You can only reset BizTags that belong to you'
+        error: 'You can only delete BizTags that belong to you'
       });
     }
 
-    // Reset BizTag to default
-    const resetResult = await query(`
+    console.log(`🗑️ Deleting BizTag ${bizcode} for user ${userId}`);
+
+    // Soft delete the BizTag (set deleted_at timestamp)
+    const deleteResult = await query(`
       UPDATE app.nfc_tags 
       SET 
-        title = 'Untitled BizTag',
-        description = '',
-        active_target_url = NULL,
+        deleted_at = NOW(),
         updated_at = NOW()
       WHERE bizcode = $1 AND deleted_at IS NULL
       RETURNING id, uid, bizcode, title, description, active_target_url, click_count, created_at, updated_at
     `, [bizcode]);
 
-    if (resetResult.rows.length === 0) {
+    if (deleteResult.rows.length === 0) {
       return res.status(404).json({
         ok: false,
-        error: 'Failed to reset BizTag'
+        error: 'Failed to delete BizTag'
       });
     }
 
-    const resetTag = resetResult.rows[0];
+    const deletedTag = deleteResult.rows[0];
 
-    // Delete business configuration
+    // Delete business configuration (if exists)
     try {
       await query(`
         DELETE FROM app.biztag_configurations 
         WHERE bizcode = $1
       `, [bizcode]);
+      console.log(`✅ Deleted business configuration for ${bizcode}`);
     } catch (error) {
       console.log('Note: biztag_configurations table may not exist, skipping configuration deletion');
     }
 
-    const resetBizTag = {
-      id: resetTag.id,
-      uid: resetTag.uid,
-      bizCode: resetTag.bizcode,
-      title: resetTag.title,
-      description: resetTag.description,
-      redirectUrl: resetTag.active_target_url,
-      qrCode: `https://get.biz365.ai/q/${resetTag.uid}`,
-      nfcLink: `https://get.biz365.ai/nfc/${resetTag.uid}`,
-      clickCount: resetTag.click_count || 0,
-      createdAt: resetTag.created_at,
-      updatedAt: resetTag.updated_at
+    const deletedBizTag = {
+      id: deletedTag.id,
+      uid: deletedTag.uid,
+      bizCode: deletedTag.bizcode,
+      title: deletedTag.title,
+      description: deletedTag.description,
+      redirectUrl: deletedTag.active_target_url,
+      qrCode: `https://get.biz365.ai/q/${deletedTag.uid}`,
+      nfcLink: `https://get.biz365.ai/nfc/${deletedTag.uid}`,
+      clickCount: deletedTag.click_count || 0,
+      createdAt: deletedTag.created_at,
+      updatedAt: deletedTag.updated_at,
+      deletedAt: new Date().toISOString()
     };
 
-    console.log(`✅ Reset BizTag ${bizcode} for user ${userId}`);
-    res.json({ ok: true, data: resetBizTag });
+    console.log(`✅ BizTag ${bizcode} deleted successfully`);
+
+    res.json({
+      ok: true,
+      message: 'BizTag deleted successfully',
+      data: deletedBizTag
+    });
   } catch (error: any) {
-    console.error('Error resetting BizTag:', error);
+    console.error('Error deleting BizTag:', error);
     res.status(500).json({ ok: false, error: error.message });
   }
 });
