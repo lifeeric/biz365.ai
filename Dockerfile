@@ -3,12 +3,14 @@ FROM node:20-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
 COPY package.json package-lock.json* ./
-# Uses your committed lockfile
+# Uses your committed lockfile - install all dependencies including devDependencies for build
 RUN npm ci
 
 # ---------- build ----------
 FROM node:20-alpine AS build
 WORKDIR /app
+# Set NODE_ENV to development for build stage to ensure devDependencies are available
+ENV NODE_ENV=development
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
