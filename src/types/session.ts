@@ -5,5 +5,7 @@ declare module 'express-session' {
     oauthState?: string;
     codeVerifier?: string;
     nonce?: string;
+    oauthContext?: string; // 'login' or 'signup'
+    oauthNext?: string; // redirect path after OAuth
   }
 }

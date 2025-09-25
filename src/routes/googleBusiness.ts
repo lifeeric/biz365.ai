@@ -134,31 +134,53 @@ router.get('/accounts', authenticateToken, async (req: Request, res: Response) =
   } catch (error) {
     console.error('Google Business accounts error:', error);
     
-    // Handle specific Google API errors
+    // Handle specific Google API errors with detailed logging
     if (error instanceof Error) {
-      if (error.message.includes('401') || error.message.includes('unauthorized')) {
+      const errorMessage = error.message.toLowerCase();
+      
+      if (errorMessage.includes('401') || errorMessage.includes('unauthorized')) {
+        console.log('🔑 Google Business API: Unauthorized - token may be expired');
         return res.status(401).json({ 
           code: 'GBP_UNAUTHORIZED',
-          message: 'Google Business Profile authorization expired. Please reconnect your account.'
+          message: 'Google Business Profile authorization expired. Please reconnect your account.',
+          details: 'The access token has expired or is invalid. Please reconnect your Google Business Profile.'
         });
       }
-      if (error.message.includes('403') || error.message.includes('forbidden')) {
+      
+      if (errorMessage.includes('403') || errorMessage.includes('forbidden')) {
+        console.log('🚫 Google Business API: Forbidden - insufficient permissions');
         return res.status(403).json({ 
           code: 'GBP_FORBIDDEN',
-          message: 'Insufficient permissions for Google Business Profile. Please check your account permissions.'
+          message: 'Insufficient permissions for Google Business Profile. Please check your account permissions.',
+          details: 'The account does not have the required permissions for Google Business Profile API.'
         });
       }
-      if (error.message.includes('400') || error.message.includes('invalid_grant')) {
+      
+      if (errorMessage.includes('400') || errorMessage.includes('invalid_grant')) {
+        console.log('🔄 Google Business API: Invalid grant - refresh token expired');
         return res.status(400).json({ 
           code: 'GBP_INVALID_GRANT',
-          message: 'Invalid Google Business Profile credentials. Please reconnect your account.'
+          message: 'Invalid Google Business Profile credentials. Please reconnect your account.',
+          details: 'The refresh token has expired. Please reconnect your Google Business Profile.'
+        });
+      }
+      
+      if (errorMessage.includes('failed to fetch')) {
+        console.log('🌐 Google Business API: Network error - API may be unavailable');
+        return res.status(503).json({ 
+          code: 'GBP_SERVICE_UNAVAILABLE',
+          message: 'Google Business Profile service is temporarily unavailable.',
+          details: 'Unable to reach Google Business Profile API. Please try again later.'
         });
       }
     }
     
+    // Generic error response with detailed logging
+    console.log('💥 Google Business API: Unexpected error:', error);
     res.status(500).json({ 
       error: 'Failed to fetch Google Business accounts',
-      details: error instanceof Error ? error.message : String(error)
+      details: error instanceof Error ? error.message : String(error),
+      code: 'GBP_UNKNOWN_ERROR'
     });
   }
 });

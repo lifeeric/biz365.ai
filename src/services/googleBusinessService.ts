@@ -1,4 +1,4 @@
-import { pool } from '../db/pg';
+import { pool } from '../db/database';
 import { runtimeEnv } from '../config/runtimeEnv';
 
 export interface GoogleBusinessAccount {
@@ -241,8 +241,25 @@ export class GoogleBusinessService {
 
       if (!response.ok) {
         const errorText = await response.text();
-        console.error('Google Business API error response:', errorText);
-        throw new Error(`Failed to fetch accounts: ${response.status} - ${errorText}`);
+        console.error('Google Business API error response:', {
+          status: response.status,
+          statusText: response.statusText,
+          body: errorText
+        });
+        
+        // Provide more specific error messages based on status code
+        let errorMessage = `Google Business API error: ${response.status}`;
+        if (response.status === 401) {
+          errorMessage = 'Google Business Profile authorization expired. Please reconnect your account.';
+        } else if (response.status === 403) {
+          errorMessage = 'Insufficient permissions for Google Business Profile API.';
+        } else if (response.status === 400) {
+          errorMessage = 'Invalid request to Google Business Profile API.';
+        } else if (response.status >= 500) {
+          errorMessage = 'Google Business Profile service is temporarily unavailable.';
+        }
+        
+        throw new Error(errorMessage);
       }
 
       const data = await response.json() as GoogleAccountsResponse;

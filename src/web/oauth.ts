@@ -31,6 +31,12 @@ router.get('/google', (req, res) => {
   }
 
   try {
+    // Get context and next parameters from query
+    const context = req.query.context as string; // 'login' or 'signup'
+    const next = req.query.next as string; // redirect path after OAuth
+    
+    console.log(`[OAuth] Google OAuth initiation - context: ${context}, next: ${next}`);
+
     // Generate PKCE challenge
     const pkce = generatePKCEChallenge();
     
@@ -40,11 +46,13 @@ router.get('/google', (req, res) => {
     // Generate state for CSRF protection
     const state = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 
-    // Store PKCE and nonce in session for verification
+    // Store PKCE, nonce, context, and next in session for verification
     req.session = req.session || {};
-  req.session.oauthState = state;
+    req.session.oauthState = state;
     req.session.codeVerifier = pkce.codeVerifier;
     req.session.nonce = nonce;
+    req.session.oauthContext = context || 'login'; // default to login
+    req.session.oauthNext = next; // can be undefined
 
     const authUrl = new URL(GOOGLE_OIDC_CONFIG.authorization_endpoint);
     authUrl.searchParams.set('client_id', runtimeEnv.googleClientId);
@@ -437,17 +445,35 @@ router.get('/google/callback', async (req, res) => {
       setAuthCookie(res, token);
       console.log(`[OAuth] Set secure session cookie: ${JWTService.getCookieName()}`);
 
+      // Get context and next before clearing session
+      const context = req.session?.oauthContext || 'login';
+      const nextPath = req.session?.oauthNext;
+
       // Clear OAuth session data
       if (req.session) {
         delete req.session.oauthState;
         delete req.session.codeVerifier;
         delete req.session.nonce;
+        delete req.session.oauthContext;
+        delete req.session.oauthNext;
       }
 
-      // OAuth users skip onboarding - redirect directly to dashboard
-      console.log(`[OAuth] OAuth user authenticated - redirecting to dashboard (onboarding skipped) [${correlationId}]`);
-      console.log(`[OAuth] Redirect URL: ${runtimeEnv.successRedirectApp}?redirect=/dashboard`);
-      return res.redirect(`${runtimeEnv.successRedirectApp}?redirect=/dashboard`);
+      // Determine redirect based on context and next parameter
+      
+      let redirectPath = '/dashboard'; // default
+      
+      if (context === 'signup') {
+        // For signup, redirect to onboarding or welcome page
+        redirectPath = '/welcome';
+      } else if (nextPath) {
+        // Use the next parameter if available
+        redirectPath = nextPath;
+      }
+      
+      // OAuth users skip onboarding - redirect directly to intended page
+      console.log(`[OAuth] OAuth user authenticated - context: ${context}, redirecting to ${redirectPath} (onboarding skipped) [${correlationId}]`);
+      console.log(`[OAuth] Redirect URL: ${runtimeEnv.successRedirectApp}?redirect=${redirectPath}`);
+      return res.redirect(`${runtimeEnv.successRedirectApp}?redirect=${redirectPath}`);
     } else {
       console.error(`[OAuth] No user found after processing [${correlationId}]`);
       return res.redirect(`${runtimeEnv.errorRedirect}?error=no_user&error_description=No user found after OAuth processing&correlation_id=${correlationId}`);
