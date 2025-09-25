@@ -301,6 +301,40 @@ router.get('/events', authenticateToken, async (req: Request, res: Response) => 
   }
 });
 
+// Record public analytics event (for NFC redirects and other public events)
+router.post('/events/public', async (req: Request, res: Response) => {
+  try {
+    const { eventType, eventData } = req.body;
+
+    if (!eventType) {
+      return res.status(400).json({ error: 'Event type is required' });
+    }
+
+    // For public events, we don't require organization ID
+    const eventResult = await db.query(`
+      INSERT INTO analytics (org_id, event_type, event_data, user_id, customer_id, ip_address, user_agent)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      RETURNING id, created_at
+    `, [
+      null, // No organization ID for public events
+      eventType,
+      JSON.stringify(eventData || {}),
+      null, // No user ID for public events
+      null, // No customer ID
+      req.ip,
+      req.get('User-Agent'),
+    ]);
+
+    res.status(201).json({
+      message: 'Event recorded successfully',
+      event: eventResult.rows[0],
+    });
+  } catch (error) {
+    console.error('Record public analytics event error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // Record custom analytics event
 router.post('/events', authenticateToken, async (req: Request, res: Response) => {
   try {
