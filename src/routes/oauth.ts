@@ -81,23 +81,8 @@ router.get('/google/callback',
       setAuthCookie(res, token);
       console.log('✅ JWT cookie set successfully');
 
-      // Check if user needs onboarding
-      console.log('🔍 Checking onboarding status for user:', user.id);
-      const db = require('../lib/database').default;
-      const onboardingResult = await db.query(`
-        SELECT onboarding_completed 
-        FROM app.users 
-        WHERE id = $1
-      `, [user.id]);
-
-      const needsOnboarding = !onboardingResult.rows[0]?.onboarding_completed;
-      console.log('Onboarding status:', needsOnboarding ? 'needed' : 'completed');
-      
-      if (needsOnboarding) {
-        console.log('🔍 Redirecting to onboarding:', env.oauthOnboardingRedirect);
-        return res.redirect(env.oauthOnboardingRedirect);
-      }
-
+      // OAuth users skip onboarding - redirect directly to dashboard
+      console.log('🔍 OAuth user authenticated - redirecting to dashboard (onboarding skipped)');
       console.log('🔍 Redirecting to success page:', env.oauthSuccessRedirect);
       return res.redirect(env.oauthSuccessRedirect);
     } catch (error: unknown) {

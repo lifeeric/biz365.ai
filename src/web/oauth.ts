@@ -295,14 +295,14 @@ router.get('/google/callback', async (req, res) => {
           VALUES ($1, $2, FALSE, NOW(), NOW())
         `, [organizationId, `${profile.name || profile.email}'s Organization`]);
         
-        // Create user
+        // Create user with onboarding completed (OAuth users skip onboarding)
         await pool.query(`
           INSERT INTO app.users (
             id, email, first_name, last_name, google_id, 
             organization_id, email_verified_at, onboarding_completed,
             created_at, updated_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, NOW(), NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, NOW(), TRUE, NOW(), NOW())
         `, [userId, profile.email, firstName, lastName, profile.id, organizationId]);
         
         // Create organization membership
@@ -444,21 +444,8 @@ router.get('/google/callback', async (req, res) => {
         delete req.session.nonce;
       }
 
-      // Check if user needs onboarding (new users)
-      console.log(`[OAuth] Checking onboarding status for user: ${user.email} [${correlationId}]`);
-      console.log(`[OAuth] User onboarding_completed status: ${user.onboarding_completed} [${correlationId}]`);
-      
-      // Check if user needs onboarding (new users or users who haven't completed onboarding)
-      const needsOnboarding = !user.onboarding_completed;
-      
-      if (needsOnboarding) {
-        console.log(`[OAuth] User needs onboarding - redirecting to step 1 [${correlationId}]`);
-        console.log(`[OAuth] Redirect URL: ${runtimeEnv.successRedirectApp}?redirect=/onboarding/step1`);
-        return res.redirect(`${runtimeEnv.successRedirectApp}?redirect=/onboarding/step1`);
-      }
-
-      // Redirect to dashboard for users who have completed onboarding
-      console.log(`[OAuth] User onboarding complete - redirecting to dashboard [${correlationId}]`);
+      // OAuth users skip onboarding - redirect directly to dashboard
+      console.log(`[OAuth] OAuth user authenticated - redirecting to dashboard (onboarding skipped) [${correlationId}]`);
       console.log(`[OAuth] Redirect URL: ${runtimeEnv.successRedirectApp}?redirect=/dashboard`);
       return res.redirect(`${runtimeEnv.successRedirectApp}?redirect=/dashboard`);
     } else {
