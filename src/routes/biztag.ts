@@ -163,21 +163,52 @@ router.post('/configure', authenticateToken, async (req, res) => {
     `, [bizCode]);
 
     if (checkResult.rows.length === 0) {
-      return res.status(404).json({
-        ok: false,
-        error: 'BizCode not found'
-      });
+      console.log(`❌ BizCode ${bizCode} not found in database - attempting to create new NFC tag`);
+      
+      // Try to create a new NFC tag with the provided BizCode
+      try {
+        const generateUidResult = await query('SELECT app.generate_uid() as uid');
+        const newUid = generateUidResult.rows[0].uid;
+        
+        const createResult = await query(`
+          INSERT INTO app.nfc_tags (
+            uid, bizcode, organization_id, user_id, title, description, 
+            active_target_url, is_active, created_at, updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+          RETURNING id, uid, bizcode, organization_id
+        `, [
+          newUid,
+          bizCode,
+          userOrgId,
+          userId,
+          `${businessName} - ${productName || 'BizTag'}`,
+          `${businessType} business BizTag for ${businessName}`,
+          redirectUrl || 'https://app.biz365.ai/signup',
+          true
+        ]);
+        
+        console.log(`✅ Created new NFC tag for BizCode ${bizCode} with UID ${newUid}`);
+        // Continue with the configuration process
+        const newTag = createResult.rows[0];
+        // Update the checkResult to include the newly created tag
+        checkResult.rows = [newTag];
+      } catch (createError) {
+        console.error(`❌ Failed to create NFC tag for BizCode ${bizCode}:`, createError);
+        return res.status(404).json({
+          ok: false,
+          error: `BizCode '${bizCode}' not found and could not be created. Please verify the code and try again.`,
+          code: 'BIZCODE_NOT_FOUND'
+        });
+      }
     }
 
     const tag = checkResult.rows[0];
     
     // Check for duplicate configuration within the same organization
     if (tag.organization_id === userOrgId && tag.title && tag.active_target_url) {
-      return res.status(409).json({
-        ok: false,
-        code: 'BIZCODE_EXISTS',
-        message: 'BizCode already configured for this organization'
-      });
+      console.log(`⚠️ BizCode ${bizCode} already configured for organization ${userOrgId} - allowing reconfiguration`);
+      // Allow reconfiguration instead of blocking it
+      console.log(`🔄 Proceeding with reconfiguration of BizCode ${bizCode}`);
     }
     
     // If tag has no owner, assign it to current user's organization
@@ -767,11 +798,39 @@ router.post('/configure', async (req, res) => {
     console.log('📊 Database check result:', checkResult.rows.length, 'rows found');
 
     if (checkResult.rows.length === 0) {
-      console.log('❌ BizCode not found in database');
-      return res.status(404).json({
-        ok: false,
-        error: 'BizCode not found'
-      });
+      console.log('❌ BizCode not found in database - attempting to create new NFC tag');
+      
+      // Try to create a new NFC tag with the provided BizCode
+      try {
+        const generateUidResult = await query('SELECT app.generate_uid() as uid');
+        const newUid = generateUidResult.rows[0].uid;
+        
+        const createResult = await query(`
+          INSERT INTO app.nfc_tags (
+            uid, bizcode, organization_id, title, description, 
+            active_target_url, is_active, created_at, updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
+          RETURNING id, uid, bizcode, organization_id
+        `, [
+          newUid,
+          bizcode,
+          defaultOrgId,
+          businessData.name || businessData.plateName || 'Untitled BizTag',
+          businessData.description || `Business: ${businessData.name}`,
+          businessData.website || businessData.redirect_url || 'https://app.biz365.ai/signup',
+          true
+        ]);
+        
+        console.log(`✅ Created new NFC tag for BizCode ${bizcode} with UID ${newUid}`);
+        // Update the checkResult to include the newly created tag
+        checkResult.rows = [createResult.rows[0]];
+      } catch (createError) {
+        console.error(`❌ Failed to create NFC tag for BizCode ${bizcode}:`, createError);
+        return res.status(404).json({
+          ok: false,
+          error: `BizCode '${bizcode}' not found and could not be created. Please verify the code and try again.`
+        });
+      }
     }
 
     const tag = checkResult.rows[0];
