@@ -249,17 +249,29 @@ export class GoogleBusinessService {
         
         // Provide more specific error messages based on status code
         let errorMessage = `Google Business API error: ${response.status}`;
+        let errorCode = 'GBP_API_ERROR';
+        
         if (response.status === 401) {
           errorMessage = 'Google Business Profile authorization expired. Please reconnect your account.';
+          errorCode = 'GBP_UNAUTHORIZED';
         } else if (response.status === 403) {
           errorMessage = 'Insufficient permissions for Google Business Profile API.';
+          errorCode = 'GBP_FORBIDDEN';
         } else if (response.status === 400) {
           errorMessage = 'Invalid request to Google Business Profile API.';
+          errorCode = 'GBP_BAD_REQUEST';
+        } else if (response.status === 429) {
+          errorMessage = 'Google Business Profile API rate limit exceeded. Please try again later.';
+          errorCode = 'GBP_RATE_LIMITED';
         } else if (response.status >= 500) {
           errorMessage = 'Google Business Profile service is temporarily unavailable.';
+          errorCode = 'GBP_SERVICE_UNAVAILABLE';
         }
         
-        throw new Error(errorMessage);
+        const error = new Error(errorMessage);
+        (error as any).code = errorCode;
+        (error as any).status = response.status;
+        throw error;
       }
 
       const data = await response.json() as GoogleAccountsResponse;

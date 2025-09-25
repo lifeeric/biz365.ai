@@ -7,6 +7,68 @@ import { pool } from '../db/database';
 const router = Router();
 
 /**
+ * Handle OPTIONS requests for CORS preflight
+ */
+router.options('/connect', (req, res) => {
+  res.header('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cookie, X-Requested-With');
+  res.header('Access-Control-Allow-Credentials', 'true');
+  res.sendStatus(204);
+});
+
+router.options('/accounts', (req, res) => {
+  res.header('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cookie, X-Requested-With');
+  res.header('Access-Control-Allow-Credentials', 'true');
+  res.sendStatus(204);
+});
+
+router.options('/status', (req, res) => {
+  res.header('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cookie, X-Requested-With');
+  res.header('Access-Control-Allow-Credentials', 'true');
+  res.sendStatus(204);
+});
+
+/**
+ * Check Google Business connection status (no auth required for status check)
+ * GET /api/google-business/status
+ */
+router.get('/status', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    // Check if Google Business account exists
+    const accountResult = await pool.query(`
+      SELECT id, organization_id, account_name, created_at
+      FROM app.google_business_accounts 
+      WHERE organization_id = $1
+    `, [organizationId]);
+
+    const isConnected = accountResult.rows.length > 0;
+    
+    res.json({
+      success: true,
+      connected: isConnected,
+      account: isConnected ? accountResult.rows[0] : null
+    });
+  } catch (error) {
+    console.error('Google Business status error:', error);
+    res.status(500).json({ 
+      error: 'Failed to check Google Business status',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
  * Initiate Google Business Profile OAuth
  * GET /api/google-business/connect
  */
@@ -162,6 +224,15 @@ router.get('/accounts', authenticateToken, async (req: Request, res: Response) =
           code: 'GBP_INVALID_GRANT',
           message: 'Invalid Google Business Profile credentials. Please reconnect your account.',
           details: 'The refresh token has expired. Please reconnect your Google Business Profile.'
+        });
+      }
+      
+      if (errorMessage.includes('rate limit') || errorMessage.includes('429')) {
+        console.log('⏰ Google Business API: Rate Limited - quota exceeded');
+        return res.status(429).json({ 
+          code: 'GBP_RATE_LIMITED',
+          message: 'Google Business Profile API rate limit exceeded. Please try again later.',
+          details: 'You have exceeded the API rate limit. Please wait a few minutes before trying again.'
         });
       }
       
