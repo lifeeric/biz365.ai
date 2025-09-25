@@ -57,17 +57,21 @@ router.post('/validate-code', async (req, res) => {
       });
     }
 
+    // Check if BizCode is available for configuration
+    const isAvailable = !tag.active_target_url || tag.active_target_url.trim() === '';
+    
     // Return validation success with tag info
     res.json({
       ok: true,
       data: {
         valid: true,
+        available: isAvailable,
         bizCode: tag.bizcode,
         uid: tag.uid,
         title: tag.title || 'Untitled BizTag',
         description: tag.description || '',
         currentRedirectUrl: tag.active_target_url || '',
-        isConfigured: !!tag.active_target_url,
+        isConfigured: !isAvailable,
         qrCode: `https://get.biz365.ai/q/${tag.uid}`,
         nfcLink: `https://get.biz365.ai/nfc/${tag.uid}`,
         createdAt: tag.created_at
@@ -101,10 +105,10 @@ router.post('/configure', authenticateToken, async (req, res) => {
     } = req.body;
 
     // Validate required fields
-    if (!bizCode || !businessType || !businessName) {
+    if (!bizCode || !businessType || !businessName || !redirectUrl) {
       return res.status(400).json({
         ok: false,
-        error: 'BizCode, business type, and business name are required'
+        error: 'BizCode, business type, business name, and redirect URL are required'
       });
     }
 
@@ -204,12 +208,18 @@ router.post('/configure', authenticateToken, async (req, res) => {
 
     const tag = checkResult.rows[0];
     
-    // Check for duplicate configuration within the same organization
-    if (tag.organization_id === userOrgId && tag.title && tag.active_target_url) {
-      console.log(`⚠️ BizCode ${bizCode} already configured for organization ${userOrgId} - allowing reconfiguration`);
-      // Allow reconfiguration instead of blocking it
-      console.log(`🔄 Proceeding with reconfiguration of BizCode ${bizCode}`);
+    // Check if BizCode is already configured (has active_target_url)
+    if (tag.active_target_url && tag.active_target_url.trim() !== '') {
+      console.log(`❌ BizCode ${bizCode} is already configured with redirect URL: ${tag.active_target_url}`);
+      return res.status(409).json({
+        ok: false,
+        error: 'This BizCode is already configured and not available for use',
+        code: 'BIZCODE_ALREADY_CONFIGURED',
+        currentRedirectUrl: tag.active_target_url
+      });
     }
+    
+    console.log(`✅ BizCode ${bizCode} is available for configuration`);
     
     // If tag has no owner, assign it to current user's organization
     if (!tag.organization_id) {
@@ -226,28 +236,8 @@ router.post('/configure', authenticateToken, async (req, res) => {
       });
     }
 
-    // Generate redirect URL based on business type
-    let finalRedirectUrl = redirectUrl;
-    
-    if (!finalRedirectUrl) {
-      // Generate default redirect URL based on business type
-      switch (businessType) {
-        case 'restaurant':
-          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=restaurant&name=${encodeURIComponent(businessName)}`;
-          break;
-        case 'retail':
-          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=retail&name=${encodeURIComponent(businessName)}`;
-          break;
-        case 'service':
-          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=service&name=${encodeURIComponent(businessName)}`;
-          break;
-        case 'healthcare':
-          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=healthcare&name=${encodeURIComponent(businessName)}`;
-          break;
-        default:
-          finalRedirectUrl = `https://app.biz365.ai/biztag/${bizCode}?type=${businessType}&name=${encodeURIComponent(businessName)}`;
-      }
-    }
+    // Use the provided redirect URL (required field)
+    const finalRedirectUrl = redirectUrl;
 
     // Update BizTag with configuration
     const updateResult = await query(`
@@ -779,6 +769,16 @@ router.post('/configure', async (req, res) => {
       });
     }
 
+    // Validate that redirect URL is provided
+    const redirectUrl = businessData.website || businessData.redirect_url;
+    if (!redirectUrl || redirectUrl.trim() === '') {
+      console.log('❌ Missing redirect URL in business data');
+      return res.status(400).json({
+        ok: false,
+        error: 'Redirect URL (website or redirect_url) is required in business data'
+      });
+    }
+
     // Validate BizCode format
     if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
       console.log('❌ Invalid BizCode format:', bizcode);
@@ -844,6 +844,19 @@ router.post('/configure', async (req, res) => {
     }
 
     const tag = checkResult.rows[0];
+
+    // Check if BizCode is already configured (has active_target_url)
+    if (tag.active_target_url && tag.active_target_url.trim() !== '') {
+      console.log(`❌ BizCode ${bizcode} is already configured with redirect URL: ${tag.active_target_url}`);
+      return res.status(409).json({
+        ok: false,
+        error: 'This BizCode is already configured and not available for use',
+        code: 'BIZCODE_ALREADY_CONFIGURED',
+        currentRedirectUrl: tag.active_target_url
+      });
+    }
+    
+    console.log(`✅ BizCode ${bizcode} is available for configuration`);
 
     // Update the BizTag with business data
     console.log('🔧 Updating BizTag with data:', {
