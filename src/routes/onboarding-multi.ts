@@ -292,4 +292,116 @@ router.get('/profile', authenticateToken, async (req: Request, res: Response) =>
   }
 });
 
+// POST /onboarding-multi/skip-step - Skip a specific onboarding step
+router.post('/skip-step', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const { stepNumber } = req.body;
+    const userId = (req as any).user?.id;
+
+    if (!userId) {
+      return res.status(401).json({ error: 'User not authenticated' });
+    }
+
+    if (!stepNumber || ![1, 2, 3].includes(stepNumber)) {
+      return res.status(400).json({ error: 'Valid step number (1, 2, or 3) is required' });
+    }
+
+    const stepNames = {
+      1: 'step1_company_info',
+      2: 'step2_business_details', 
+      3: 'step3_business_goals'
+    };
+
+    const stepName = stepNames[stepNumber as keyof typeof stepNames];
+    const stepData = {
+      skipped: true,
+      skippedAt: new Date().toISOString(),
+      completed: true,
+      route: `/onboarding/step${stepNumber}`
+    };
+
+    await pool.query(`
+      INSERT INTO app.user_onboarding_steps (user_id, step_name, completed, step_data, created_at, updated_at)
+      VALUES ($1, $2, true, $3, NOW(), NOW())
+      ON CONFLICT (user_id, step_name) 
+      DO UPDATE SET 
+        completed = true,
+        step_data = $3,
+        updated_at = NOW()
+    `, [userId, stepName, JSON.stringify(stepData)]);
+
+    res.json({
+      success: true,
+      message: `Step ${stepNumber} skipped successfully`,
+      stepData,
+      userId
+    });
+  } catch (error) {
+    console.error('Skip step error:', error);
+    res.status(500).json({ 
+      error: 'Failed to skip step', 
+      details: error instanceof Error ? error.message : String(error) 
+    });
+  }
+});
+
+// POST /onboarding-multi/skip-all - Skip all remaining onboarding steps
+router.post('/skip-all', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user?.id;
+
+    if (!userId) {
+      return res.status(401).json({ error: 'User not authenticated' });
+    }
+
+    const skipTimestamp = new Date().toISOString();
+    const stepsToSkip = [
+      { stepName: 'step1_company_info', route: '/onboarding/step1' },
+      { stepName: 'step2_business_details', route: '/onboarding/step2' },
+      { stepName: 'step3_business_goals', route: '/onboarding/step3' }
+    ];
+
+    // Skip all steps that aren't already completed
+    for (const step of stepsToSkip) {
+      const stepData = {
+        skipped: true,
+        skippedAt: skipTimestamp,
+        completed: true,
+        route: step.route,
+        skipAll: true
+      };
+
+      await pool.query(`
+        INSERT INTO app.user_onboarding_steps (user_id, step_name, completed, step_data, created_at, updated_at)
+        VALUES ($1, $2, true, $3, NOW(), NOW())
+        ON CONFLICT (user_id, step_name) 
+        DO UPDATE SET 
+          completed = COALESCE(EXCLUDED.completed, true),
+          step_data = $3,
+          updated_at = NOW()
+      `, [userId, step.stepName, JSON.stringify(stepData)]);
+    }
+
+    // Mark user as onboarding completed
+    await pool.query(`
+      UPDATE app.users 
+      SET onboarding_completed = TRUE, updated_at = NOW()
+      WHERE id = $1
+    `, [userId]);
+
+    res.json({
+      success: true,
+      message: 'All onboarding steps skipped successfully',
+      skippedAt: skipTimestamp,
+      userId
+    });
+  } catch (error) {
+    console.error('Skip all steps error:', error);
+    res.status(500).json({ 
+      error: 'Failed to skip all steps', 
+      details: error instanceof Error ? error.message : String(error) 
+    });
+  }
+});
+
 export default router;
