@@ -13,6 +13,8 @@ WORKDIR /app
 ENV NODE_ENV=development
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Install TypeScript globally to ensure it's available for build
+RUN npm install -g typescript
 RUN npm run build
 
 # ---------- runtime ----------
