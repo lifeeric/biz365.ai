@@ -3,7 +3,8 @@ FROM node:20-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
 COPY package.json package-lock.json* ./
-# Uses your committed lockfile - install all dependencies including devDependencies for build
+# Force install all dependencies including devDependencies regardless of NODE_ENV
+ENV NODE_ENV=development
 RUN npm ci
 
 # ---------- build ----------
@@ -13,8 +14,10 @@ WORKDIR /app
 ENV NODE_ENV=development
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-# Install TypeScript globally to ensure it's available for build
+# Install TypeScript globally and ensure it's available for build
 RUN npm install -g typescript
+# Verify TypeScript is available
+RUN tsc --version
 RUN npm run build
 
 # ---------- runtime ----------
