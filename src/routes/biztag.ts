@@ -797,6 +797,16 @@ router.post('/configure', async (req, res) => {
 
     console.log('📊 Database check result:', checkResult.rows.length, 'rows found');
 
+    // Get default organization for unauthenticated users first
+    const defaultOrgResult = await query(`
+      SELECT id FROM app.organizations 
+      WHERE name = 'Biz365 Demo' 
+      LIMIT 1
+    `);
+    
+    const defaultOrgId = defaultOrgResult.rows.length > 0 ? defaultOrgResult.rows[0].id : null;
+    console.log('🔍 Default organization ID:', defaultOrgId);
+
     if (checkResult.rows.length === 0) {
       console.log('❌ BizCode not found in database - attempting to create new NFC tag');
       
@@ -834,16 +844,6 @@ router.post('/configure', async (req, res) => {
     }
 
     const tag = checkResult.rows[0];
-
-    // Get default organization for unauthenticated users
-    const defaultOrgResult = await query(`
-      SELECT id FROM app.organizations 
-      WHERE name = 'Biz365 Demo' 
-      LIMIT 1
-    `);
-    
-    const defaultOrgId = defaultOrgResult.rows.length > 0 ? defaultOrgResult.rows[0].id : null;
-    console.log('🔍 Default organization ID:', defaultOrgId);
 
     // Update the BizTag with business data
     console.log('🔧 Updating BizTag with data:', {
