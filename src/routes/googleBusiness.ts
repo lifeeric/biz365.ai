@@ -3,8 +3,82 @@ import { GoogleBusinessService } from '../services/googleBusinessService';
 import { authenticateToken } from '../middleware/auth';
 import { runtimeEnv } from '../config/runtimeEnv';
 import { pool } from '../db/database';
+import crypto from 'crypto';
 
 const router = Router();
+
+// Middleware to add request ID for better debugging
+const addRequestId = (req: Request, res: Response, next: any) => {
+  const requestId = crypto.randomUUID();
+  (req as any).requestId = requestId;
+  res.setHeader('X-Request-ID', requestId);
+  next();
+};
+
+// Apply request ID middleware to all routes
+router.use(addRequestId);
+
+// Simple in-memory cache for Google Business API responses
+const cache = new Map<string, { data: any; timestamp: number; ttl: number }>();
+
+// Cache TTL: 5 minutes for accounts, 10 minutes for other data
+const CACHE_TTL = {
+  accounts: 5 * 60 * 1000, // 5 minutes
+  locations: 10 * 60 * 1000, // 10 minutes
+  reviews: 10 * 60 * 1000, // 10 minutes
+};
+
+// Helper function to get cached data
+function getCachedData(key: string): any | null {
+  const cached = cache.get(key);
+  if (!cached) return null;
+  
+  const now = Date.now();
+  if (now - cached.timestamp > cached.ttl) {
+    cache.delete(key);
+    return null;
+  }
+  
+  return cached.data;
+}
+
+// Helper function to set cached data
+function setCachedData(key: string, data: any, ttl: number): void {
+  cache.set(key, {
+    data,
+    timestamp: Date.now(),
+    ttl
+  });
+}
+
+// Simple in-memory throttling for Google Business API calls
+const throttleMap = new Map<string, { count: number; resetTime: number }>();
+const THROTTLE_LIMIT = 5; // 5 requests per 10 seconds per org
+const THROTTLE_WINDOW = 10 * 1000; // 10 seconds
+
+// Helper function to check and update throttle
+function checkThrottle(organizationId: string): boolean {
+  const now = Date.now();
+  const throttleKey = `gbp_throttle:${organizationId}`;
+  const throttle = throttleMap.get(throttleKey);
+  
+  if (!throttle || now > throttle.resetTime) {
+    // Reset throttle window
+    throttleMap.set(throttleKey, {
+      count: 1,
+      resetTime: now + THROTTLE_WINDOW
+    });
+    return true;
+  }
+  
+  if (throttle.count >= THROTTLE_LIMIT) {
+    console.log(`🚫 Throttling Google Business API calls for org ${organizationId} (${throttle.count}/${THROTTLE_LIMIT})`);
+    return false;
+  }
+  
+  throttle.count++;
+  return true;
+}
 
 /**
  * Handle OPTIONS requests for CORS preflight
@@ -113,7 +187,13 @@ router.get('/callback', async (req: Request, res: Response) => {
       return res.redirect(`${runtimeEnv.appUrl}/dashboard?error=missing_auth_params`);
     }
 
-    const organizationId = state as string;
+    // Parse organizationId from state parameter
+    const raw = String(state || '');
+    const organizationId = raw.replace(/^business_/, ''); // strip any prefix
+    if (!organizationId) {
+      console.error('Missing organizationId in state parameter');
+      return res.redirect(`${runtimeEnv.appUrl}/dashboard?error=missing_organization_id`);
+    }
     
     // Exchange code for tokens
     await GoogleBusinessService.exchangeCodeForToken(code as string, organizationId);
@@ -165,6 +245,27 @@ router.get('/accounts', authenticateToken, async (req: Request, res: Response) =
       return res.status(400).json({ error: 'Organization ID not found' });
     }
 
+    // Check throttle first
+    if (!checkThrottle(organizationId)) {
+      return res.status(429).json({
+        code: 'GBP_THROTTLED',
+        message: 'Too many Google Business API requests. Please wait a moment before trying again.',
+        details: `Rate limit: ${THROTTLE_LIMIT} requests per ${THROTTLE_WINDOW / 1000} seconds`
+      });
+    }
+
+    // Check cache first
+    const cacheKey = `gbp:accounts:${organizationId}`;
+    const cachedData = getCachedData(cacheKey);
+    if (cachedData) {
+      console.log(`📦 [${(req as any).requestId}] Returning cached Google Business accounts for org ${organizationId}`);
+      return res.json({
+        success: true,
+        accounts: cachedData,
+        cached: true
+      });
+    }
+
     // Check if Google Business account exists
     const accountResult = await pool.query(`
       SELECT id, access_token, refresh_token 
@@ -189,12 +290,16 @@ router.get('/accounts', authenticateToken, async (req: Request, res: Response) =
 
     const accounts = await GoogleBusinessService.getAccounts(organizationId);
     
+    // Cache the result
+    setCachedData(cacheKey, accounts, CACHE_TTL.accounts);
+    console.log(`💾 [${(req as any).requestId}] Cached Google Business accounts for org ${organizationId}`);
+    
     res.json({
       success: true,
       accounts
     });
   } catch (error) {
-    console.error('Google Business accounts error:', error);
+    console.error(`[${(req as any).requestId}] Google Business accounts error:`, error);
     
     // Handle specific Google API errors with detailed logging
     if (error instanceof Error) {

@@ -247,6 +247,38 @@ export class GoogleBusinessService {
           body: errorText
         });
         
+        // Handle 429 with Retry-After header
+        if (response.status === 429) {
+          const retryAfter = response.headers.get('Retry-After');
+          if (retryAfter) {
+            const retrySeconds = parseInt(retryAfter, 10);
+            console.log(`⏰ Google Business API rate limited. Retrying after ${retrySeconds} seconds...`);
+            
+            // Wait for the specified time
+            await new Promise(resolve => setTimeout(resolve, retrySeconds * 1000));
+            
+            // Retry once
+            console.log('🔄 Retrying Google Business API call...');
+            const retryResponse = await fetch(apiUrl, {
+              method: 'GET',
+              headers: {
+                'Authorization': `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'application/json, text/plain, */*',
+                'Accept-Language': 'en-US,en;q=0.9',
+              },
+              signal: AbortSignal.timeout(15000)
+            });
+            
+            if (retryResponse.ok) {
+              console.log('✅ Retry successful for Google Business API');
+              const retryData = await retryResponse.json() as GoogleAccountsResponse;
+              return retryData.accounts || [];
+            }
+          }
+        }
+        
         // Provide more specific error messages based on status code
         let errorMessage = `Google Business API error: ${response.status}`;
         let errorCode = 'GBP_API_ERROR';
