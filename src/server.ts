@@ -60,7 +60,9 @@ app.use(session({
   cookie: {
     secure: env.nodeEnv === 'production',
     httpOnly: true,
-    maxAge: 24 * 60 * 60 * 1000 // 24 hours
+    maxAge: 24 * 60 * 60 * 1000, // 24 hours
+    sameSite: env.nodeEnv === 'production' ? 'none' : 'lax', // Required for cross-domain OAuth
+    domain: env.nodeEnv === 'production' ? '.biz365.ai' : undefined // Required for cross-subdomain sharing
   }
 }));
 
