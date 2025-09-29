@@ -402,7 +402,11 @@ export class AutoCampaignService {
 
     if (campaign.channels.includes('email') && personalizedContent.email) {
       try {
-        await emailService.sendEmail(customerData.email, personalizedContent.email.subject, personalizedContent.email.htmlContent);
+        await emailService.sendEmail({
+          to: customerData.email,
+          subject: personalizedContent.email.subject,
+          html: personalizedContent.email.htmlContent
+        });
         sent++;
       } catch (error) {
         console.error('Email send failed:', error);

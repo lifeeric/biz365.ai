@@ -456,7 +456,11 @@ export class CampaignService {
     if (campaign.channels.email && recipients.email && campaign.messaging.email) {
       for (const email of recipients.email) {
         try {
-          await emailService.sendEmail(email, campaign.messaging.email.subject, campaign.messaging.email.preheader);
+          await emailService.sendEmail({
+            to: email,
+            subject: campaign.messaging.email.subject,
+            html: campaign.messaging.email.preheader
+          });
           sent++;
         } catch (error) {
           console.error('Email send failed:', error);

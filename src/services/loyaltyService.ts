@@ -477,7 +477,11 @@ export class LoyaltyService {
 
     if (program.communication.email && testData.email && personalizedContent.email) {
       try {
-        await emailService.sendEmail(testData.email, 'Test Loyalty Message', personalizedContent.email);
+        await emailService.sendEmail({
+          to: testData.email,
+          subject: 'Test Loyalty Message',
+          html: personalizedContent.email
+        });
         sent++;
       } catch (error) {
         console.error('Email send failed:', error);
