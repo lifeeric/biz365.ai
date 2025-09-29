@@ -81,7 +81,7 @@ redisClient.connect().catch(console.error);
 
 // Session configuration for OAuth with Redis store
 app.use(session({
-  store: new RedisStore({
+  store: new (RedisStore as any)({
     client: redisClient,
     prefix: 'biz365:sess:',
     ttl: 86400 // 24 hours in seconds
