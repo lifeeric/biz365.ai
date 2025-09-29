@@ -16,6 +16,8 @@
   },
   "dependencies": {
     "@types/multer": "^2.0.0",
+    "@types/sequelize": "^4.28.20",
+    "@types/twilio": "^3.19.2",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.6",
@@ -27,6 +29,7 @@
     "express": "^4.19.2",
     "express-rate-limit": "^7.1.5",
     "express-session": "^1.18.0",
+    "express-validator": "^7.2.1",
     "google-auth-library": "^10.3.0",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
@@ -42,6 +45,8 @@
     "pino": "^9.2.0",
     "pino-http": "^9.0.0",
     "redis": "^4.7.1",
+    "sequelize": "^6.37.7",
+    "twilio": "^5.10.1",
     "zod": "^3.22.4"
   },
   "devDependencies": {
