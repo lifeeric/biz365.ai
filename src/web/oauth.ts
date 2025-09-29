@@ -460,7 +460,6 @@ router.get('/google/callback', async (req, res) => {
       }
 
       // Determine redirect based on context and next parameter
-      
       let redirectPath = '/dashboard'; // default
       
       if (context === 'signup') {
@@ -473,8 +472,11 @@ router.get('/google/callback', async (req, res) => {
       
       // OAuth users skip onboarding - redirect directly to intended page
       console.log(`[OAuth] OAuth user authenticated - context: ${context}, redirecting to ${redirectPath} (onboarding skipped) [${correlationId}]`);
-      console.log(`[OAuth] Redirect URL: ${runtimeEnv.successRedirectApp}?redirect=${redirectPath}`);
-      return res.redirect(`${runtimeEnv.successRedirectApp}?redirect=${redirectPath}`);
+      const redirectUrl = `${runtimeEnv.successRedirectApp}?redirect=${encodeURIComponent(redirectPath)}`;
+      console.log(`[OAuth] Redirect URL: ${redirectUrl}`);
+      console.log(`[OAuth] Cookie domain: ${runtimeEnv.cookieDomain}`);
+      console.log(`[OAuth] App URL: ${runtimeEnv.appUrl}`);
+      return res.redirect(redirectUrl);
     } else {
       console.error(`[OAuth] No user found after processing [${correlationId}]`);
       return res.redirect(`${runtimeEnv.errorRedirect}?error=no_user&error_description=No user found after OAuth processing&correlation_id=${correlationId}`);
