@@ -267,7 +267,7 @@ router.get('/google/callback', async (req, res) => {
       
       // Direct user lookup instead of using problematic function
       const existingUserResult = await pool.query(`
-        SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.onboarding_completed, u.created_at, u.updated_at
+        SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.is_active, u.role, u.created_at, u.updated_at
         FROM app.users u
         WHERE u.email = $1 AND u.deleted_at IS NULL
       `, [profile.email]);
@@ -276,6 +276,12 @@ router.get('/google/callback', async (req, res) => {
         // Existing user found
         user = existingUserResult.rows[0];
         console.log(`[OAuth] Found existing user: ${user.email} [${correlationId}]`);
+        
+        // Check if user is active
+        if (!user.is_active) {
+          console.error(`[OAuth] User account is deactivated: ${user.email} [${correlationId}]`);
+          return res.redirect(`${runtimeEnv.errorRedirect}?error=account_deactivated&error_description=Account is deactivated&correlation_id=${correlationId}`);
+        }
         
         // Update Google ID if missing or different
         if (profile.id && (!user.google_id || user.google_id !== profile.id)) {
@@ -308,10 +314,10 @@ router.get('/google/callback', async (req, res) => {
         await pool.query(`
           INSERT INTO app.users (
             id, email, first_name, last_name, google_id, 
-            organization_id, email_verified_at, onboarding_completed,
+            organization_id, email_verified_at, is_active, role,
             created_at, updated_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, NOW(), TRUE, NOW(), NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, NOW(), TRUE, 'owner', NOW(), NOW())
         `, [userId, profile.email, firstName, lastName, profile.id, organizationId]);
         
         // Create organization membership
@@ -322,7 +328,7 @@ router.get('/google/callback', async (req, res) => {
         
         // Get the created user
         const newUserResult = await pool.query(`
-          SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.onboarding_completed, u.created_at, u.updated_at
+          SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.is_active, u.role, u.created_at, u.updated_at
           FROM app.users u
           WHERE u.id = $1
         `, [userId]);
@@ -381,7 +387,7 @@ router.get('/google/callback', async (req, res) => {
         try {
           // Try to find the existing user and proceed with login
           const existingUserResult = await pool.query(`
-            SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.onboarding_completed, u.created_at, u.updated_at
+            SELECT u.id, u.email, u.first_name, u.last_name, u.google_id, u.organization_id, u.is_active, u.role, u.created_at, u.updated_at
             FROM app.users u
             WHERE u.email = $1 AND u.deleted_at IS NULL
           `, [profile.email]);
@@ -389,6 +395,12 @@ router.get('/google/callback', async (req, res) => {
           if (existingUserResult.rows.length > 0) {
             const existingUser = existingUserResult.rows[0];
             console.log(`[OAuth] Found existing user, proceeding with login [${correlationId}]`);
+            
+            // Check if user is active
+            if (!existingUser.is_active) {
+              console.error(`[OAuth] User account is deactivated: ${existingUser.email} [${correlationId}]`);
+              return res.redirect(`${runtimeEnv.errorRedirect}?error=account_deactivated&error_description=Account is deactivated&correlation_id=${correlationId}`);
+            }
             
             // Update Google ID if missing
             if (profile.id && !existingUser.google_id) {
