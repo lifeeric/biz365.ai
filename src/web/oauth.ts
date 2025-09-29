@@ -146,8 +146,7 @@ router.get('/google/callback', async (req, res) => {
     }
 
     // Validate state parameter for regular Google OAuth
-    // TEMPORARILY DISABLED FOR DEBUGGING - Remove this comment and restore validation after testing
-    if (false && (!req.session?.oauthState || state !== req.session.oauthState)) {
+    if (!req.session?.oauthState || state !== req.session.oauthState) {
       console.error(`[OAuth] State mismatch [${correlationId}]`);
       
       // Log structured error

@@ -6,6 +6,8 @@ import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import passport from 'passport';
 import session from 'express-session';
+import RedisStore from 'connect-redis';
+import { createClient } from 'redis';
 import { env } from './config/env';
 import { runtimeEnv } from './config/runtimeEnv';
 import { pingDb, pool } from './db/pg';
@@ -58,11 +60,36 @@ app.use(helmet());
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
-// Session configuration for OAuth
+// Initialize Redis client for session storage
+const redisClient = createClient({
+  url: process.env.REDIS_URL || 'redis://localhost:6379',
+  password: process.env.REDIS_PASSWORD || undefined,
+  socket: {
+    reconnectStrategy: (retries) => Math.min(retries * 50, 500)
+  }
+});
+
+redisClient.on('error', (err) => {
+  console.error('Redis Client Error:', err);
+});
+
+redisClient.on('connect', () => {
+  console.log('✅ Redis client connected for sessions');
+});
+
+redisClient.connect().catch(console.error);
+
+// Session configuration for OAuth with Redis store
 app.use(session({
+  store: new RedisStore({
+    client: redisClient,
+    prefix: 'biz365:sess:',
+    ttl: 86400 // 24 hours in seconds
+  }),
   secret: env.jwtSecret,
   resave: false,
   saveUninitialized: false,
+  rolling: true, // Reset expiration on activity
   cookie: {
     secure: env.nodeEnv === 'production',
     httpOnly: true,
