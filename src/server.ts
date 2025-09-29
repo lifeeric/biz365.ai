@@ -34,6 +34,7 @@ import campaignRoutes from './routes/campaigns';
 import autoCampaignRoutes from './routes/autoCampaigns';
 import emailRoutes from './routes/email';
 import userRoutes from './routes/users';
+import qrCodeRoutes from './routes/qr-codes';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { oauthHealth } from './routes/oauthHealth';
@@ -273,7 +274,8 @@ app.use('/api/customers', customersRoutes); // Customer management
 app.use('/api/campaigns', campaignRoutes); // Campaign management
 app.use('/api/auto-campaigns', autoCampaignRoutes); // Auto campaign management
 app.use('/api/email', emailRoutes); // Email service management
-app.use('/api/users', userRoutes); // User management
+app.use('/api/users', userRoutes);
+app.use('/api/qr-codes', qrCodeRoutes); // User management
 app.use('/api/google-places', googlePlacesProxyRoutes); // Google Places API proxy for bypassing restrictions
 app.use('/webhooks', webhookRoutes); // Webhook handlers
 app.use('/api/refresh-token', refreshTokenRoutes); // Refresh token management
