@@ -265,7 +265,7 @@ class QRCodeService {
     try {
       const query = 'DELETE FROM qr_codes WHERE id = $1';
       const result = await client.query(query, [id]);
-      return result.rowCount > 0;
+      return (result.rowCount || 0) > 0;
     } finally {
       client.release();
     }

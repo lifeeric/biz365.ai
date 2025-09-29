@@ -119,7 +119,7 @@ class UnsplashService {
         throw new Error(`Unsplash API error: ${response.status} ${response.statusText}`);
       }
 
-      const data = await response.json();
+      const data = await response.json() as any;
       return {
         total: data.total,
         total_pages: data.total_pages,
@@ -155,7 +155,7 @@ class UnsplashService {
         throw new Error(`Unsplash API error: ${response.status} ${response.statusText}`);
       }
 
-      const data = await response.json();
+      const data = await response.json() as any;
       return this.mapPhoto(data);
     } catch (error) {
       console.error('Error getting Unsplash photo:', error);
@@ -190,7 +190,7 @@ class UnsplashService {
         throw new Error(`Unsplash API error: ${response.status} ${response.statusText}`);
       }
 
-      const data = await response.json();
+      const data = await response.json() as any;
       // Handle both single photo and array of photos
       const photos = Array.isArray(data) ? data : [data];
       return photos.map((photo: any) => this.mapPhoto(photo));
@@ -224,7 +224,7 @@ class UnsplashService {
         throw new Error(`Unsplash API error: ${response.status} ${response.statusText}`);
       }
 
-      const data = await response.json();
+      const data = await response.json() as any;
       return {
         total: data.length,
         total_pages: Math.ceil(data.length / perPage),
