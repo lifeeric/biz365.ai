@@ -63,7 +63,7 @@ export class EmailService {
       from: process.env.EMAIL_FROM_ADDRESS || 'noreply@biz365.ai',
     };
 
-    this.transporter = nodemailer.createTransporter(this.config);
+    this.transporter = nodemailer.createTransport(this.config);
   }
 
   /**
@@ -451,7 +451,7 @@ export class EmailService {
         results.successful++;
       } catch (error) {
         results.failed++;
-        results.errors.push(`${email.to}: ${error.message}`);
+        results.errors.push(`${email.to}: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     }
 

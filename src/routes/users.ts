@@ -1,5 +1,6 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { body, param, query } from 'express-validator';
+import crypto from 'crypto';
 import UserService from '../services/userService';
 import EmailService from '../services/emailService';
 import { validateRequest } from '../middleware/validateRequest';
@@ -21,7 +22,7 @@ router.post('/',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userData = req.body;
       
@@ -51,7 +52,7 @@ router.get('/:id',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
       
@@ -91,7 +92,7 @@ router.put('/:id',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
       const updateData = req.body;
@@ -131,7 +132,7 @@ router.get('/organization/:organizationId',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { organizationId } = req.params;
       const filters = req.query;
@@ -164,7 +165,7 @@ router.post('/:id/welcome-email',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
       
@@ -204,7 +205,7 @@ router.post('/password-reset',
     body('email').isEmail().withMessage('Valid email is required'),
   ],
   validateRequest,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email } = req.body;
       
@@ -228,7 +229,7 @@ router.post('/password-reset/confirm',
     body('newPassword').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
   ],
   validateRequest,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, token, newPassword } = req.body;
       
@@ -258,7 +259,7 @@ router.post('/verify-email',
     body('token').notEmpty().withMessage('Verification token is required'),
   ],
   validateRequest,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, token } = req.body;
       
@@ -288,7 +289,7 @@ router.post('/:id/resend-verification',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
       
@@ -329,7 +330,7 @@ router.post('/:id/resend-verification',
 // Test email configuration
 router.get('/test/email-config',
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const isConnected = await EmailService.testConnection();
       const configStatus = EmailService.getConfigStatus();
@@ -355,7 +356,7 @@ router.post('/test/send-email',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, name = 'Test User' } = req.body;
       
@@ -383,7 +384,7 @@ router.post('/test/send-email',
 // Get user statistics
 router.get('/stats/overview',
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       // This would typically query the database for user statistics
       const stats = {

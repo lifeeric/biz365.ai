@@ -6,7 +6,7 @@ import AutoCampaign, {
   AutoCampaignCategory 
 } from '../models/AutoCampaign';
 import { sendSMS } from './smsService';
-import { sendEmail } from './emailService';
+import emailService from './emailService';
 import { sendWhatsApp } from './whatsappService';
 
 export interface CreateAutoCampaignData {
@@ -402,7 +402,7 @@ export class AutoCampaignService {
 
     if (campaign.channels.includes('email') && personalizedContent.email) {
       try {
-        await sendEmail(customerData.email, personalizedContent.email.subject, personalizedContent.email.htmlContent);
+        await emailService.sendEmail(customerData.email, personalizedContent.email.subject, personalizedContent.email.htmlContent);
         sent++;
       } catch (error) {
         console.error('Email send failed:', error);

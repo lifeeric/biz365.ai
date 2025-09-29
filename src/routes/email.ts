@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { body, param, query } from 'express-validator';
 import EmailService from '../services/emailService';
 import { validateRequest } from '../middleware/validateRequest';
@@ -9,7 +9,7 @@ const router = Router();
 // Test email configuration
 router.get('/test-config',
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const isConnected = await EmailService.testConnection();
       const configStatus = EmailService.getConfigStatus();
@@ -36,7 +36,7 @@ router.post('/welcome',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, name, dashboardUrl } = req.body;
       
@@ -68,7 +68,7 @@ router.post('/password-reset',
     body('resetToken').notEmpty().withMessage('Reset token is required'),
   ],
   validateRequest,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, name, resetToken } = req.body;
       
@@ -100,7 +100,7 @@ router.post('/verification',
     body('verificationToken').notEmpty().withMessage('Verification token is required'),
   ],
   validateRequest,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, name, verificationToken } = req.body;
       
@@ -143,7 +143,7 @@ router.post('/notification',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { to, subject, content, actionUrl, actionText } = req.body;
       
@@ -187,7 +187,7 @@ router.post('/send',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { to, subject, html, text, attachments, trackingPixel, unsubscribeUrl } = req.body;
       
@@ -233,7 +233,7 @@ router.post('/bulk',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { emails } = req.body;
       
@@ -251,7 +251,7 @@ router.post('/bulk',
 
 // Track email opens (tracking pixel)
 router.get('/track/:trackingId',
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { trackingId } = req.params;
       
@@ -282,7 +282,7 @@ router.get('/track/:trackingId',
 // Get email statistics
 router.get('/stats',
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const stats = await EmailService.getEmailStats();
       
@@ -302,7 +302,7 @@ router.post('/validate',
     body('email').isEmail().withMessage('Valid email is required'),
   ],
   validateRequest,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email } = req.body;
       const isValid = EmailService.validateEmail(email);
@@ -323,7 +323,7 @@ router.post('/validate',
 // Get email templates
 router.get('/templates',
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       // This would typically fetch from a database
       const templates = [
@@ -374,7 +374,7 @@ router.get('/templates/:templateId',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { templateId } = req.params;
       
@@ -428,7 +428,7 @@ router.put('/templates/:templateId',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { templateId } = req.params;
       const updateData = req.body;
@@ -458,7 +458,7 @@ router.post('/test',
   ],
   validateRequest,
   authenticateToken,
-  async (req, res, next) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, name = 'Test User' } = req.body;
       

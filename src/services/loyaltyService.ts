@@ -5,7 +5,7 @@ import LoyaltyProgram, {
   LoyaltyProgramStatus 
 } from '../models/LoyaltyProgram';
 import { sendSMS } from './smsService';
-import { sendEmail } from './emailService';
+import emailService from './emailService';
 import { sendWhatsApp } from './whatsappService';
 
 export interface CreateLoyaltyProgramData {
@@ -477,7 +477,7 @@ export class LoyaltyService {
 
     if (program.communication.email && testData.email && personalizedContent.email) {
       try {
-        await sendEmail(testData.email, 'Test Loyalty Message', personalizedContent.email);
+        await emailService.sendEmail(testData.email, 'Test Loyalty Message', personalizedContent.email);
         sent++;
       } catch (error) {
         console.error('Email send failed:', error);

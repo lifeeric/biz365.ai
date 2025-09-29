@@ -1,7 +1,7 @@
 import Campaign, { CampaignStatus, RewardType, RedemptionType } from '../models/Campaign';
 import { generateShortUrl } from '../utils/urlShortener';
 import { sendSMS } from '../services/smsService';
-import { sendEmail } from '../services/emailService';
+import emailService from '../services/emailService';
 import { sendWhatsApp } from '../services/whatsappService';
 
 export interface CreateCampaignData {
@@ -456,7 +456,7 @@ export class CampaignService {
     if (campaign.channels.email && recipients.email && campaign.messaging.email) {
       for (const email of recipients.email) {
         try {
-          await sendEmail(email, campaign.messaging.email.subject, campaign.messaging.email.preheader);
+          await emailService.sendEmail(email, campaign.messaging.email.subject, campaign.messaging.email.preheader);
           sent++;
         } catch (error) {
           console.error('Email send failed:', error);
