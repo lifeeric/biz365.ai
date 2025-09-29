@@ -306,7 +306,7 @@ router.post('/:id/activate', [
       });
     }
 
-    const updatedQRCode = await qrCodeService.updateQRCode(id, { status: 'active' as any });
+    const updatedQRCode = await qrCodeService.updateQRCode(id, { status: 'active' });
 
     res.json({
       success: true,
@@ -358,7 +358,7 @@ router.post('/:id/pause', [
       });
     }
 
-    const updatedQRCode = await qrCodeService.updateQRCode(id, { status: 'paused' as any });
+    const updatedQRCode = await qrCodeService.updateQRCode(id, { status: 'paused' });
 
     res.json({
       success: true,

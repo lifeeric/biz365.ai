@@ -87,6 +87,7 @@ export interface CreateQRCodeData {
   reminder_settings?: any;
   landing_page_design?: any;
   created_by?: string;
+  status?: 'draft' | 'active' | 'paused' | 'expired' | 'archived';
 }
 
 export interface QRCodeAnalytics {
