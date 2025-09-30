@@ -12,7 +12,7 @@ router.use(isAdmin);
 // GET /api/admin/events - Get all events for organization
 router.get('/events', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -39,7 +39,7 @@ router.get('/events', async (req: Request, res: Response) => {
 // GET /api/admin/events/upcoming - Get upcoming events
 router.get('/events/upcoming', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -66,8 +66,8 @@ router.get('/events/upcoming', async (req: Request, res: Response) => {
 // POST /api/admin/events - Create new event
 router.post('/events', async (req: Request, res: Response) => {
   try {
-    const adminUserId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const adminUserId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!adminUserId || !organizationId) {
       return res.status(401).json({
@@ -100,7 +100,7 @@ router.post('/events', async (req: Request, res: Response) => {
 // PUT /api/admin/events/:id - Update event
 router.put('/events/:id', async (req: Request, res: Response) => {
   try {
-    const adminUserId = req.user?.id;
+    const adminUserId = req.user?.userId;
     const eventId = req.params.id;
 
     if (!adminUserId) {
@@ -136,7 +136,7 @@ router.put('/events/:id', async (req: Request, res: Response) => {
 // DELETE /api/admin/events/:id - Delete event
 router.delete('/events/:id', async (req: Request, res: Response) => {
   try {
-    const adminUserId = req.user?.id;
+    const adminUserId = req.user?.userId;
     const eventId = req.params.id;
 
     if (!adminUserId) {
@@ -172,7 +172,7 @@ router.delete('/events/:id', async (req: Request, res: Response) => {
 router.get('/events/:id/templates', async (req: Request, res: Response) => {
   try {
     const eventId = req.params.id;
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -199,8 +199,8 @@ router.get('/events/:id/templates', async (req: Request, res: Response) => {
 // POST /api/admin/templates - Create template
 router.post('/templates', async (req: Request, res: Response) => {
   try {
-    const adminUserId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const adminUserId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!adminUserId || !organizationId) {
       return res.status(401).json({
@@ -233,7 +233,7 @@ router.post('/templates', async (req: Request, res: Response) => {
 // PUT /api/admin/templates/:id - Update template
 router.put('/templates/:id', async (req: Request, res: Response) => {
   try {
-    const adminUserId = req.user?.id;
+    const adminUserId = req.user?.userId;
     const templateId = req.params.id;
 
     if (!adminUserId) {
@@ -269,7 +269,7 @@ router.put('/templates/:id', async (req: Request, res: Response) => {
 // DELETE /api/admin/templates/:id - Delete template
 router.delete('/templates/:id', async (req: Request, res: Response) => {
   try {
-    const adminUserId = req.user?.id;
+    const adminUserId = req.user?.userId;
     const templateId = req.params.id;
 
     if (!adminUserId) {
@@ -304,7 +304,7 @@ router.delete('/templates/:id', async (req: Request, res: Response) => {
 // GET /api/admin/actions - Get admin actions history
 router.get('/actions', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
     const limit = parseInt(req.query.limit as string) || 50;
     const offset = parseInt(req.query.offset as string) || 0;
 
@@ -333,7 +333,7 @@ router.get('/actions', async (req: Request, res: Response) => {
 // GET /api/admin/analytics - Get organization analytics
 router.get('/analytics', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -361,7 +361,7 @@ router.get('/analytics', async (req: Request, res: Response) => {
 // GET /api/admin/user-engagement - Get user engagement metrics
 router.get('/user-engagement', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({

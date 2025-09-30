@@ -1,7 +1,12 @@
 import { Op } from 'sequelize';
-import { CampaignEvent, CampaignEventAttributes, CampaignEventCreationAttributes } from '../models/CampaignEvent';
-import { CampaignTemplate, CampaignTemplateAttributes, CampaignTemplateCreationAttributes } from '../models/CampaignTemplate';
-import { AdminCampaignManagement } from '../models/AdminCampaignManagement';
+import { CampaignEventAttributes, CampaignEventCreationAttributes } from '../models/CampaignEvent';
+import { CampaignTemplateAttributes, CampaignTemplateCreationAttributes } from '../models/CampaignTemplate';
+import { AdminCampaignManagementAttributes, AdminCampaignManagementCreationAttributes } from '../models/AdminCampaignManagement';
+
+// Get models from global scope
+const CampaignEvent = (global as any).CampaignEvent;
+const CampaignTemplate = (global as any).CampaignTemplate;
+const AdminCampaignManagement = (global as any).AdminCampaignManagement;
 
 export class AdminCampaignService {
   

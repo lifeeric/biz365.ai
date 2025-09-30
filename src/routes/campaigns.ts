@@ -12,8 +12,8 @@ router.use(authenticateToken);
 // GET /api/campaigns - Get campaigns with filtering
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId || !organizationId) {
       return res.status(401).json({
@@ -53,8 +53,8 @@ router.get('/', async (req: Request, res: Response) => {
 // GET /api/campaigns/drafts - Get draft campaigns
 router.get('/drafts', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId || !organizationId) {
       return res.status(401).json({
@@ -81,8 +81,8 @@ router.get('/drafts', async (req: Request, res: Response) => {
 // GET /api/campaigns/published - Get published campaigns
 router.get('/published', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId || !organizationId) {
       return res.status(401).json({
@@ -109,7 +109,7 @@ router.get('/published', async (req: Request, res: Response) => {
 // GET /api/campaigns/:id - Get campaign by ID
 router.get('/:id', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
+    const userId = req.user?.userId;
     const campaignId = req.params.id;
 
     if (!userId) {
@@ -144,8 +144,8 @@ router.get('/:id', async (req: Request, res: Response) => {
 // POST /api/campaigns - Create new campaign
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId || !organizationId) {
       return res.status(401).json({
@@ -189,7 +189,7 @@ router.post('/', async (req: Request, res: Response) => {
 // PUT /api/campaigns/:id - Update campaign
 router.put('/:id', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
+    const userId = req.user?.userId;
     const campaignId = req.params.id;
 
     if (!userId) {
@@ -235,7 +235,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 // POST /api/campaigns/:id/publish - Publish campaign
 router.post('/:id/publish', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
+    const userId = req.user?.userId;
     const campaignId = req.params.id;
 
     if (!userId) {
@@ -271,7 +271,7 @@ router.post('/:id/publish', async (req: Request, res: Response) => {
 // DELETE /api/campaigns/:id - Delete campaign
 router.delete('/:id', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
+    const userId = req.user?.userId;
     const campaignId = req.params.id;
 
     if (!userId) {
@@ -306,7 +306,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
 // GET /api/campaigns/:id/performance - Get campaign performance
 router.get('/:id/performance', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
+    const userId = req.user?.userId;
     const campaignId = req.params.id;
 
     if (!userId) {
@@ -347,7 +347,7 @@ router.get('/:id/performance', async (req: Request, res: Response) => {
 // GET /api/campaigns/:id/link - Get campaign link and QR code
 router.get('/:id/link', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
+    const userId = req.user?.userId;
     const campaignId = req.params.id;
 
     if (!userId) {

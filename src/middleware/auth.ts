@@ -223,3 +223,6 @@ export const checkAuth = async (req: Request, res: Response): Promise<void> => {
     });
   }
 };
+
+// Export alias for backward compatibility
+export const authenticate = authenticateToken;

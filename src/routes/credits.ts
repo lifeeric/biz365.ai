@@ -10,8 +10,8 @@ router.use(authenticateToken);
 // GET /api/credits - Get user credits
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId || !organizationId) {
       return res.status(401).json({
@@ -47,8 +47,8 @@ router.get('/', async (req: Request, res: Response) => {
 // GET /api/credits/summary - Get credits summary
 router.get('/summary', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
 
     if (!userId || !organizationId) {
       return res.status(401).json({
@@ -82,8 +82,8 @@ router.get('/summary', async (req: Request, res: Response) => {
 // POST /api/credits/check - Check credits availability
 router.post('/check', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
     const { requiredCredits } = req.body;
 
     if (!userId || !organizationId) {
@@ -118,8 +118,8 @@ router.post('/check', async (req: Request, res: Response) => {
 // POST /api/credits/deduct - Deduct credits
 router.post('/deduct', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
     const { creditsToDeduct, campaignId, description } = req.body;
 
     if (!userId || !organizationId) {
@@ -155,8 +155,8 @@ router.post('/deduct', async (req: Request, res: Response) => {
 // POST /api/credits/refund - Refund credits
 router.post('/refund', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
     const { creditsToRefund, campaignId, description } = req.body;
 
     if (!userId || !organizationId) {
@@ -192,8 +192,8 @@ router.post('/refund', async (req: Request, res: Response) => {
 // GET /api/credits/transactions - Get transaction history
 router.get('/transactions', async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    const organizationId = req.user?.organizationId;
+    const userId = req.user?.userId;
+    const organizationId = req.user?.orgId;
     const limit = parseInt(req.query.limit as string) || 50;
     const offset = parseInt(req.query.offset as string) || 0;
 

@@ -10,7 +10,7 @@ router.use(authenticateToken);
 // GET /api/events/upcoming - Get upcoming events
 router.get('/upcoming', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
     const daysAhead = parseInt(req.query.daysAhead as string) || 60;
 
     if (!organizationId) {
@@ -38,7 +38,7 @@ router.get('/upcoming', async (req: Request, res: Response) => {
 // GET /api/events/today - Get today's events
 router.get('/today', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -65,7 +65,7 @@ router.get('/today', async (req: Request, res: Response) => {
 // GET /api/events/range - Get events by date range
 router.get('/range', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
     const { startDate, endDate } = req.query;
 
     if (!organizationId) {
@@ -111,7 +111,7 @@ router.get('/range', async (req: Request, res: Response) => {
 router.get('/:id/templates', async (req: Request, res: Response) => {
   try {
     const eventId = req.params.id;
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -139,7 +139,7 @@ router.get('/:id/templates', async (req: Request, res: Response) => {
 router.post('/:id/templates/default', async (req: Request, res: Response) => {
   try {
     const eventId = req.params.id;
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
     const { eventName } = req.body;
 
     if (!organizationId) {
@@ -175,7 +175,7 @@ router.post('/:id/templates/default', async (req: Request, res: Response) => {
 // GET /api/events/analytics/performance - Get event performance analytics
 router.get('/analytics/performance', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
     const { startDate, endDate } = req.query;
 
     if (!organizationId) {
@@ -208,7 +208,7 @@ router.get('/analytics/performance', async (req: Request, res: Response) => {
 // GET /api/events/search - Search events
 router.get('/search', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
     const { query } = req.query;
 
     if (!organizationId) {
@@ -243,7 +243,7 @@ router.get('/search', async (req: Request, res: Response) => {
 // POST /api/events/cleanup - Remove expired events
 router.post('/cleanup', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({

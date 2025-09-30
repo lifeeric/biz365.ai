@@ -1,5 +1,8 @@
 import { Op } from 'sequelize';
-import { CampaignLink, CampaignLinkAttributes } from '../models/CampaignLink';
+import { CampaignLinkAttributes, CampaignLinkCreationAttributes } from '../models/CampaignLink';
+
+// Get models from global scope
+const CampaignLink = (global as any).CampaignLink;
 import { Campaign } from '../models/Campaign';
 import crypto from 'crypto';
 

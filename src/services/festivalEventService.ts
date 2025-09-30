@@ -1,6 +1,10 @@
 import { Op } from 'sequelize';
-import { CampaignEvent, CampaignEventAttributes } from '../models/CampaignEvent';
-import { CampaignTemplate, CampaignTemplateAttributes } from '../models/CampaignTemplate';
+import { CampaignEventAttributes, CampaignEventCreationAttributes } from '../models/CampaignEvent';
+import { CampaignTemplateAttributes, CampaignTemplateCreationAttributes } from '../models/CampaignTemplate';
+
+// Get models from global scope
+const CampaignEvent = (global as any).CampaignEvent;
+const CampaignTemplate = (global as any).CampaignTemplate;
 
 export interface CalendarEvent {
   id: string;

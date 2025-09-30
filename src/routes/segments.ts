@@ -10,7 +10,7 @@ router.use(authenticateToken);
 // GET /api/segments - Get all segments for organization
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -37,7 +37,7 @@ router.get('/', async (req: Request, res: Response) => {
 // GET /api/segments/initialize - Initialize default segments
 router.get('/initialize', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -66,7 +66,7 @@ router.get('/initialize', async (req: Request, res: Response) => {
 router.get('/:id', async (req: Request, res: Response) => {
   try {
     const segmentId = req.params.id;
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -101,7 +101,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 router.put('/:id', async (req: Request, res: Response) => {
   try {
     const segmentId = req.params.id;
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -137,7 +137,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 router.get('/:id/customers', async (req: Request, res: Response) => {
   try {
     const segmentId = req.params.id;
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
     const limit = parseInt(req.query.limit as string) || 100;
     const offset = parseInt(req.query.offset as string) || 0;
 
@@ -167,7 +167,7 @@ router.get('/:id/customers', async (req: Request, res: Response) => {
 router.post('/:id/calculate', async (req: Request, res: Response) => {
   try {
     const segmentId = req.params.id;
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -198,7 +198,7 @@ router.post('/:id/calculate', async (req: Request, res: Response) => {
 // POST /api/segments/update-all-counts - Update all segment counts
 router.post('/update-all-counts', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -225,7 +225,7 @@ router.post('/update-all-counts', async (req: Request, res: Response) => {
 // GET /api/segments/statistics - Get segment statistics
 router.get('/statistics', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -252,7 +252,7 @@ router.get('/statistics', async (req: Request, res: Response) => {
 // POST /api/segments/custom - Create custom segment
 router.post('/custom', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -286,7 +286,7 @@ router.post('/custom', async (req: Request, res: Response) => {
 router.delete('/:id', async (req: Request, res: Response) => {
   try {
     const segmentId = req.params.id;
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -320,7 +320,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
 // GET /api/segments/analytics/performance - Get segment performance analytics
 router.get('/analytics/performance', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.organizationId;
+    const organizationId = req.user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({

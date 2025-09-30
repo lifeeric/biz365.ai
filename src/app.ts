@@ -160,7 +160,8 @@ class App {
   private async initializeDefaultData(): Promise<void> {
     try {
       // Initialize default customer segments for all organizations
-      const { Organization, CustomerSegment } = await import('./models');
+      const Organization = (global as any).Organization;
+      const CustomerSegment = (global as any).CustomerSegment;
       
       const organizations = await Organization.findAll();
       

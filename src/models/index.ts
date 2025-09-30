@@ -19,6 +19,16 @@ export const initializeModels = (sequelize: Sequelize) => {
   const OrganizationModel = initOrganization(sequelize);
   const AdminCampaignManagementModel = initAdminCampaignManagement(sequelize);
 
+  // Store models globally for easy access
+  (global as any).UserCredits = UserCreditsModel;
+  (global as any).CreditTransaction = CreditTransactionModel;
+  (global as any).CampaignLink = CampaignLinkModel;
+  (global as any).CampaignEvent = CampaignEventModel;
+  (global as any).CampaignTemplate = CampaignTemplateModel;
+  (global as any).CustomerSegment = CustomerSegmentModel;
+  (global as any).Organization = OrganizationModel;
+  (global as any).AdminCampaignManagement = AdminCampaignManagementModel;
+
   // Define associations
   UserCreditsModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
   CreditTransactionModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });

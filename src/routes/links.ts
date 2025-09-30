@@ -205,7 +205,7 @@ router.get('/organization/:organizationId', async (req: Request, res: Response) 
     const offset = parseInt(req.query.offset as string) || 0;
 
     // Verify user has access to this organization
-    if (req.user?.organizationId !== organizationId) {
+    if (req.user?.orgId !== organizationId) {
       return res.status(403).json({
         success: false,
         error: 'Access denied to this organization'

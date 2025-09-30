@@ -1,8 +1,13 @@
 import { Op } from 'sequelize';
 import { Campaign, CampaignAttributes, CampaignCreationAttributes, CampaignQueryParams } from '../models/Campaign';
-import { UserCredits } from '../models/UserCredits';
-import { CreditTransaction } from '../models/CreditTransaction';
-import { CampaignLink } from '../models/CampaignLink';
+import { UserCreditsAttributes, UserCreditsCreationAttributes } from '../models/UserCredits';
+import { CreditTransactionAttributes, CreditTransactionCreationAttributes } from '../models/CreditTransaction';
+import { CampaignLinkAttributes, CampaignLinkCreationAttributes } from '../models/CampaignLink';
+
+// Get models from global scope
+const UserCredits = (global as any).UserCredits;
+const CreditTransaction = (global as any).CreditTransaction;
+const CampaignLink = (global as any).CampaignLink;
 
 export class CampaignService {
   

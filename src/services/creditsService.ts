@@ -1,6 +1,10 @@
 import { Op } from 'sequelize';
-import { UserCredits, UserCreditsAttributes } from '../models/UserCredits';
-import { CreditTransaction, CreditTransactionAttributes } from '../models/CreditTransaction';
+import { UserCreditsAttributes, UserCreditsCreationAttributes } from '../models/UserCredits';
+import { CreditTransactionAttributes, CreditTransactionCreationAttributes } from '../models/CreditTransaction';
+
+// Get models from global scope
+const UserCredits = (global as any).UserCredits;
+const CreditTransaction = (global as any).CreditTransaction;
 
 export type CreditChannel = 'sms' | 'email' | 'whatsapp';
 export type TransactionType = 'debit' | 'credit' | 'refund';

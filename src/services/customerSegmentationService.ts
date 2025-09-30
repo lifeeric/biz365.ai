@@ -1,5 +1,8 @@
 import { Op } from 'sequelize';
-import { CustomerSegment, CustomerSegmentAttributes } from '../models/CustomerSegment';
+import { CustomerSegmentAttributes, CustomerSegmentCreationAttributes } from '../models/CustomerSegment';
+
+// Get models from global scope
+const CustomerSegment = (global as any).CustomerSegment;
 
 export interface SegmentCriteria {
   minOrders?: number;
