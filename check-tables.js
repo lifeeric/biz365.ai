@@ -1,97 +1,49 @@
 const { Pool } = require('pg');
-require('dotenv').config({ path: './production.env' });
-
-const connectionString = process.env.DATABASE_URL;
-
-if (!connectionString) {
-  console.error('DATABASE_URL not found in environment variables');
-  process.exit(1);
-}
+require('dotenv').config();
 
 const pool = new Pool({
-  connectionString,
-  ssl: false
+  connectionString: process.env.DATABASE_URL || `postgresql://${process.env.DB_USER}:${process.env.DB_PASSWORD}@${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.DB_NAME}`
 });
 
-async function checkTables() {
-  const client = await pool.connect();
-  
+async function checkAllTables() {
   try {
-    console.log('Checking all tables in app schema...');
+    console.log('🔍 Checking all tables in database...\n');
     
-    // Check all tables
-    const tables = await client.query(`
+    const result = await pool.query(`
       SELECT table_name 
       FROM information_schema.tables 
-      WHERE table_schema = 'app' 
-      ORDER BY table_name
+      WHERE table_schema = 'public' 
+      ORDER BY table_name;
     `);
     
-    console.log('Existing tables:', tables.rows.map(row => row.table_name));
-    
-    // Check businesses table structure
-    const businessesColumns = await client.query(`
-      SELECT column_name, data_type, is_nullable
-      FROM information_schema.columns 
-      WHERE table_schema = 'app' 
-      AND table_name = 'businesses'
-      ORDER BY ordinal_position
-    `);
-    
-    console.log('\nBusinesses table columns:');
-    businessesColumns.rows.forEach(col => {
-      console.log(`  ${col.column_name}: ${col.data_type} (${col.is_nullable === 'YES' ? 'nullable' : 'not null'})`);
+    console.log('All tables in database:');
+    result.rows.forEach(row => {
+      console.log(`  - ${row.table_name}`);
     });
     
-    // Check if reviews table exists
-    const reviewsExists = await client.query(`
-      SELECT EXISTS (
-        SELECT 1 FROM information_schema.tables 
-        WHERE table_schema = 'app' 
-        AND table_name = 'reviews'
-      )
-    `);
+    console.log(`\nTotal tables: ${result.rows.length}`);
     
-    if (reviewsExists.rows[0].exists) {
-      console.log('\nReviews table exists. Checking structure...');
-      const reviewsColumns = await client.query(`
-        SELECT column_name, data_type, is_nullable
-        FROM information_schema.columns 
-        WHERE table_schema = 'app' 
-        AND table_name = 'reviews'
-        ORDER BY ordinal_position
-      `);
-      
-      console.log('Reviews table columns:');
-      reviewsColumns.rows.forEach(col => {
-        console.log(`  ${col.column_name}: ${col.data_type} (${col.is_nullable === 'YES' ? 'nullable' : 'not null'})`);
+    // Check specifically for campaign tables
+    const campaignTables = result.rows.filter(row => 
+      row.table_name.includes('campaign') || 
+      row.table_name.includes('credit') || 
+      row.table_name.includes('subscription')
+    );
+    
+    console.log('\n🎯 Campaign-related tables:');
+    if (campaignTables.length > 0) {
+      campaignTables.forEach(row => {
+        console.log(`  ✅ ${row.table_name}`);
       });
     } else {
-      console.log('\n❌ Reviews table does not exist!');
-    }
-    
-    // Check if business_platform_connections table exists
-    const connectionsExists = await client.query(`
-      SELECT EXISTS (
-        SELECT 1 FROM information_schema.tables 
-        WHERE table_schema = 'app' 
-        AND table_name = 'business_platform_connections'
-      )
-    `);
-    
-    if (connectionsExists.rows[0].exists) {
-      console.log('\nBusiness platform connections table exists.');
-    } else {
-      console.log('\n❌ Business platform connections table does not exist!');
+      console.log('  ❌ No campaign-related tables found');
     }
     
   } catch (error) {
-    console.error('❌ Error checking tables:', error.message);
-    throw error;
+    console.error('❌ Error:', error.message);
   } finally {
-    client.release();
     await pool.end();
   }
 }
 
-checkTables().catch(console.error);
+checkAllTables();

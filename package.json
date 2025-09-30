@@ -12,6 +12,11 @@
     "test:profile": "node test-profile-api.js",
     "test:profile:ps1": "powershell -ExecutionPolicy Bypass -File scripts/test-profile-api.ps1",
     "migrate:profile": "powershell -ExecutionPolicy Bypass -File scripts/run-profile-migrations.ps1",
+    "migrate:campaign": "node migrations/run-migration.js",
+    "migrate:campaign:1": "node migrations/run-migration.js 1",
+    "migrate:campaign:2": "node migrations/run-migration.js 2",
+    "migrate:campaign:3": "node migrations/run-migration.js 3",
+    "migrate:campaign:4": "node migrations/run-migration.js 4",
     "health": "curl -s http://localhost:3000/health"
   },
   "dependencies": {

@@ -72,7 +72,7 @@ function checkThrottle(organizationId: string): boolean {
   }
   
   if (throttle.count >= THROTTLE_LIMIT) {
-    console.log(`🚫 Throttling Google Business API calls for org ${organizationId} (${throttle.count}/${THROTTLE_LIMIT})`);
+    console.log(`Throttling Google Business API calls for org ${organizationId} (${throttle.count}/${THROTTLE_LIMIT})`);
     return false;
   }
   
