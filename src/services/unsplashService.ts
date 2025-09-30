@@ -292,7 +292,7 @@ class UnsplashService {
 
   /**
    * Get suggested images based on campaign title
-   * Automatically extracts keywords from title and searches for relevant images
+   * Simplified to use search functionality only
    */
   async getSuggestedImages(campaignTitle: string, count: number = 12): Promise<UnsplashPhoto[]> {
     if (!this.apiKey) {
