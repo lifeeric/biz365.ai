@@ -34,7 +34,7 @@ ADD COLUMN IF NOT EXISTS company_name VARCHAR(255),
 ADD COLUMN IF NOT EXISTS title VARCHAR(100),
 ADD COLUMN IF NOT EXISTS industry VARCHAR(100),
 ADD COLUMN IF NOT EXISTS source VARCHAR(50) DEFAULT 'Manual' CHECK (source IN ('Manual', 'CSV Import', 'POS', 'Referral', 'Website')),
-ADD COLUMN IF NOT EXISTS segment VARCHAR(50) CHECK (segment IN ('VIP', 'Loyal', 'Can''t Lose', 'Promising', 'Need Attention', 'About to Sleep', 'At Risk', 'Lost', 'New', 'Potential Loyalist')),
+ADD COLUMN IF NOT EXISTS segment VARCHAR(50) CHECK (segment IN ('VIP', 'Loyal', 'Cannot Lose', 'Promising', 'Need Attention', 'About to Sleep', 'At Risk', 'Lost', 'New', 'Potential Loyalist')),
 ADD COLUMN IF NOT EXISTS last_order_at TIMESTAMP WITH TIME ZONE,
 ADD COLUMN IF NOT EXISTS order_count INTEGER DEFAULT 0,
 ADD COLUMN IF NOT EXISTS lifetime_value DECIMAL(12,2) DEFAULT 0,
@@ -42,17 +42,16 @@ ADD COLUMN IF NOT EXISTS aov DECIMAL(10,2) DEFAULT 0,
 ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE;
 
 -- Rename existing columns to match new schema
-ALTER TABLE customers 
-RENAME COLUMN first_name TO firstName,
-RENAME COLUMN last_name TO lastName,
-RENAME COLUMN email TO email,
-RENAME COLUMN phone TO phone,
-RENAME COLUMN total_orders TO total_orders_old,
-RENAME COLUMN total_spent TO total_spent_old,
-RENAME COLUMN average_order_value TO average_order_value_old,
-RENAME COLUMN last_order_date TO last_order_date_old,
-RENAME COLUMN created_at TO created_at_old,
-RENAME COLUMN updated_at TO updated_at_old;
+ALTER TABLE customers RENAME COLUMN first_name TO firstName;
+ALTER TABLE customers RENAME COLUMN last_name TO lastName;
+ALTER TABLE customers RENAME COLUMN email TO email;
+ALTER TABLE customers RENAME COLUMN phone TO phone;
+ALTER TABLE customers RENAME COLUMN total_orders TO total_orders_old;
+ALTER TABLE customers RENAME COLUMN total_spent TO total_spent_old;
+ALTER TABLE customers RENAME COLUMN average_order_value TO average_order_value_old;
+ALTER TABLE customers RENAME COLUMN last_order_date TO last_order_date_old;
+ALTER TABLE customers RENAME COLUMN created_at TO created_at_old;
+ALTER TABLE customers RENAME COLUMN updated_at TO updated_at_old;
 
 -- Migrate data from old columns to new columns
 UPDATE customers SET 
@@ -136,7 +135,7 @@ COMMENT ON COLUMN customers.company_name IS 'Company name';
 COMMENT ON COLUMN customers.title IS 'Job title';
 COMMENT ON COLUMN customers.industry IS 'Industry';
 COMMENT ON COLUMN customers.source IS 'Customer source: Manual, CSV Import, POS, Referral, Website';
-COMMENT ON COLUMN customers.segment IS 'Customer segment: VIP, Loyal, Can''t Lose, Promising, Need Attention, About to Sleep, At Risk, Lost, New, Potential Loyalist';
+COMMENT ON COLUMN customers.segment IS 'Customer segment: VIP, Loyal, Cannot Lose, Promising, Need Attention, About to Sleep, At Risk, Lost, New, Potential Loyalist';
 COMMENT ON COLUMN customers.last_order_at IS 'Date of last order';
 COMMENT ON COLUMN customers.order_count IS 'Total number of orders';
 COMMENT ON COLUMN customers.lifetime_value IS 'Lifetime value';
