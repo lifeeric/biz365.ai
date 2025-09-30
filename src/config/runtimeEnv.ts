@@ -89,9 +89,9 @@ const googleRedirectUri = `${apiUrl}/oauth/google/callback`;
 const appleRedirectUri = `${apiUrl}/oauth/apple/callback`;
 
 // OAuth success/error redirects
-const successRedirectApp = process.env.OAUTH_SUCCESS_REDIRECT || `${appUrl}/auth/oauth/callback`;
-// Force the correct redirect URL regardless of environment variable
-const finalSuccessRedirectApp = `${appUrl}/auth/oauth/callback`;
+const successRedirectApp = process.env.OAUTH_SUCCESS_REDIRECT || `${appUrl}/dashboard`;
+// Force the correct redirect URL to dashboard regardless of environment variable
+const finalSuccessRedirectApp = `${appUrl}/dashboard`;
 
 // Debug logging for redirect URLs
 console.log('OAuth Redirect URLs:', {

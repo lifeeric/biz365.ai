@@ -471,20 +471,20 @@ router.get('/google/callback', async (req, res) => {
       }
 
       // Determine redirect based on context and next parameter
-      let redirectPath = '/dashboard'; // default
+      let redirectPath = '/dashboard'; // default to dashboard
       
       if (context === 'signup') {
-        // For signup, redirect to onboarding or welcome page
-        redirectPath = '/welcome';
+        // For signup, redirect to dashboard (OAuth users skip onboarding)
+        redirectPath = '/dashboard';
       } else if (nextPath) {
         // Use the next parameter if available
         redirectPath = nextPath;
       }
       
-      // OAuth users skip onboarding - redirect directly to intended page
+      // OAuth users skip onboarding - redirect directly to dashboard
       console.log(`[OAuth] OAuth user authenticated - context: ${context}, redirecting to ${redirectPath} (onboarding skipped) [${correlationId}]`);
       
-      // DIRECT REDIRECT - Skip intermediate callback page
+      // DIRECT REDIRECT TO DASHBOARD - Skip intermediate callback page
       const redirectUrl = `${runtimeEnv.appUrl}${redirectPath}`;
       
       console.log(`[OAuth] Direct redirect URL: ${redirectUrl}`);

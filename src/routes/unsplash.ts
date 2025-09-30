@@ -257,4 +257,128 @@ router.get('/suggest', [
   }
 });
 
+/**
+ * GET /api/unsplash/campaign-banners
+ * Get banner-optimized images for campaigns
+ * Returns landscape-oriented images suitable for campaign banners
+ */
+router.get('/campaign-banners', [
+  query('query').optional().isString().withMessage('Query must be a string'),
+  query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
+  query('per_page').optional().isInt({ min: 1, max: 30 }).withMessage('Per page must be between 1 and 30')
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: errors.array()
+      });
+    }
+
+    const { query: searchQuery = 'business marketing', page = 1, per_page = 20 } = req.query;
+    
+    // Search for banner-appropriate images
+    const results = await unsplashService.searchPhotos(
+      searchQuery as string,
+      parseInt(page as string),
+      parseInt(per_page as string)
+    );
+
+    // Filter for landscape images suitable for banners
+    const bannerPhotos = results.results.filter(photo => {
+      const aspectRatio = photo.width / photo.height;
+      return aspectRatio >= 1.5 && aspectRatio <= 3.0; // Banner-like aspect ratios
+    });
+
+    res.json({
+      success: true,
+      data: {
+        total: bannerPhotos.length,
+        page: parseInt(page as string),
+        per_page: parseInt(per_page as string),
+        photos: bannerPhotos
+      },
+      message: `Found ${bannerPhotos.length} banner-appropriate images`
+    });
+  } catch (error) {
+    console.error('Error getting campaign banner images:', error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Failed to get banner images'
+    });
+  }
+});
+
+/**
+ * GET /api/unsplash/categories
+ * Get popular image categories for campaigns
+ */
+router.get('/categories', async (req: Request, res: Response) => {
+  try {
+    const categories = [
+      { name: 'Business', query: 'business office', icon: '🏢' },
+      { name: 'Food & Drink', query: 'food restaurant', icon: '🍽️' },
+      { name: 'Technology', query: 'technology digital', icon: '💻' },
+      { name: 'Fashion', query: 'fashion style', icon: '👗' },
+      { name: 'Health & Fitness', query: 'health fitness', icon: '💪' },
+      { name: 'Travel', query: 'travel vacation', icon: '✈️' },
+      { name: 'Nature', query: 'nature landscape', icon: '🌿' },
+      { name: 'Lifestyle', query: 'lifestyle modern', icon: '🏠' },
+      { name: 'Shopping', query: 'shopping retail', icon: '🛍️' },
+      { name: 'Entertainment', query: 'entertainment fun', icon: '🎭' }
+    ];
+
+    res.json({
+      success: true,
+      data: categories,
+      message: 'Campaign image categories retrieved successfully'
+    });
+  } catch (error) {
+    console.error('Error getting categories:', error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Failed to get categories'
+    });
+  }
+});
+
+/**
+ * GET /api/unsplash/trending
+ * Get trending images for campaigns
+ */
+router.get('/trending', [
+  query('count').optional().isInt({ min: 1, max: 30 }).withMessage('Count must be between 1 and 30')
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: errors.array()
+      });
+    }
+
+    const { count = 15 } = req.query;
+    const photos = await unsplashService.getCuratedPhotos(1, parseInt(count as string));
+
+    res.json({
+      success: true,
+      data: {
+        count: photos.results.length,
+        photos: photos.results
+      },
+      message: `Retrieved ${photos.results.length} trending images`
+    });
+  } catch (error) {
+    console.error('Error getting trending images:', error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Failed to get trending images'
+    });
+  }
+});
+
 export default router;

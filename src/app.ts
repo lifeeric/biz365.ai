@@ -16,6 +16,7 @@ import eventsRoutes from './routes/events';
 import linksRoutes from './routes/links';
 import feedbackRoutes from './routes/feedback';
 import reviewRoutes from './routes/reviews';
+import unsplashRoutes from './routes/unsplash';
 
 // Import services
 import RealtimeSyncService from './services/realtimeSyncService';
@@ -108,6 +109,7 @@ class App {
     this.app.use('/api/links', linksRoutes);
     this.app.use('/api/feedback', feedbackRoutes);
     this.app.use('/api/reviews', reviewRoutes);
+    this.app.use('/api/unsplash', unsplashRoutes);
 
     // Root endpoint
     this.app.get('/', (req, res) => {
@@ -124,7 +126,8 @@ class App {
           events: '/api/events',
           links: '/api/links',
           feedback: '/api/feedback',
-          reviews: '/api/reviews'
+          reviews: '/api/reviews',
+          unsplash: '/api/unsplash'
         }
       });
     });
