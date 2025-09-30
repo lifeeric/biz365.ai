@@ -266,7 +266,7 @@ Thank you for choosing us! 🙏`;
     const actions = {
       redirectedToReview: false,
       loyaltyPointsAwarded: 0,
-      couponGenerated: null,
+      couponGenerated: null as { code: string } | null,
       managerNotified: false,
     };
 
