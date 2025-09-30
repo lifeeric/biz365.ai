@@ -1,12 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
+import { AuthenticatedUser } from '../lib/jwt';
 
 export interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    email: string;
-    organizationId: string;
-    role: string;
-    isAdmin: boolean;
+  user?: AuthenticatedUser & {
+    id?: string; // Alias for userId
+    organizationId?: string; // Alias for orgId
+    isAdmin?: boolean; // Computed from role
   };
 }
 
@@ -21,8 +20,13 @@ export const isAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunc
       return;
     }
 
+    // Add convenience properties for compatibility
+    req.user.id = req.user.userId;
+    req.user.organizationId = req.user.orgId;
+    req.user.isAdmin = req.user.role === 'admin' || req.user.role === 'super_admin';
+
     // Check if user has admin role
-    if (!req.user.isAdmin && req.user.role !== 'admin') {
+    if (!req.user.isAdmin) {
       res.status(403).json({
         success: false,
         error: 'Admin access required'

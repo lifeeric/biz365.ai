@@ -72,11 +72,19 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
       return;
     }
 
-    // Add user data to request
+    // Add user data to request with compatibility properties
     (req as any).user = {
       ...payload,
-      dbUser: user as DatabaseUser // Include fresh user data from DB
-    } as AuthenticatedUser;
+      dbUser: user as DatabaseUser, // Include fresh user data from DB
+      // Add compatibility properties for new campaign system
+      id: payload.userId,
+      organizationId: payload.orgId,
+      isAdmin: payload.role === 'admin' || payload.role === 'super_admin'
+    } as AuthenticatedUser & {
+      id: string;
+      organizationId: string;
+      isAdmin: boolean;
+    };
 
     next();
   } catch (error) {

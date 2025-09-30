@@ -9,7 +9,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import campaignRoutes from './routes/campaigns';
 import adminRoutes from './routes/admin';
 import creditsRoutes from './routes/credits';
-import planRoutes from './routes/plans';
+import planRoutes from './routes/planRoutes';
 import campaignPerformanceRoutes from './routes/campaignPerformanceRoutes';
 import segmentsRoutes from './routes/segments';
 import eventsRoutes from './routes/events';
@@ -160,8 +160,7 @@ class App {
   private async initializeDefaultData(): Promise<void> {
     try {
       // Initialize default customer segments for all organizations
-      const { Organization } = await import('./models/Organization');
-      const { CustomerSegment } = await import('./models/CustomerSegment');
+      const { Organization, CustomerSegment } = await import('./models');
       
       const organizations = await Organization.findAll();
       

@@ -1,7 +1,7 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { v4 as uuidv4 } from 'uuid';
-import Redis from 'ioredis';
+import { createClient, RedisClientType } from 'redis';
 
 export interface SyncEvent {
   id: string;
@@ -24,7 +24,7 @@ export interface UserSession {
 
 export class RealtimeSyncService {
   private io: SocketIOServer;
-  private redis: Redis;
+  private redis: RedisClientType;
   private userSessions: Map<string, UserSession> = new Map();
   private adminSessions: Map<string, UserSession> = new Map();
 
@@ -40,15 +40,17 @@ export class RealtimeSyncService {
     });
 
     // Initialize Redis for pub/sub
-    this.redis = new Redis({
-      host: process.env.REDIS_HOST || 'localhost',
-      port: parseInt(process.env.REDIS_PORT || '6379'),
+    this.redis = createClient({
+      socket: {
+        host: process.env.REDIS_HOST || 'localhost',
+        port: parseInt(process.env.REDIS_PORT || '6379'),
+      },
       password: process.env.REDIS_PASSWORD,
-      db: parseInt(process.env.REDIS_DB || '0')
+      database: parseInt(process.env.REDIS_DB || '0')
     });
 
     this.setupSocketHandlers();
-    this.setupRedisSubscriptions();
+    this.setupRedisSubscriptions().catch(console.error);
   }
 
   // =====================================================
@@ -146,9 +148,12 @@ export class RealtimeSyncService {
   // REDIS PUB/SUB SETUP
   // =====================================================
 
-  private setupRedisSubscriptions(): void {
+  private async setupRedisSubscriptions(): Promise<void> {
+    // Connect to Redis
+    await this.redis.connect();
+    
     // Subscribe to campaign updates
-    this.redis.subscribe('campaign_updates', 'admin_updates', 'credit_updates');
+    await this.redis.subscribe('campaign_updates', 'admin_updates', 'credit_updates');
     
     this.redis.on('message', (channel, message) => {
       try {

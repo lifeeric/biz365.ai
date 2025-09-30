@@ -7,13 +7,13 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
   console.log(`${req.method} ${req.path} - ${req.ip} - ${new Date().toISOString()}`);
   
   // Override res.end to log response
-  const originalEnd = res.end;
-  res.end = function(chunk?: any, encoding?: any) {
+  const originalEnd = res.end.bind(res);
+  res.end = function(chunk?: any, encoding?: any, cb?: () => void): Response {
     const duration = Date.now() - start;
     console.log(`${req.method} ${req.path} - ${res.statusCode} - ${duration}ms`);
     
     // Call original end
-    originalEnd.call(this, chunk, encoding);
+    return originalEnd(chunk, encoding, cb);
   };
   
   next();

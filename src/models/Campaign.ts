@@ -111,6 +111,20 @@ export interface CampaignAttributes {
   isTemplate: boolean;
   templateCategory?: string;
   
+  // Additional fields for new campaign system
+  campaignId?: string;
+  campaignName?: string;
+  campaignTitle?: string;
+  campaignDescription?: string;
+  campaignLink?: string;
+  smsContent?: string;
+  creditsUsed?: {
+    sms: number;
+    email: number;
+    whatsapp: number;
+  };
+  publishedAt?: Date;
+  
   // Performance metrics
   performance?: {
     reach: number;
@@ -125,6 +139,19 @@ export interface CampaignAttributes {
   // Audit fields
   createdAt: Date;
   updatedAt: Date;
+}
+
+// Interface for campaign query parameters
+export interface CampaignQueryParams {
+  organizationId?: string;
+  status?: CampaignStatus;
+  isTemplate?: boolean;
+  templateCategory?: string;
+  rewardType?: RewardType;
+  search?: string;
+  limit?: number;
+  offset?: number;
+  order?: string;
 }
 
 // Interface for campaign creation (optional fields)
@@ -202,6 +229,77 @@ export interface CampaignCreationAttributes {
 }
 
 export class Campaign {
+  // Instance methods for campaign objects
+  public toJSON(): CampaignAttributes {
+    return {
+      id: this.id,
+      organizationId: this.organizationId,
+      name: this.name,
+      description: this.description,
+      channels: this.channels,
+      reward: this.reward,
+      titles: this.titles,
+      terms: this.terms,
+      creative: this.creative,
+      messaging: this.messaging,
+      status: this.status,
+      isTemplate: this.isTemplate,
+      templateCategory: this.templateCategory,
+      campaignId: this.campaignId,
+      campaignName: this.campaignName,
+      campaignTitle: this.campaignTitle,
+      campaignDescription: this.campaignDescription,
+      campaignLink: this.campaignLink,
+      smsContent: this.smsContent,
+      creditsUsed: this.creditsUsed,
+      publishedAt: this.publishedAt,
+      performance: this.performance,
+      scheduledAt: this.scheduledAt,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+    };
+  }
+
+  public async update(data: Partial<CampaignAttributes>): Promise<CampaignAttributes | null> {
+    if (!this.organizationId) return null;
+    return Campaign.update(data, { id: this.id, organizationId: this.organizationId });
+  }
+
+  public async destroy(): Promise<boolean> {
+    if (!this.organizationId) return false;
+    return Campaign.destroy({ id: this.id, organizationId: this.organizationId });
+  }
+
+  // Instance properties (these will be set when creating instances)
+  public id!: string;
+  public organizationId!: string;
+  public name!: string;
+  public description?: string;
+  public channels!: any;
+  public reward!: any;
+  public titles!: any;
+  public terms!: any;
+  public creative!: any;
+  public messaging!: any;
+  public status!: CampaignStatus;
+  public isTemplate!: boolean;
+  public templateCategory?: string;
+  public campaignId?: string;
+  public campaignName?: string;
+  public campaignTitle?: string;
+  public campaignDescription?: string;
+  public campaignLink?: string;
+  public smsContent?: string;
+  public creditsUsed?: {
+    sms: number;
+    email: number;
+    whatsapp: number;
+  };
+  public publishedAt?: Date;
+  public performance?: any;
+  public scheduledAt?: Date;
+  public createdAt!: Date;
+  public updatedAt!: Date;
   // Create a new campaign
   static async create(data: CampaignCreationAttributes): Promise<CampaignAttributes> {
     const query = `
@@ -234,6 +332,11 @@ export class Campaign {
     
     const result = await pool.query(query, values);
     return this.mapRowToCampaign(result.rows[0]);
+  }
+
+  // Find campaign by primary key (alias for findOne)
+  static async findByPk(id: string, options?: { organizationId?: string; isTemplate?: boolean }): Promise<CampaignAttributes | null> {
+    return this.findOne({ id, ...options });
   }
 
   // Find campaign by ID and organization
