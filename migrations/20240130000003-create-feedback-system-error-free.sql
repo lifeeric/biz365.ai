@@ -255,53 +255,53 @@ BEGIN
             30 as trigger_delay,
             ARRAY['sms', 'whatsapp'] as channels,
             'stars' as rating_style,
-            '{
-                "primaryColor": "#3B82F6",
-                "secondaryColor": "#1E40AF",
-                "backgroundColor": "#FFFFFF",
-                "textColor": "#1F2937",
-                "logoUrl": null
-            }'::jsonb as theme,
-            '{
-                "logoUrl": null,
-                "companyName": o.name,
-                "customMessage": "Thank you for choosing us!",
-                "footerText": "We appreciate your feedback"
-            }'::jsonb as branding,
-            '[
-                {
-                    "id": "rating",
-                    "type": "rating",
-                    "question": "How would you rate your overall experience?",
-                    "required": true,
-                    "placeholder": "Select a rating"
-                },
-                {
-                    "id": "feedback",
-                    "type": "text",
-                    "question": "Please share any additional comments",
-                    "required": false,
-                    "placeholder": "Tell us about your experience..."
-                }
-            ]'::jsonb as questions,
+            jsonb_build_object(
+                'primaryColor', '#3B82F6',
+                'secondaryColor', '#1E40AF',
+                'backgroundColor', '#FFFFFF',
+                'textColor', '#1F2937',
+                'logoUrl', null
+            ) as theme,
+            jsonb_build_object(
+                'logoUrl', null,
+                'companyName', o.name,
+                'customMessage', 'Thank you for choosing us!',
+                'footerText', 'We appreciate your feedback'
+            ) as branding,
+            jsonb_build_array(
+                jsonb_build_object(
+                    'id', 'rating',
+                    'type', 'rating',
+                    'question', 'How would you rate your overall experience?',
+                    'required', true,
+                    'placeholder', 'Select a rating'
+                ),
+                jsonb_build_object(
+                    'id', 'feedback',
+                    'type', 'text',
+                    'question', 'Please share any additional comments',
+                    'required', false,
+                    'placeholder', 'Tell us about your experience...'
+                )
+            ) as questions,
             4 as positive_threshold,
             2 as negative_threshold,
-            '{
-                "redirectToReview": true,
-                "reviewPlatform": "google",
-                "awardLoyaltyPoints": true,
-                "loyaltyPointsAmount": 10,
-                "sendCoupon": true,
-                "couponTemplateId": null
-            }'::jsonb as positive_actions,
-            '{
-                "notifyManager": true,
-                "notificationChannels": ["email", "whatsapp"],
-                "managerEmails": [],
-                "managerPhones": [],
-                "autoResponse": true,
-                "autoResponseMessage": "Thank you for your feedback. We will review your concerns and get back to you soon."
-            }'::jsonb as negative_actions
+            jsonb_build_object(
+                'redirectToReview', true,
+                'reviewPlatform', 'google',
+                'awardLoyaltyPoints', true,
+                'loyaltyPointsAmount', 10,
+                'sendCoupon', true,
+                'couponTemplateId', null
+            ) as positive_actions,
+            jsonb_build_object(
+                'notifyManager', true,
+                'notificationChannels', jsonb_build_array('email', 'whatsapp'),
+                'managerEmails', jsonb_build_array(),
+                'managerPhones', jsonb_build_array(),
+                'autoResponse', true,
+                'autoResponseMessage', 'Thank you for your feedback. We will review your concerns and get back to you soon.'
+            ) as negative_actions
         FROM organizations o
         WHERE NOT EXISTS (
             SELECT 1 FROM feedback_templates ft 
