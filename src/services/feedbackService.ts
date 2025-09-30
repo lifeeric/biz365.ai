@@ -211,6 +211,8 @@ Thank you for choosing us! 🙏`;
         sentimentScore: sentiment.score,
         customQuestions: data.answers,
         customerSegment: await this.getCustomerSegment(data.customerId),
+        isRedirectedToReview: false,
+        managerNotified: false,
       });
 
       // Determine actions based on rating
@@ -278,7 +280,7 @@ Thank you for choosing us! 🙏`;
             reviewPlatform: template.positiveActions.reviewPlatform,
             reviewUrl,
           });
-          actions.redirectToReview = true;
+          actions.redirectedToReview = true;
         }
 
         if (template.positiveActions.awardLoyaltyPoints && feedback.customerId) {
@@ -299,7 +301,7 @@ Thank you for choosing us! 🙏`;
           //   templateId: template.positiveActions.couponTemplateId,
           //   organizationId: template.organizationId,
           // });
-          await feedback.update({ couponCode });
+          await feedback.update({ couponCode: couponCode });
           actions.couponGenerated = { code: couponCode };
         }
       } else if (feedback.rating <= template.negativeThreshold) {
@@ -326,7 +328,7 @@ Thank you for choosing us! 🙏`;
    */
   private async generateReviewUrl(platform: string, organizationId: string): Promise<string> {
     // In production, you would have organization-specific review URLs
-    const baseUrls = {
+    const baseUrls: { [key: string]: string } = {
       google: 'https://www.google.com/maps/place/your-business',
       zomato: 'https://www.zomato.com/your-restaurant',
       swiggy: 'https://www.swiggy.com/restaurant/your-restaurant',
@@ -602,7 +604,7 @@ Please review and take appropriate action.`;
 
     negativeFeedbacks.forEach(feedback => {
       const words = feedback.feedbackText.toLowerCase().split(/\s+/);
-      words.forEach(word => {
+      words.forEach((word: string) => {
         if (word.length > 3) { // Filter out short words
           complaints[word] = (complaints[word] || 0) + 1;
         }
@@ -624,7 +626,7 @@ Please review and take appropriate action.`;
 
     positiveFeedbacks.forEach(feedback => {
       const words = feedback.feedbackText.toLowerCase().split(/\s+/);
-      words.forEach(word => {
+      words.forEach((word: string) => {
         if (word.length > 3) { // Filter out short words
           praises[word] = (praises[word] || 0) + 1;
         }

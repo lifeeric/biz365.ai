@@ -187,7 +187,7 @@ router.delete('/templates/:id', [
 router.post('/trigger', [
   body('customerId').optional().isUUID().withMessage('Invalid customer ID'),
   body('transactionId').optional().isUUID().withMessage('Invalid transaction ID'),
-  body('customerPhone').optional().isMobilePhone().withMessage('Invalid phone number'),
+  body('customerPhone').optional().isMobilePhone('any').withMessage('Invalid phone number'),
   body('customerEmail').optional().isEmail().withMessage('Invalid email'),
 ], async (req: Request, res: Response) => {
   try {

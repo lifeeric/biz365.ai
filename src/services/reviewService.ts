@@ -50,6 +50,9 @@ class ReviewService {
             sentimentAnalysis: sentiment.analysis,
             isVerified: true,
             isPublic: true,
+            isResponded: false,
+            helpfulVotes: 0,
+            totalVotes: 0,
             createdAt: reviewData.createdAt,
           });
         }
@@ -391,7 +394,7 @@ class ReviewService {
 
     negativeReviews.forEach(review => {
       const words = review.reviewText.toLowerCase().split(/\s+/);
-      words.forEach(word => {
+      words.forEach((word: string) => {
         if (word.length > 3) {
           complaints[word] = (complaints[word] || 0) + 1;
         }
@@ -413,7 +416,7 @@ class ReviewService {
 
     positiveReviews.forEach(review => {
       const words = review.reviewText.toLowerCase().split(/\s+/);
-      words.forEach(word => {
+      words.forEach((word: string) => {
         if (word.length > 3) {
           praises[word] = (praises[word] || 0) + 1;
         }
