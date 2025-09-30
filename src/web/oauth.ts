@@ -483,10 +483,15 @@ router.get('/google/callback', async (req, res) => {
       
       // OAuth users skip onboarding - redirect directly to intended page
       console.log(`[OAuth] OAuth user authenticated - context: ${context}, redirecting to ${redirectPath} (onboarding skipped) [${correlationId}]`);
-      const redirectUrl = `${runtimeEnv.successRedirectApp}?redirect=${encodeURIComponent(redirectPath)}`;
-      console.log(`[OAuth] Redirect URL: ${redirectUrl}`);
+      
+      // DIRECT REDIRECT - Skip intermediate callback page
+      const redirectUrl = `${runtimeEnv.appUrl}${redirectPath}`;
+      
+      console.log(`[OAuth] Direct redirect URL: ${redirectUrl}`);
+      console.log(`[OAuth] Cookie set: ${JWTService.getCookieName()}`);
       console.log(`[OAuth] Cookie domain: ${runtimeEnv.cookieDomain}`);
       console.log(`[OAuth] App URL: ${runtimeEnv.appUrl}`);
+      
       return res.redirect(redirectUrl);
     } else {
       console.error(`[OAuth] No user found after processing [${correlationId}]`);
