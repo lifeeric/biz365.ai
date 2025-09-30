@@ -33,43 +33,96 @@ ADD COLUMN IF NOT EXISTS country VARCHAR(2),
 ADD COLUMN IF NOT EXISTS company_name VARCHAR(255),
 ADD COLUMN IF NOT EXISTS title VARCHAR(100),
 ADD COLUMN IF NOT EXISTS industry VARCHAR(100),
-ADD COLUMN IF NOT EXISTS source VARCHAR(50) DEFAULT 'Manual' CHECK (source IN ('Manual', 'CSV Import', 'POS', 'Referral', 'Website')),
-ADD COLUMN IF NOT EXISTS segment VARCHAR(50) CHECK (segment IN ('VIP', 'Loyal', 'Cannot Lose', 'Promising', 'Need Attention', 'About to Sleep', 'At Risk', 'Lost', 'New', 'Potential Loyalist')),
+ADD COLUMN IF NOT EXISTS source VARCHAR(50) DEFAULT 'Manual' CHECK (source IN ('Manual', 'CSV Import', 'POS', 'Referral', 'Website')),ADD COLUMN IF NOT EXISTS segment VARCHAR(50) CHECK (segment IN ('VIP', 'Loyal', 'Cannot Lose', 'Promising', 'Need Attention', 'About to Sleep', 'At Risk', 'Lost', 'New', 'Potential Loyalist')),
 ADD COLUMN IF NOT EXISTS last_order_at TIMESTAMP WITH TIME ZONE,
 ADD COLUMN IF NOT EXISTS order_count INTEGER DEFAULT 0,
 ADD COLUMN IF NOT EXISTS lifetime_value DECIMAL(12,2) DEFAULT 0,
 ADD COLUMN IF NOT EXISTS aov DECIMAL(10,2) DEFAULT 0,
 ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE;
 
--- Rename existing columns to match new schema
-ALTER TABLE customers RENAME COLUMN first_name TO firstName;
-ALTER TABLE customers RENAME COLUMN last_name TO lastName;
-ALTER TABLE customers RENAME COLUMN email TO email;
-ALTER TABLE customers RENAME COLUMN phone TO phone;
-ALTER TABLE customers RENAME COLUMN total_orders TO total_orders_old;
-ALTER TABLE customers RENAME COLUMN total_spent TO total_spent_old;
-ALTER TABLE customers RENAME COLUMN average_order_value TO average_order_value_old;
-ALTER TABLE customers RENAME COLUMN last_order_date TO last_order_date_old;
-ALTER TABLE customers RENAME COLUMN created_at TO created_at_old;
-ALTER TABLE customers RENAME COLUMN updated_at TO updated_at_old;
+-- Rename existing columns to match new schema (only if they exist)
+DO $$
+BEGIN
+    -- Rename columns only if they exist
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'first_name') THEN
+        ALTER TABLE customers RENAME COLUMN first_name TO firstName;
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_name') THEN
+        ALTER TABLE customers RENAME COLUMN last_name TO lastName;
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'phone') THEN
+        ALTER TABLE customers RENAME COLUMN phone TO phone;
+    END IF;
+    
+    -- Rename old columns to temporary names for migration
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_orders') THEN
+        ALTER TABLE customers RENAME COLUMN total_orders TO total_orders_old;
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_spent') THEN
+        ALTER TABLE customers RENAME COLUMN total_spent TO total_spent_old;
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'average_order_value') THEN
+        ALTER TABLE customers RENAME COLUMN average_order_value TO average_order_value_old;
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_order_date') THEN
+        ALTER TABLE customers RENAME COLUMN last_order_date TO last_order_date_old;
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'created_at') THEN
+        ALTER TABLE customers RENAME COLUMN created_at TO created_at_old;
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'updated_at') THEN
+        ALTER TABLE customers RENAME COLUMN updated_at TO updated_at_old;
+    END IF;
+END $$;
 
--- Migrate data from old columns to new columns
-UPDATE customers SET 
-    order_count = COALESCE(total_orders_old, 0),
-    lifetime_value = COALESCE(total_spent_old, 0),
-    aov = COALESCE(average_order_value_old, 0),
-    last_order_at = last_order_date_old,
-    created_at = created_at_old,
-    updated_at = updated_at_old;
+-- Migrate data from old columns to new columns (only if old columns exist)
+DO $$
+BEGIN
+    -- Update order_count if total_orders_old exists
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_orders_old') THEN
+        UPDATE customers SET order_count = COALESCE(total_orders_old, 0);
+    END IF;
+    
+    -- Update lifetime_value if total_spent_old exists
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_spent_old') THEN
+        UPDATE customers SET lifetime_value = COALESCE(total_spent_old, 0);
+    END IF;
+    
+    -- Update aov if average_order_value_old exists
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'average_order_value_old') THEN
+        UPDATE customers SET aov = COALESCE(average_order_value_old, 0);
+    END IF;
+    
+    -- Update last_order_at if last_order_date_old exists
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_order_date_old') THEN
+        UPDATE customers SET last_order_at = last_order_date_old;
+    END IF;
+    
+    -- Update created_at if created_at_old exists
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'created_at_old') THEN
+        UPDATE customers SET created_at = created_at_old;
+    END IF;
+    
+    -- Update updated_at if updated_at_old exists
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'updated_at_old') THEN
+        UPDATE customers SET updated_at = updated_at_old;
+    END IF;
+END $$;
 
--- Drop old columns
-ALTER TABLE customers 
-DROP COLUMN IF EXISTS total_orders_old,
-DROP COLUMN IF EXISTS total_spent_old,
-DROP COLUMN IF EXISTS average_order_value_old,
-DROP COLUMN IF EXISTS last_order_date_old,
-DROP COLUMN IF EXISTS created_at_old,
-DROP COLUMN IF EXISTS updated_at_old;
+-- Drop old columns (only if they exist)
+ALTER TABLE customers DROP COLUMN IF EXISTS total_orders_old;
+ALTER TABLE customers DROP COLUMN IF EXISTS total_spent_old;
+ALTER TABLE customers DROP COLUMN IF EXISTS average_order_value_old;
+ALTER TABLE customers DROP COLUMN IF EXISTS last_order_date_old;
+ALTER TABLE customers DROP COLUMN IF EXISTS created_at_old;
+ALTER TABLE customers DROP COLUMN IF EXISTS updated_at_old;
 
 -- Create indexes for customer_lifecycle
 CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_customer_id ON customer_lifecycle(customer_id);
