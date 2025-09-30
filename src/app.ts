@@ -18,6 +18,7 @@ import feedbackRoutes from './routes/feedback';
 import reviewRoutes from './routes/reviews';
 import unsplashRoutes from './routes/unsplash';
 import realTimeDataRoutes from './routes/realTimeData';
+import customerInsightsRoutes from './routes/customerInsights';
 
 // Import services
 import RealtimeSyncService from './services/realtimeSyncService';
@@ -112,6 +113,7 @@ class App {
     this.app.use('/api/reviews', reviewRoutes);
     this.app.use('/api/unsplash', unsplashRoutes);
     this.app.use('/api/real-time', realTimeDataRoutes);
+    this.app.use('/api/customer-insights', customerInsightsRoutes);
 
     // Root endpoint
     this.app.get('/', (req, res) => {
@@ -129,7 +131,9 @@ class App {
           links: '/api/links',
           feedback: '/api/feedback',
           reviews: '/api/reviews',
-          unsplash: '/api/unsplash'
+          unsplash: '/api/unsplash',
+          realTime: '/api/real-time',
+          customerInsights: '/api/customer-insights'
         }
       });
     });
