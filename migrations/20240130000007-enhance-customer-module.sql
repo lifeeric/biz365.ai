@@ -40,44 +40,56 @@ ADD COLUMN IF NOT EXISTS lifetime_value DECIMAL(12,2) DEFAULT 0,
 ADD COLUMN IF NOT EXISTS aov DECIMAL(10,2) DEFAULT 0,
 ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE;
 
--- Rename existing columns to match new schema (only if they exist)
+-- Rename existing columns to match new schema (smart IF-ELSE logic)
 DO $$
 BEGIN
-    -- Rename columns only if they exist
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'first_name') THEN
+    -- Rename first_name to firstName (only if source exists and target doesn't)
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'first_name') 
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'firstName') THEN
         ALTER TABLE customers RENAME COLUMN first_name TO firstName;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_name') THEN
+    -- Rename last_name to lastName (only if source exists and target doesn't)
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_name') 
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'lastName') THEN
         ALTER TABLE customers RENAME COLUMN last_name TO lastName;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'phone') THEN
-        ALTER TABLE customers RENAME COLUMN phone TO phone;
-    END IF;
+    -- Skip phone rename since it's already the same name
     
-    -- Rename old columns to temporary names for migration
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_orders') THEN
+    -- Rename total_orders to total_orders_old (only if source exists and target doesn't)
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_orders') 
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_orders_old') THEN
         ALTER TABLE customers RENAME COLUMN total_orders TO total_orders_old;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_spent') THEN
+    -- Rename total_spent to total_spent_old (only if source exists and target doesn't)
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_spent') 
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'total_spent_old') THEN
         ALTER TABLE customers RENAME COLUMN total_spent TO total_spent_old;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'average_order_value') THEN
+    -- Rename average_order_value to average_order_value_old (only if source exists and target doesn't)
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'average_order_value') 
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'average_order_value_old') THEN
         ALTER TABLE customers RENAME COLUMN average_order_value TO average_order_value_old;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_order_date') THEN
+    -- Rename last_order_date to last_order_date_old (only if source exists and target doesn't)
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_order_date') 
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_order_date_old') THEN
         ALTER TABLE customers RENAME COLUMN last_order_date TO last_order_date_old;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'created_at') THEN
+    -- Rename created_at to created_at_old (only if source exists and target doesn't)
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'created_at') 
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'created_at_old') THEN
         ALTER TABLE customers RENAME COLUMN created_at TO created_at_old;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'updated_at') THEN
+    -- Rename updated_at to updated_at_old (only if source exists and target doesn't)
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'updated_at') 
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'updated_at_old') THEN
         ALTER TABLE customers RENAME COLUMN updated_at TO updated_at_old;
     END IF;
 END $$;
