@@ -5,6 +5,8 @@
 
 import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../config/database';
+import { CustomerMetrics } from '../models/CustomerMetrics';
+import { Order } from '../models/Order';
 
 export interface CustomerSegment {
   id: string;
@@ -234,7 +236,7 @@ class CustomerInsightsService {
       // Build date filter
       const dateFilter = this.buildDateFilter(startDate, endDate);
 
-      // Get all customers with their metrics
+      // Get all customers with their AOV and frequency metrics
       const query = `
         SELECT 
           c.id,
@@ -247,15 +249,36 @@ class CustomerInsightsService {
           c.average_order_value as "avgOrderValue",
           c.last_order_date as "lastOrderDate",
           c.created_at as "createdAt",
+          c.updated_at as "updatedAt",
+          c.tier,
+          c.status,
+          c.metadata,
+          -- AOV and frequency metrics
+          COALESCE(cm.lifetime_aov, 0) as "lifetimeAov",
+          COALESCE(cm.aov_90d, 0) as "aov90d",
+          COALESCE(cm.aov_180d, 0) as "aov180d",
+          COALESCE(cm.aov_365d, 0) as "aov365d",
+          COALESCE(cm.last_gap_days, EXTRACT(DAYS FROM NOW() - c.last_order_date)) as "lastGapDays",
+          cm.avg_gap_days as "avgGapDays",
+          cm.median_gap_days as "medianGapDays",
+          cm.gap_std_days as "gapStdDays",
+          COALESCE(cm.frequency_type, 'new') as "frequencyType",
+          COALESCE(cm.aov_trend, 'new') as "aovTrend",
+          COALESCE(cm.total_orders, c.total_orders) as "totalOrders",
+          COALESCE(cm.total_spent, c.total_spent) as "totalSpent",
+          COALESCE(cm.first_order_at, c.last_order_date) as "firstOrderAt",
+          COALESCE(cm.last_order_at, c.last_order_date) as "lastOrderAt",
+          -- Calculate inactive days
           CASE 
             WHEN c.last_order_date IS NULL THEN EXTRACT(DAYS FROM NOW() - c.created_at)
             ELSE EXTRACT(DAYS FROM NOW() - c.last_order_date)
           END as "inactiveDays"
         FROM customers c
+        LEFT JOIN customer_metrics cm ON c.id = cm.customer_id AND c.organization_id = cm.organization_id
         WHERE c.organization_id = $1
         ${dateFilter.where}
-        ORDER BY c.total_spent DESC
-        LIMIT $${dateFilter.params.length + 1} OFFSET $${dateFilter.params.length + 2}
+        ORDER BY COALESCE(cm.lifetime_aov, c.average_order_value) DESC
+        LIMIT $${dateFilter.params.length + 2} OFFSET $${dateFilter.params.length + 3}
       `;
 
       const params = [organizationId, ...dateFilter.params, limit, offset];
@@ -312,17 +335,37 @@ class CustomerInsightsService {
   }
 
   /**
-   * Classify a customer into a segment
+   * Classify a customer into a segment using AOV and frequency data
    */
   private classifyCustomer(customer: any): CustomerSegment {
-    const { totalOrders, avgOrderValue, inactiveDays } = customer;
+    const { 
+      totalOrders, 
+      avgOrderValue, 
+      inactiveDays,
+      lifetimeAov,
+      avgGapDays,
+      frequencyType,
+      lastGapDays
+    } = customer;
     
-    // Calculate frequency (orders per month)
-    const frequency = totalOrders > 0 ? totalOrders / Math.max(1, inactiveDays / 30) : 0;
+    // Use AOV data if available, otherwise fallback to avgOrderValue
+    const aov = lifetimeAov || avgOrderValue || 0;
+    
+    // Use frequency data if available
+    const frequency = avgGapDays ? (30 / avgGapDays) : (totalOrders > 0 ? totalOrders / Math.max(1, inactiveDays / 30) : 0);
+    
+    // Use lastGapDays if available, otherwise fallback to inactiveDays
+    const recency = lastGapDays !== null ? lastGapDays : inactiveDays;
 
     // Check each segment criteria
     for (const segment of this.segments) {
-      if (this.matchesCriteria(customer, segment.criteria, frequency)) {
+      if (this.matchesCriteria({ 
+        totalOrders, 
+        avgOrderValue: aov, 
+        inactiveDays: recency,
+        frequencyType,
+        avgGapDays 
+      }, segment.criteria, frequency)) {
         return segment;
       }
     }

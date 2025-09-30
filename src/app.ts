@@ -19,6 +19,7 @@ import reviewRoutes from './routes/reviews';
 import unsplashRoutes from './routes/unsplash';
 import realTimeDataRoutes from './routes/realTimeData';
 import customerInsightsRoutes from './routes/customerInsights';
+import aovFrequencyRoutes from './routes/aovFrequency';
 
 // Import services
 import RealtimeSyncService from './services/realtimeSyncService';
@@ -114,6 +115,7 @@ class App {
     this.app.use('/api/unsplash', unsplashRoutes);
     this.app.use('/api/real-time', realTimeDataRoutes);
     this.app.use('/api/customer-insights', customerInsightsRoutes);
+    this.app.use('/api/aov-frequency', aovFrequencyRoutes);
 
     // Root endpoint
     this.app.get('/', (req, res) => {
@@ -133,7 +135,8 @@ class App {
           reviews: '/api/reviews',
           unsplash: '/api/unsplash',
           realTime: '/api/real-time',
-          customerInsights: '/api/customer-insights'
+          customerInsights: '/api/customer-insights',
+          aovFrequency: '/api/aov-frequency'
         }
       });
     });

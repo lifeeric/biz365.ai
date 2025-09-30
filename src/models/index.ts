@@ -10,6 +10,8 @@ import { initAdminCampaignManagement } from './AdminCampaignManagement';
 import { initCustomer } from './Customer';
 import { initWhatsAppMessage } from './WhatsAppMessage';
 import { initMembership } from './Membership';
+import { initCustomerMetrics } from './CustomerMetrics';
+import { initOrder } from './Order';
 import Feedback from './Feedback';
 import FeedbackTemplate from './FeedbackTemplate';
 import Review from './Review';
@@ -27,6 +29,8 @@ export const initializeModels = (sequelize: Sequelize) => {
   const CustomerModel = initCustomer(sequelize);
   const WhatsAppMessageModel = initWhatsAppMessage(sequelize);
   const MembershipModel = initMembership(sequelize);
+  const CustomerMetricsModel = initCustomerMetrics(sequelize);
+  const OrderModel = initOrder(sequelize);
 
   // Store models globally for easy access
   (global as any).UserCredits = UserCreditsModel;
@@ -40,6 +44,8 @@ export const initializeModels = (sequelize: Sequelize) => {
   (global as any).Customer = CustomerModel;
   (global as any).WhatsAppMessage = WhatsAppMessageModel;
   (global as any).Membership = MembershipModel;
+  (global as any).CustomerMetrics = CustomerMetricsModel;
+  (global as any).Order = OrderModel;
   (global as any).Feedback = Feedback;
   (global as any).FeedbackTemplate = FeedbackTemplate;
   (global as any).Review = Review;
@@ -54,6 +60,12 @@ export const initializeModels = (sequelize: Sequelize) => {
   CustomerSegmentModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
   CampaignEventModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
   AdminCampaignManagementModel.belongsTo(OrganizationModel, { foreignKey: 'adminId', as: 'admin' });
+  
+  // AOV & Frequency associations
+  CustomerMetricsModel.belongsTo(CustomerModel, { foreignKey: 'customerId', as: 'customer' });
+  CustomerMetricsModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
+  OrderModel.belongsTo(CustomerModel, { foreignKey: 'customerId', as: 'customer' });
+  OrderModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
 
   return {
     UserCredits: UserCreditsModel,
@@ -67,6 +79,8 @@ export const initializeModels = (sequelize: Sequelize) => {
     Customer: CustomerModel,
     WhatsAppMessage: WhatsAppMessageModel,
     Membership: MembershipModel,
+    CustomerMetrics: CustomerMetricsModel,
+    Order: OrderModel,
     Feedback,
     FeedbackTemplate,
     Review,
@@ -84,4 +98,5 @@ export type { OrganizationAttributes, OrganizationCreationAttributes } from './O
 export type { AdminCampaignManagementAttributes, AdminCampaignManagementCreationAttributes } from './AdminCampaignManagement';
 export type { FeedbackAttributes, FeedbackCreationAttributes } from './Feedback';
 export type { FeedbackTemplateAttributes, FeedbackTemplateCreationAttributes } from './FeedbackTemplate';
-export type { ReviewAttributes, ReviewCreationAttributes } from './Review';
+export type { CustomerMetricsAttributes, CustomerMetricsCreationAttributes } from './CustomerMetrics';
+export type { OrderAttributes, OrderCreationAttributes } from './Order';
