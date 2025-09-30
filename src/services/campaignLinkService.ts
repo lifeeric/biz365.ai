@@ -8,7 +8,7 @@ import crypto from 'crypto';
 
 export interface LinkGenerationOptions {
   campaignId: string;
-  linkType?: 'reelo' | 'custom';
+  linkType?: 'biz365' | 'custom';
   customUrl?: string;
   expirationDate?: Date;
   maxClicks?: number;
@@ -49,8 +49,9 @@ export interface LinkAnalytics {
 
 export class CampaignLinkService {
   
-  private readonly BASE_URL = process.env.CAMPAIGN_BASE_URL || 'https://l.reelo.io';
+  private readonly BASE_URL = process.env.CAMPAIGN_BASE_URL || 'https://biz365.ai';
   private readonly QR_CODE_API_URL = 'https://api.qrserver.com/v1/create-qr-code';
+  
   
   // =====================================================
   // LINK GENERATION
@@ -59,7 +60,7 @@ export class CampaignLinkService {
   // Generate unique campaign link
   async generateCampaignLink(options: LinkGenerationOptions): Promise<CampaignLinkAttributes> {
     try {
-      const { campaignId, linkType = 'reelo', customUrl } = options;
+      const { campaignId, linkType = 'biz365', customUrl } = options;
 
       // Verify campaign exists
       const campaign = await Campaign.findByPk(campaignId);
@@ -437,7 +438,7 @@ export class CampaignLinkService {
       });
 
       // Return redirect URL (would typically be campaign landing page)
-      const redirectUrl = process.env.CAMPAIGN_LANDING_URL || 'https://app.reelo.io/campaign';
+      const redirectUrl = process.env.CAMPAIGN_LANDING_URL || 'https://app.biz365.ai/campaign';
       
       return {
         redirectUrl: `${redirectUrl}/${campaignLink.campaignId}`,

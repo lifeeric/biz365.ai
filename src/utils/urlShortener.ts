@@ -14,7 +14,7 @@ export async function generateShortUrl(organizationId: string, campaignId?: stri
   // 2. Use a proper URL shortening service
   // 3. Handle collisions and retries
   
-  const baseUrl = process.env.SHORT_URL_BASE || 'https://r.reelo.io';
+  const baseUrl = process.env.SHORT_URL_BASE || 'https://biz365.ai/r';
   return `${baseUrl}/${shortCode}`;
 }
 

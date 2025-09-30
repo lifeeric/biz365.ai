@@ -44,7 +44,7 @@ export class CampaignService {
         campaignId: campaign.id,
         linkCode: campaignLink.split('/').pop() || '',
         fullUrl: campaignLink,
-        linkType: 'reelo'
+        linkType: 'biz365'
       });
 
       // Deduct credits from user account
@@ -314,9 +314,9 @@ export class CampaignService {
 
   // Generate campaign link
   private generateCampaignLink(): string {
-    const baseUrl = 'l.reelo.io';
-    const randomId = Math.random().toString(36).substr(2, 5).toUpperCase();
-    return `https://${baseUrl}/${randomId}`;
+    const baseUrl = 'biz365.ai';
+    const randomId = Math.random().toString(36).substr(2, 8).toUpperCase();
+    return `https://${baseUrl}/c/${randomId}`;
   }
 
   // Deduct credits from user account

@@ -55,8 +55,8 @@ module.exports = {
           sms: {
             copy: 'Celebrate National Chai Day! Get 20% off on all chai beverages. Show this link at checkout.',
             link: {
-              mode: 'reelo',
-              url: 'https://r.reelo.io/chai2025',
+              mode: 'biz365',
+              url: 'https://biz365.ai/c/chai2025',
             },
           },
           email: {
@@ -110,8 +110,8 @@ module.exports = {
           sms: {
             copy: 'BOGO Burgers! Buy one burger, get one free. Min $8.99 purchase. Show this link.',
             link: {
-              mode: 'reelo',
-              url: 'https://r.reelo.io/bogo2025',
+              mode: 'biz365',
+              url: 'https://biz365.ai/c/bogo2025',
             },
           },
           email: {
@@ -165,8 +165,8 @@ module.exports = {
           sms: {
             copy: 'Weekend Saver! Get 15% off on your weekend orders. Show this link at checkout.',
             link: {
-              mode: 'reelo',
-              url: 'https://r.reelo.io/weekend2025',
+              mode: 'biz365',
+              url: 'https://biz365.ai/c/weekend2025',
             },
           },
         },
@@ -216,8 +216,8 @@ module.exports = {
           sms: {
             copy: 'Save $5 on orders over $20! Show this link at checkout.',
             link: {
-              mode: 'reelo',
-              url: 'https://r.reelo.io/save52025',
+              mode: 'biz365',
+              url: 'https://biz365.ai/c/save52025',
             },
           },
           email: {
@@ -268,8 +268,8 @@ module.exports = {
           sms: {
             copy: 'Check out our new menu items! Fresh flavors waiting for you.',
             link: {
-              mode: 'reelo',
-              url: 'https://r.reelo.io/newmenu2025',
+              mode: 'biz365',
+              url: 'https://biz365.ai/c/newmenu2025',
             },
           },
           email: {

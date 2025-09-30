@@ -90,7 +90,7 @@ export interface CampaignAttributes {
     sms?: {
       copy: string;
       link: {
-        mode: 'reelo' | 'custom';
+        mode: 'biz365' | 'custom';
         url: string;
       };
     };
@@ -101,7 +101,7 @@ export interface CampaignAttributes {
     whatsapp?: {
       copy: string;
       link: {
-        mode: 'reelo' | 'custom';
+        mode: 'biz365' | 'custom';
         url: string;
       };
     };
@@ -213,7 +213,7 @@ export interface CampaignCreationAttributes {
     sms?: {
       copy: string;
       link: {
-        mode: 'reelo' | 'custom';
+        mode: 'biz365' | 'custom';
         url: string;
       };
     };
@@ -224,7 +224,7 @@ export interface CampaignCreationAttributes {
     whatsapp?: {
       copy: string;
       link: {
-        mode: 'reelo' | 'custom';
+        mode: 'biz365' | 'custom';
         url: string;
       };
     };
