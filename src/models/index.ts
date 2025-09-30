@@ -7,6 +7,9 @@ import { initCampaignTemplate } from './CampaignTemplate';
 import { initCustomerSegment } from './CustomerSegment';
 import { initOrganization } from './Organization';
 import { initAdminCampaignManagement } from './AdminCampaignManagement';
+import Feedback from './Feedback';
+import FeedbackTemplate from './FeedbackTemplate';
+import Review from './Review';
 
 // Initialize all models
 export const initializeModels = (sequelize: Sequelize) => {
@@ -28,6 +31,9 @@ export const initializeModels = (sequelize: Sequelize) => {
   (global as any).CustomerSegment = CustomerSegmentModel;
   (global as any).Organization = OrganizationModel;
   (global as any).AdminCampaignManagement = AdminCampaignManagementModel;
+  (global as any).Feedback = Feedback;
+  (global as any).FeedbackTemplate = FeedbackTemplate;
+  (global as any).Review = Review;
 
   // Define associations
   UserCreditsModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
@@ -49,6 +55,9 @@ export const initializeModels = (sequelize: Sequelize) => {
     CustomerSegment: CustomerSegmentModel,
     Organization: OrganizationModel,
     AdminCampaignManagement: AdminCampaignManagementModel,
+    Feedback,
+    FeedbackTemplate,
+    Review,
   };
 };
 
@@ -61,3 +70,6 @@ export type { CampaignTemplateAttributes, CampaignTemplateCreationAttributes } f
 export type { CustomerSegmentAttributes, CustomerSegmentCreationAttributes } from './CustomerSegment';
 export type { OrganizationAttributes, OrganizationCreationAttributes } from './Organization';
 export type { AdminCampaignManagementAttributes, AdminCampaignManagementCreationAttributes } from './AdminCampaignManagement';
+export type { FeedbackAttributes, FeedbackCreationAttributes } from './Feedback';
+export type { FeedbackTemplateAttributes, FeedbackTemplateCreationAttributes } from './FeedbackTemplate';
+export type { ReviewAttributes, ReviewCreationAttributes } from './Review';

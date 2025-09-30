@@ -14,6 +14,8 @@ import campaignPerformanceRoutes from './routes/campaignPerformanceRoutes';
 import segmentsRoutes from './routes/segments';
 import eventsRoutes from './routes/events';
 import linksRoutes from './routes/links';
+import feedbackRoutes from './routes/feedback';
+import reviewRoutes from './routes/reviews';
 
 // Import services
 import RealtimeSyncService from './services/realtimeSyncService';
@@ -104,6 +106,8 @@ class App {
     this.app.use('/api/segments', segmentsRoutes);
     this.app.use('/api/events', eventsRoutes);
     this.app.use('/api/links', linksRoutes);
+    this.app.use('/api/feedback', feedbackRoutes);
+    this.app.use('/api/reviews', reviewRoutes);
 
     // Root endpoint
     this.app.get('/', (req, res) => {
@@ -118,7 +122,9 @@ class App {
           plans: '/api/plans',
           segments: '/api/segments',
           events: '/api/events',
-          links: '/api/links'
+          links: '/api/links',
+          feedback: '/api/feedback',
+          reviews: '/api/reviews'
         }
       });
     });
