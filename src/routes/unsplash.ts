@@ -214,4 +214,47 @@ router.get('/status', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * GET /api/unsplash/suggest
+ * Get suggested images based on campaign title
+ * Automatically extracts keywords and returns relevant images
+ */
+router.get('/suggest', [
+  query('title').notEmpty().withMessage('Campaign title is required'),
+  query('count').optional().isInt({ min: 1, max: 30 }).withMessage('Count must be between 1 and 30')
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: errors.array()
+      });
+    }
+
+    const { title, count = 12 } = req.query;
+    const photos = await unsplashService.getSuggestedImages(
+      title as string,
+      parseInt(count as string)
+    );
+
+    res.json({
+      success: true,
+      data: {
+        title: title as string,
+        count: photos.length,
+        photos
+      },
+      message: `Found ${photos.length} suggested images for "${title}"`
+    });
+  } catch (error) {
+    console.error('Error getting suggested images:', error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Failed to get suggested images'
+    });
+  }
+});
+
 export default router;

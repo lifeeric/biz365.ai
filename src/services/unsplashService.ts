@@ -291,6 +291,93 @@ class UnsplashService {
   }
 
   /**
+   * Get suggested images based on campaign title
+   * Automatically extracts keywords from title and searches for relevant images
+   */
+  async getSuggestedImages(campaignTitle: string, count: number = 12): Promise<UnsplashPhoto[]> {
+    if (!this.apiKey) {
+      throw new Error('Unsplash API key not configured');
+    }
+
+    try {
+      // Extract keywords from campaign title
+      const keywords = this.extractKeywords(campaignTitle);
+      
+      // Try to get images for each keyword
+      let allPhotos: UnsplashPhoto[] = [];
+      
+      for (const keyword of keywords) {
+        try {
+          const result = await this.searchPhotos(keyword, 1, Math.ceil(count / keywords.length));
+          allPhotos = allPhotos.concat(result.results);
+          
+          // If we have enough photos, break
+          if (allPhotos.length >= count) {
+            break;
+          }
+        } catch (error) {
+          console.warn(`Failed to search for keyword: ${keyword}`, error);
+          continue;
+        }
+      }
+      
+      // If no photos found with keywords, try the full title
+      if (allPhotos.length === 0) {
+        const result = await this.searchPhotos(campaignTitle, 1, count);
+        allPhotos = result.results;
+      }
+      
+      // Remove duplicates and limit to requested count
+      const uniquePhotos = this.removeDuplicates(allPhotos);
+      return uniquePhotos.slice(0, count);
+    } catch (error) {
+      console.error('Error getting suggested images:', error);
+      throw new Error('Failed to get suggested images');
+    }
+  }
+
+  /**
+   * Extract meaningful keywords from campaign title
+   */
+  private extractKeywords(title: string): string[] {
+    // Remove common words (stop words)
+    const stopWords = ['a', 'an', 'the', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'is', 'are', 'was', 'were', 'be', 'been', 'get', 'have', 'has', 'had'];
+    
+    // Clean and split title
+    const words = title
+      .toLowerCase()
+      .replace(/[^\w\s]/g, ' ') // Remove special characters
+      .split(/\s+/)
+      .filter(word => word.length > 2 && !stopWords.includes(word));
+    
+    // Get unique words
+    const uniqueWords = [...new Set(words)];
+    
+    // Prioritize certain keywords
+    const priorityKeywords = ['sale', 'discount', 'offer', 'deal', 'special', 'new', 'free', 'buy', 'save', 'limited', 'exclusive', 'food', 'drink', 'coffee', 'tea', 'restaurant', 'shopping', 'fashion', 'beauty', 'health', 'fitness', 'travel', 'holiday', 'weekend', 'summer', 'winter', 'spring', 'fall'];
+    
+    const priority = uniqueWords.filter(word => priorityKeywords.includes(word));
+    const regular = uniqueWords.filter(word => !priorityKeywords.includes(word));
+    
+    // Return priority keywords first, then regular ones
+    return [...priority, ...regular].slice(0, 5); // Limit to 5 keywords max
+  }
+
+  /**
+   * Remove duplicate photos by ID
+   */
+  private removeDuplicates(photos: UnsplashPhoto[]): UnsplashPhoto[] {
+    const seen = new Set<string>();
+    return photos.filter(photo => {
+      if (seen.has(photo.id)) {
+        return false;
+      }
+      seen.add(photo.id);
+      return true;
+    });
+  }
+
+  /**
    * Check if Unsplash API is configured
    */
   isConfigured(): boolean {
