@@ -33,12 +33,15 @@ ADD COLUMN IF NOT EXISTS country VARCHAR(2),
 ADD COLUMN IF NOT EXISTS company_name VARCHAR(255),
 ADD COLUMN IF NOT EXISTS title VARCHAR(100),
 ADD COLUMN IF NOT EXISTS industry VARCHAR(100),
-ADD COLUMN IF NOT EXISTS source VARCHAR(50) DEFAULT 'Manual' CHECK (source IN ('Manual', 'CSV Import', 'POS', 'Referral', 'Website')),ADD COLUMN IF NOT EXISTS segment VARCHAR(50) CHECK (segment IN ('VIP', 'Loyal', 'Cannot Lose', 'Promising', 'Need Attention', 'About to Sleep', 'At Risk', 'Lost', 'New', 'Potential Loyalist')),
+ADD COLUMN IF NOT EXISTS source VARCHAR(50) DEFAULT 'Manual' CHECK (source IN ('Manual', 'CSV Import', 'POS', 'Referral', 'Website')),
+ADD COLUMN IF NOT EXISTS segment VARCHAR(50) CHECK (segment IN ('VIP', 'Loyal', 'Cannot Lose', 'Promising', 'Need Attention', 'About to Sleep', 'At Risk', 'Lost', 'New', 'Potential Loyalist')),
 ADD COLUMN IF NOT EXISTS last_order_at TIMESTAMP WITH TIME ZONE,
 ADD COLUMN IF NOT EXISTS order_count INTEGER DEFAULT 0,
 ADD COLUMN IF NOT EXISTS lifetime_value DECIMAL(12,2) DEFAULT 0,
 ADD COLUMN IF NOT EXISTS aov DECIMAL(10,2) DEFAULT 0,
-ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE;
+ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE,
+ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
 
 -- Rename existing columns to match new schema (smart IF-ELSE logic)
 DO $$
@@ -144,23 +147,54 @@ CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_activity_date ON customer_life
 CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_customer_activity_date ON customer_lifecycle(customer_id, activity_date);
 CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_org_activity_date ON customer_lifecycle(organization_id, activity_date);
 
--- Create indexes for enhanced customers table
-CREATE INDEX IF NOT EXISTS idx_customers_mobile_number ON customers(mobile_number);
-CREATE INDEX IF NOT EXISTS idx_customers_whatsapp_number ON customers(whatsapp_number);
-CREATE INDEX IF NOT EXISTS idx_customers_segment ON customers(segment);
-CREATE INDEX IF NOT EXISTS idx_customers_source ON customers(source);
-CREATE INDEX IF NOT EXISTS idx_customers_is_blocked ON customers(is_blocked);
-CREATE INDEX IF NOT EXISTS idx_customers_last_order_at ON customers(last_order_at);
-CREATE INDEX IF NOT EXISTS idx_customers_created_at ON customers(created_at);
+-- Create indexes for enhanced customers table (only if columns exist)
+DO $$
+BEGIN
+    -- Create indexes only if columns exist
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'mobile_number') THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_mobile_number ON customers(mobile_number);
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'whatsapp_number') THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_whatsapp_number ON customers(whatsapp_number);
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'segment') THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_segment ON customers(segment);
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'source') THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_source ON customers(source);
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'is_blocked') THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_is_blocked ON customers(is_blocked);
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_order_at') THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_last_order_at ON customers(last_order_at);
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'created_at') THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_created_at ON customers(created_at);
+    END IF;
+END $$;
 
--- Create unique constraints for email and mobile number per organization
-CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_org_email_unique 
-ON customers(organization_id, email) 
-WHERE email IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_org_mobile_unique 
-ON customers(organization_id, mobile_number) 
-WHERE mobile_number IS NOT NULL;
+-- Create unique constraints for email and mobile number per organization (only if columns exist)
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'email') THEN
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_org_email_unique 
+        ON customers(organization_id, email) 
+        WHERE email IS NOT NULL;
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'mobile_number') THEN
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_org_mobile_unique 
+        ON customers(organization_id, mobile_number) 
+        WHERE mobile_number IS NOT NULL;
+    END IF;
+END $$;
 
 -- Create function to update updated_at timestamp
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -171,7 +205,17 @@ BEGIN
 END;
 $$ language 'plpgsql';
 
--- Create triggers for updated_at
+-- Create triggers for updated_at (only if columns exist)
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'updated_at') THEN
+        DROP TRIGGER IF EXISTS update_customers_updated_at ON customers;
+        CREATE TRIGGER update_customers_updated_at 
+            BEFORE UPDATE ON customers 
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+END $$;
+
 CREATE TRIGGER update_customer_lifecycle_updated_at 
     BEFORE UPDATE ON customer_lifecycle 
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
@@ -184,25 +228,94 @@ COMMENT ON COLUMN customer_lifecycle.title IS 'Activity title';
 COMMENT ON COLUMN customer_lifecycle.description IS 'Activity description';
 COMMENT ON COLUMN customer_lifecycle.metadata IS 'Activity-specific metadata as JSON';
 
-COMMENT ON COLUMN customers.mobile_number IS 'Mobile number in E.164 format';
-COMMENT ON COLUMN customers.whatsapp_number IS 'WhatsApp number in E.164 format (if different from mobile)';
-COMMENT ON COLUMN customers.preferred_contact_method IS 'Preferred contact method: WhatsApp or Email';
-COMMENT ON COLUMN customers.date_of_birth IS 'Date of birth';
-COMMENT ON COLUMN customers.anniversary_date IS 'Anniversary date';
-COMMENT ON COLUMN customers.special_dates IS 'Special dates array with labels as JSON';
-COMMENT ON COLUMN customers.address_line1 IS 'Address line 1';
-COMMENT ON COLUMN customers.address_line2 IS 'Address line 2 (optional)';
-COMMENT ON COLUMN customers.city IS 'City';
-COMMENT ON COLUMN customers.state IS 'State/Province';
-COMMENT ON COLUMN customers.zip IS 'ZIP/Postal code';
-COMMENT ON COLUMN customers.country IS 'Country code (ISO 3166-1 alpha-2)';
-COMMENT ON COLUMN customers.company_name IS 'Company name';
-COMMENT ON COLUMN customers.title IS 'Job title';
-COMMENT ON COLUMN customers.industry IS 'Industry';
-COMMENT ON COLUMN customers.source IS 'Customer source: Manual, CSV Import, POS, Referral, Website';
-COMMENT ON COLUMN customers.segment IS 'Customer segment: VIP, Loyal, Cannot Lose, Promising, Need Attention, About to Sleep, At Risk, Lost, New, Potential Loyalist';
-COMMENT ON COLUMN customers.last_order_at IS 'Date of last order';
-COMMENT ON COLUMN customers.order_count IS 'Total number of orders';
-COMMENT ON COLUMN customers.lifetime_value IS 'Lifetime value';
-COMMENT ON COLUMN customers.aov IS 'Average order value';
-COMMENT ON COLUMN customers.is_blocked IS 'Blocks all outbound communications for this vendor';
+-- Add comments for customers table columns (only if they exist)
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'mobile_number') THEN
+        COMMENT ON COLUMN customers.mobile_number IS 'Mobile number in E.164 format';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'whatsapp_number') THEN
+        COMMENT ON COLUMN customers.whatsapp_number IS 'WhatsApp number in E.164 format (if different from mobile)';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'preferred_contact_method') THEN
+        COMMENT ON COLUMN customers.preferred_contact_method IS 'Preferred contact method: WhatsApp or Email';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'date_of_birth') THEN
+        COMMENT ON COLUMN customers.date_of_birth IS 'Date of birth';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'anniversary_date') THEN
+        COMMENT ON COLUMN customers.anniversary_date IS 'Anniversary date';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'special_dates') THEN
+        COMMENT ON COLUMN customers.special_dates IS 'Special dates array with labels as JSON';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'address_line1') THEN
+        COMMENT ON COLUMN customers.address_line1 IS 'Address line 1';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'address_line2') THEN
+        COMMENT ON COLUMN customers.address_line2 IS 'Address line 2 (optional)';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'city') THEN
+        COMMENT ON COLUMN customers.city IS 'City';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'state') THEN
+        COMMENT ON COLUMN customers.state IS 'State/Province';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'zip') THEN
+        COMMENT ON COLUMN customers.zip IS 'ZIP/Postal code';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'country') THEN
+        COMMENT ON COLUMN customers.country IS 'Country code (ISO 3166-1 alpha-2)';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'company_name') THEN
+        COMMENT ON COLUMN customers.company_name IS 'Company name';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'title') THEN
+        COMMENT ON COLUMN customers.title IS 'Job title';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'industry') THEN
+        COMMENT ON COLUMN customers.industry IS 'Industry';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'source') THEN
+        COMMENT ON COLUMN customers.source IS 'Customer source: Manual, CSV Import, POS, Referral, Website';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'segment') THEN
+        COMMENT ON COLUMN customers.segment IS 'Customer segment: VIP, Loyal, Cannot Lose, Promising, Need Attention, About to Sleep, At Risk, Lost, New, Potential Loyalist';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'last_order_at') THEN
+        COMMENT ON COLUMN customers.last_order_at IS 'Date of last order';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'order_count') THEN
+        COMMENT ON COLUMN customers.order_count IS 'Total number of orders';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'lifetime_value') THEN
+        COMMENT ON COLUMN customers.lifetime_value IS 'Lifetime value';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'aov') THEN
+        COMMENT ON COLUMN customers.aov IS 'Average order value';
+    END IF;
+    
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'is_blocked') THEN
+        COMMENT ON COLUMN customers.is_blocked IS 'Blocks all outbound communications for this vendor';
+    END IF;
+END $$;
