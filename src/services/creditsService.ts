@@ -146,9 +146,9 @@ export class CreditsService {
       }
 
       const availability = {
-        sms: requiredCredits.sms ? credits.smsCredits - credits.smsUsed >= requiredCredits.sms : true,
-        email: requiredCredits.email ? credits.emailCredits - credits.emailUsed >= requiredCredits.email : true,
-        whatsapp: requiredCredits.whatsapp ? credits.whatsappCredits - credits.whatsappUsed >= requiredCredits.whatsapp : true
+        sms: requiredCredits.sms ? credits.smsCredits - (credits.smsUsed || 0) >= requiredCredits.sms : true,
+        email: requiredCredits.email ? credits.emailCredits - (credits.emailUsed || 0) >= requiredCredits.email : true,
+        whatsapp: requiredCredits.whatsapp ? credits.whatsappCredits - (credits.whatsappUsed || 0) >= requiredCredits.whatsapp : true
       };
 
       const available = availability.sms && availability.email && availability.whatsapp;
@@ -158,9 +158,9 @@ export class CreditsService {
         details: {
           required: requiredCredits,
           available: {
-            sms: credits.smsCredits - credits.smsUsed,
-            email: credits.emailCredits - credits.emailUsed,
-            whatsapp: credits.whatsappCredits - credits.whatsappUsed
+            sms: credits.smsCredits - (credits.smsUsed || 0),
+            email: credits.emailCredits - (credits.emailUsed || 0),
+            whatsapp: credits.whatsappCredits - (credits.whatsappUsed || 0)
           },
           usage: {
             sms: credits.smsUsed,
@@ -198,9 +198,9 @@ export class CreditsService {
       }
 
       // Update used credits
-      const newSmsUsed = credits.smsUsed + (creditsToDeduct.sms || 0);
-      const newEmailUsed = credits.emailUsed + (creditsToDeduct.email || 0);
-      const newWhatsappUsed = credits.whatsappUsed + (creditsToDeduct.whatsapp || 0);
+      const newSmsUsed = ((credits as any).smsUsed || 0) + (creditsToDeduct.sms || 0);
+      const newEmailUsed = ((credits as any).emailUsed || 0) + (creditsToDeduct.email || 0);
+      const newWhatsappUsed = ((credits as any).whatsappUsed || 0) + (creditsToDeduct.whatsapp || 0);
 
       await credits.update({
         smsUsed: newSmsUsed,
@@ -249,9 +249,9 @@ export class CreditsService {
       }
 
       // Update used credits (subtract refunded amount)
-      const newSmsUsed = Math.max(0, credits.smsUsed - (creditsToRefund.sms || 0));
-      const newEmailUsed = Math.max(0, credits.emailUsed - (creditsToRefund.email || 0));
-      const newWhatsappUsed = Math.max(0, credits.whatsappUsed - (creditsToRefund.whatsapp || 0));
+      const newSmsUsed = Math.max(0, ((credits as any).smsUsed || 0) - (creditsToRefund.sms || 0));
+      const newEmailUsed = Math.max(0, ((credits as any).emailUsed || 0) - (creditsToRefund.email || 0));
+      const newWhatsappUsed = Math.max(0, ((credits as any).whatsappUsed || 0) - (creditsToRefund.whatsapp || 0));
 
       await credits.update({
         smsUsed: newSmsUsed,
@@ -299,7 +299,7 @@ export class CreditsService {
 
   // Calculate credits for campaign
   calculateCampaignCredits(campaignData: any): { sms?: number; email?: number; whatsapp?: number } {
-    const credits = {};
+    const credits: any = {};
 
     if (campaignData.channels) {
       campaignData.channels.forEach((channel: CreditChannel) => {
@@ -385,7 +385,7 @@ export class CreditsService {
         order: [['createdAt', 'DESC']]
       });
 
-      return transactions.map(transaction => transaction.toJSON());
+      return transactions.map((transaction: any) => transaction.toJSON());
     } catch (error) {
       console.error('Error getting transaction history:', error);
       throw new Error('Failed to get transaction history');
@@ -409,22 +409,22 @@ export class CreditsService {
           total: credits.smsCredits + credits.emailCredits + credits.whatsappCredits
         },
         usage: {
-          sms: credits.smsUsed,
-          email: credits.emailUsed,
-          whatsapp: credits.whatsappUsed,
-          total: credits.smsUsed + credits.emailUsed + credits.whatsappUsed
+          sms: (credits as any).smsUsed || 0,
+          email: (credits as any).emailUsed || 0,
+          whatsapp: (credits as any).whatsappUsed || 0,
+          total: ((credits as any).smsUsed || 0) + ((credits as any).emailUsed || 0) + ((credits as any).whatsappUsed || 0)
         },
         available: {
-          sms: credits.smsCredits - credits.smsUsed,
-          email: credits.emailCredits - credits.emailUsed,
-          whatsapp: credits.whatsappCredits - credits.whatsappUsed,
-          total: (credits.smsCredits - credits.smsUsed) + (credits.emailCredits - credits.emailUsed) + (credits.whatsappCredits - credits.whatsappUsed)
+          sms: credits.smsCredits - ((credits as any).smsUsed || 0),
+          email: credits.emailCredits - ((credits as any).emailUsed || 0),
+          whatsapp: credits.whatsappCredits - ((credits as any).whatsappUsed || 0),
+          total: (credits.smsCredits - ((credits as any).smsUsed || 0)) + (credits.emailCredits - ((credits as any).emailUsed || 0)) + (credits.whatsappCredits - ((credits as any).whatsappUsed || 0))
         },
         transactions: {
-          sms: credits.totalSmsTransactions,
-          email: credits.totalEmailTransactions,
-          whatsapp: credits.totalWhatsappTransactions,
-          total: credits.totalSmsTransactions + credits.totalEmailTransactions + credits.totalWhatsappTransactions
+          sms: (credits as any).totalSmsTransactions || 0,
+          email: (credits as any).totalEmailTransactions || 0,
+          whatsapp: (credits as any).totalWhatsappTransactions || 0,
+          total: ((credits as any).totalSmsTransactions || 0) + ((credits as any).totalEmailTransactions || 0) + ((credits as any).totalWhatsappTransactions || 0)
         }
       };
 

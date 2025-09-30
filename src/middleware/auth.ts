@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { JWTService, JWTPayload, AuthenticatedUser, DatabaseUser } from '../lib/jwt';
 import { clearAuthCookie } from '../utils/cookies';
 import { pool } from '../db/database';
+import { AuthenticatedRequest } from '../types/auth';
 
 /**
  * Enhanced authentication middleware that validates JWT AND user existence in database
@@ -73,18 +74,12 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
     }
 
     // Add user data to request with compatibility properties
-    (req as any).user = {
+    const authenticatedUser: AuthenticatedUser = {
       ...payload,
       dbUser: user as DatabaseUser, // Include fresh user data from DB
-      // Add compatibility properties for new campaign system
-      id: payload.userId,
-      organizationId: payload.orgId,
-      isAdmin: payload.role === 'admin' || payload.role === 'super_admin'
-    } as AuthenticatedUser & {
-      id: string;
-      organizationId: string;
-      isAdmin: boolean;
     };
+    
+    (req as AuthenticatedRequest).user = authenticatedUser;
 
     next();
   } catch (error) {
@@ -121,7 +116,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
       `, [payload.userId]);
 
       if (userResult.rows.length > 0 && userResult.rows[0].is_active) {
-        (req as any).user = {
+        (req as AuthenticatedRequest).user = {
           ...payload,
           dbUser: userResult.rows[0] as DatabaseUser
         } as AuthenticatedUser;

@@ -18,6 +18,9 @@ export interface CampaignEventAttributes {
   isRecurring: boolean;
   recurringPattern?: string;
   isWhatsAppEnabled: boolean;
+  eventName?: string;
+  eventType?: string;
+  templates?: any[];
   metadata?: Record<string, any>;
   createdAt: Date;
   updatedAt: Date;

@@ -1,11 +1,11 @@
 import { Router, Request, Response } from 'express';
-import { authenticate } from '../middleware/auth';
+import { authenticateToken as authenticate } from '../middleware/auth';
 import { AuthenticatedRequest } from '../types/auth';
 
 const router = Router();
 
 // Get user's current plan
-router.get('/current', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/current', authenticate, async (req: Request, res: Response) => {
   try {
     // TODO: Implement plan retrieval logic
     res.json({
@@ -20,7 +20,7 @@ router.get('/current', authenticate, async (req: AuthenticatedRequest, res: Resp
 });
 
 // Get available plans
-router.get('/available', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/available', authenticate, async (req: Request, res: Response) => {
   try {
     // TODO: Implement available plans logic
     res.json([

@@ -24,6 +24,8 @@ export interface CampaignTemplateAttributes {
   content: Record<string, any>;
   isActive: boolean;
   isDefault: boolean;
+  templateName?: string;
+  templateType?: string;
   metadata?: Record<string, any>;
   createdAt: Date;
   updatedAt: Date;

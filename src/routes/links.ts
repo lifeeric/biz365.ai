@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth';
 import campaignLinkService from '../services/campaignLinkService';
+import { AuthenticatedRequest } from '../types/auth';
 
 const router = Router();
 

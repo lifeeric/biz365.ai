@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth';
 import customerSegmentationService from '../services/customerSegmentationService';
+import { AuthenticatedRequest } from '../types/auth';
 
 const router = Router();
 

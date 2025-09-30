@@ -93,7 +93,7 @@ export class CampaignLinkService {
       });
 
       // Update campaign with the link
-      await campaign.update({ campaignLink: fullUrl });
+      await (campaign as any).update({ campaignLink: fullUrl });
 
       return campaignLink.toJSON();
     } catch (error) {
@@ -251,7 +251,7 @@ export class CampaignLinkService {
         return;
       }
 
-      const performance = campaign.performance;
+      const performance = campaign.performance || { reach: 0, clicks: 0, conversions: 0, revenue: 0 };
       
       if (eventType === 'click') {
         performance.clicks = (performance.clicks || 0) + 1;
@@ -261,10 +261,10 @@ export class CampaignLinkService {
 
       // Recalculate CTR
       if (performance.reach > 0) {
-        performance.ctr = (performance.clicks / performance.reach) * 100;
+        (performance as any).ctr = (performance.clicks / performance.reach) * 100;
       }
 
-      await campaign.update({ performance });
+      await (campaign as any).update({ performance });
     } catch (error) {
       console.error('Error updating campaign performance:', error);
       // Don't throw error for performance update failures
@@ -395,7 +395,7 @@ export class CampaignLinkService {
       });
 
       return {
-        links: rows.map(link => link.toJSON()),
+        links: rows.map((link: any) => link as any),
         total: count
       };
     } catch (error) {

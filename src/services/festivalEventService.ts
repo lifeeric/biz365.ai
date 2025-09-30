@@ -247,8 +247,8 @@ export class FestivalEventService {
 
       // Combine and format events
       const allEvents = [
-        ...calendarEvents.map(event => this.calendarEventToCampaignEvent(event, organizationId)),
-        ...customEvents.map(event => event.toJSON())
+        ...calendarEvents.map((event: any) => this.calendarEventToCampaignEvent(event, organizationId)),
+        ...customEvents.map((event: any) => event.toJSON())
       ];
 
       // Sort by start date
@@ -300,8 +300,8 @@ export class FestivalEventService {
 
       // Combine and format events
       const allEvents = [
-        ...calendarEvents.map(event => this.calendarEventToCampaignEvent(event, organizationId)),
-        ...customEvents.map(event => event.toJSON())
+        ...calendarEvents.map((event: any) => this.calendarEventToCampaignEvent(event, organizationId)),
+        ...customEvents.map((event: any) => event.toJSON())
       ];
 
       // Sort by start date
@@ -346,7 +346,7 @@ export class FestivalEventService {
         order: [['templateType', 'ASC']]
       });
 
-      return templates.map(template => template.toJSON());
+      return templates.map((template: any) => template.toJSON());
     } catch (error) {
       console.error('Error getting event templates:', error);
       throw new Error('Failed to get event templates');
@@ -420,16 +420,14 @@ export class FestivalEventService {
     return {
       id: calendarEvent.id,
       organizationId,
-      eventName: calendarEvent.name,
-      eventDescription: calendarEvent.description,
-      eventType: calendarEvent.type as any,
+      name: calendarEvent.name,
+      description: calendarEvent.description,
+      eventType: calendarEvent.type,
       startDate,
       endDate,
-      isMultiDay: calendarEvent.duration > 1,
-      isActive: true,
+      status: 'ACTIVE' as any,
       isRecurring: calendarEvent.isRecurring,
-      createdBy: null,
-      isAdminCreated: false,
+      isWhatsAppEnabled: true,
       createdAt: new Date(),
       updatedAt: new Date()
     };
@@ -521,12 +519,12 @@ export class FestivalEventService {
       };
 
       // Calculate analytics
-      events.forEach(event => {
-        analytics.eventsByType[event.eventType] = (analytics.eventsByType[event.eventType] || 0) + 1;
+      events.forEach((event: any) => {
+        (analytics.eventsByType as any)[event.eventType] = ((analytics.eventsByType as any)[event.eventType] || 0) + 1;
       });
 
       // Calculate average templates per event
-      const totalTemplates = events.reduce((sum, event) => sum + (event.templates?.length || 0), 0);
+      const totalTemplates = events.reduce((sum, event) => sum + ((event as any).templates?.length || 0), 0);
       analytics.averageTemplatesPerEvent = events.length > 0 ? totalTemplates / events.length : 0;
 
       return analytics;
@@ -603,7 +601,7 @@ export class FestivalEventService {
         }]
       });
 
-      return events.map(event => event.toJSON());
+      return events.map((event: any) => event.toJSON());
     } catch (error) {
       console.error('Error searching events:', error);
       throw new Error('Failed to search events');

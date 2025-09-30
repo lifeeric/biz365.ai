@@ -34,6 +34,7 @@ export enum RedemptionType {
 export interface CampaignAttributes {
   id: string;
   organizationId: string;
+  userId?: string;
   name: string;
   description?: string;
   
@@ -131,7 +132,9 @@ export interface CampaignAttributes {
     clicks: number;
     conversions: number;
     revenue: number;
+    ctr?: number;
   };
+  
   
   // Scheduling
   scheduledAt?: Date;
@@ -139,25 +142,35 @@ export interface CampaignAttributes {
   // Audit fields
   createdAt: Date;
   updatedAt: Date;
+  
+  // Sequelize model methods
+  update?(values: Partial<CampaignAttributes>): Promise<void>;
+  destroy?(): Promise<void>;
+  toJSON?(): CampaignAttributes;
 }
 
 // Interface for campaign query parameters
 export interface CampaignQueryParams {
   organizationId?: string;
+  userId?: string;
   status?: CampaignStatus;
   isTemplate?: boolean;
   templateCategory?: string;
   rewardType?: RewardType;
+  channels?: string[];
   search?: string;
   limit?: number;
   offset?: number;
   order?: string;
+  sortBy?: string;
+  sortOrder?: 'ASC' | 'DESC';
 }
 
 // Interface for campaign creation (optional fields)
 export interface CampaignCreationAttributes {
   id?: string;
   organizationId: string;
+  userId?: string;
   name: string;
   description?: string;
   channels: {

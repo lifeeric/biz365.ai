@@ -149,7 +149,7 @@ export class CustomerSegmentationService {
         order: [['segmentName', 'ASC']]
       });
 
-      return segments.map(segment => segment.toJSON());
+      return segments.map((segment: any) => segment.toJSON());
     } catch (error) {
       console.error('Error getting segments:', error);
       throw new Error('Failed to get customer segments');
@@ -165,7 +165,7 @@ export class CustomerSegmentationService {
 
       // If segments already exist, return them
       if (existingSegments.length > 0) {
-        return existingSegments.map(segment => segment.toJSON());
+        return existingSegments.map((segment: any) => segment.toJSON());
       }
 
       // Create default segments
@@ -173,7 +173,7 @@ export class CustomerSegmentationService {
         this.DEFAULT_SEGMENTS.map(segmentData => 
           CustomerSegment.create({
             organizationId,
-            segmentId: segmentData.segmentId,
+            segmentId: (segmentData as any).segmentId,
             segmentName: segmentData.segmentName,
             description: segmentData.description,
             customerCount: segmentData.customerCount,
@@ -255,8 +255,8 @@ export class CustomerSegmentationService {
       const segments = await this.getSegments(organizationId);
       
       await Promise.all(
-        segments.map(segment => 
-          this.calculateSegmentCustomerCount(segment.segmentId, organizationId)
+        segments.map((segment: any) => 
+          this.calculateSegmentCustomerCount(segment.segmentId || segment.id, organizationId)
         )
       );
     } catch (error) {
@@ -358,15 +358,15 @@ export class CustomerSegmentationService {
         totalSegments: segments.length,
         totalCustomers,
         segments: segments.map(segment => ({
-          segmentId: segment.segmentId,
-          segmentName: segment.segmentName,
+      segmentId: (segment as any).segmentId || segment.id,
+      segmentName: (segment as any).segmentName || segment.name,
           customerCount: segment.customerCount,
           percentage: totalCustomers > 0 ? ((segment.customerCount / totalCustomers) * 100).toFixed(2) : 0
         })),
         distribution: {
-          highValue: segments.filter(s => ['vip', 'loyal', 'cant_lose'].includes(s.segmentId)).reduce((sum, s) => sum + s.customerCount, 0),
-          mediumValue: segments.filter(s => ['promising', 'potential_loyalist'].includes(s.segmentId)).reduce((sum, s) => sum + s.customerCount, 0),
-          lowValue: segments.filter(s => ['new', 'at_risk', 'need_attention', 'about_to_sleep', 'lost'].includes(s.segmentId)).reduce((sum, s) => sum + s.customerCount, 0)
+          highValue: segments.filter((s: any) => ['vip', 'loyal', 'cant_lose'].includes(s.segmentId || s.id)).reduce((sum, s) => sum + s.customerCount, 0),
+          mediumValue: segments.filter((s: any) => ['promising', 'potential_loyalist'].includes(s.segmentId || s.id)).reduce((sum, s) => sum + s.customerCount, 0),
+          lowValue: segments.filter((s: any) => ['new', 'at_risk', 'need_attention', 'about_to_sleep', 'lost'].includes(s.segmentId || s.id)).reduce((sum, s) => sum + s.customerCount, 0)
         }
       };
 
@@ -386,7 +386,7 @@ export class CustomerSegmentationService {
     try {
       // Check if segment ID already exists
       const existingSegment = await CustomerSegment.findOne({
-        where: { segmentId: segmentData.segmentId, organizationId }
+        where: { segmentId: (segmentData as any).segmentId, organizationId }
       });
 
       if (existingSegment) {
@@ -449,8 +449,8 @@ export class CustomerSegmentationService {
         totalSegments: segments.length,
         totalCustomers: segments.reduce((sum, s) => sum + s.customerCount, 0),
         segmentPerformance: segments.map(segment => ({
-          segmentId: segment.segmentId,
-          segmentName: segment.segmentName,
+      segmentId: (segment as any).segmentId || segment.id,
+      segmentName: (segment as any).segmentName || segment.name,
           customerCount: segment.customerCount,
           campaignReach: Math.floor(Math.random() * segment.customerCount),
           campaignClicks: Math.floor(Math.random() * 50),
@@ -462,7 +462,7 @@ export class CustomerSegmentationService {
           .sort((a, b) => b.customerCount - a.customerCount)
           .slice(0, 3)
           .map(s => ({
-            segmentId: s.segmentId,
+            segmentId: (s as any).segmentId || s.id,
             segmentName: s.segmentName,
             customerCount: s.customerCount
           }))

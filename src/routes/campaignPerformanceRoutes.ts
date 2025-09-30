@@ -1,11 +1,11 @@
 import { Router, Request, Response } from 'express';
-import { authenticate } from '../middleware/auth';
+import { authenticateToken as authenticate } from '../middleware/auth';
 import { AuthenticatedRequest } from '../types/auth';
 
 const router = Router();
 
 // Get campaign performance analytics
-router.get('/analytics', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/analytics', authenticate, async (req: Request, res: Response) => {
   try {
     const { campaignId, dateRange, platform, campaignType } = req.query;
     
@@ -30,7 +30,7 @@ router.get('/analytics', authenticate, async (req: AuthenticatedRequest, res: Re
 });
 
 // Get ongoing campaigns performance
-router.get('/ongoing', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/ongoing', authenticate, async (req: Request, res: Response) => {
   try {
     // TODO: Implement ongoing campaigns performance logic
     res.json([]);
@@ -41,7 +41,7 @@ router.get('/ongoing', authenticate, async (req: AuthenticatedRequest, res: Resp
 });
 
 // Get completed campaigns performance
-router.get('/completed', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/completed', authenticate, async (req: Request, res: Response) => {
   try {
     // TODO: Implement completed campaigns performance logic
     res.json([]);

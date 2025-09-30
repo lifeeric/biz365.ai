@@ -3,6 +3,7 @@ import { authenticateToken } from '../middleware/auth';
 import campaignService from '../services/campaignService';
 import { validateCampaignCreation, validateCampaignUpdate } from '../validators/campaignValidator';
 import { CampaignCreationAttributes, CampaignQueryParams } from '../models/Campaign';
+import { AuthenticatedRequest } from '../types/auth';
 
 const router = Router();
 

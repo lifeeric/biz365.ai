@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth';
 import adminCampaignService from '../services/adminCampaignService';
 import { isAdmin } from '../middleware/adminAuth';
+import { AuthenticatedRequest } from '../types/auth';
 
 const router = Router();
 

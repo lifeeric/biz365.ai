@@ -3,6 +3,8 @@ import { Model, DataTypes, Sequelize } from 'sequelize';
 export interface CustomerSegmentAttributes {
   id: string;
   organizationId?: string;
+  segmentId?: string;
+  segmentName?: string;
   name: string;
   description?: string;
   criteria: Record<string, any>;

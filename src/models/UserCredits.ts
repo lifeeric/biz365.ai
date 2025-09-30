@@ -8,6 +8,12 @@ export interface UserCreditsAttributes {
   emailCredits: number;
   whatsappCredits: number;
   totalCreditsUsed: number;
+  smsUsed?: number;
+  emailUsed?: number;
+  whatsappUsed?: number;
+  totalSmsTransactions?: number;
+  totalEmailTransactions?: number;
+  totalWhatsappTransactions?: number;
   createdAt: Date;
   updatedAt: Date;
 }
