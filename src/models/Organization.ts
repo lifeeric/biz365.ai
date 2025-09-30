@@ -95,7 +95,19 @@ export const initOrganization = (sequelize: Sequelize) => {
         type: DataTypes.JSONB,
         allowNull: true,
       },
-    },
+    
+
+            createdAt: {
+        type: DataTypes.DATE,
+        allowNull: false,
+        defaultValue: DataTypes.NOW,
+      },
+      updatedAt: {
+        type: DataTypes.DATE,
+        allowNull: false,
+        defaultValue: DataTypes.NOW,
+      },
+},
     {
       sequelize,
       tableName: 'organizations',

@@ -153,7 +153,9 @@ export class RealtimeSyncService {
     await this.redis.connect();
     
     // Subscribe to campaign updates
-    await this.redis.subscribe('campaign_updates', 'admin_updates', 'credit_updates');
+    await this.redis.subscribe(['campaign_updates', 'admin_updates', 'credit_updates'], (message, channel) => {
+      // Handle subscription messages
+    });
     
     this.redis.on('message', (channel, message) => {
       try {
@@ -196,7 +198,7 @@ export class RealtimeSyncService {
       };
 
       // Store event in Redis for persistence
-      await this.redis.lpush(`sync_events_${organizationId}`, JSON.stringify(syncEvent));
+      await this.redis.lPush(`sync_events_${organizationId}`, JSON.stringify(syncEvent));
       await this.redis.expire(`sync_events_${organizationId}`, 86400); // 24 hours
 
       // Broadcast to organization
@@ -328,13 +330,13 @@ export class RealtimeSyncService {
   private verifyToken(token: string): boolean {
     // Simplified token verification
     // In real app, verify JWT token
-    return token && token.length > 10;
+    return Boolean(token && token.length > 10);
   }
 
   // Get sync events for organization
   async getSyncEvents(organizationId: string, limit: number = 50): Promise<SyncEvent[]> {
     try {
-      const events = await this.redis.lrange(`sync_events_${organizationId}`, 0, limit - 1);
+      const events = await this.redis.lRange(`sync_events_${organizationId}`, 0, limit - 1);
       return events.map(event => JSON.parse(event));
     } catch (error) {
       console.error('Error getting sync events:', error);
@@ -361,7 +363,7 @@ export class RealtimeSyncService {
     return {
       connectedUsers: this.userSessions.size,
       connectedAdmins: this.adminSessions.size,
-      isRedisConnected: this.redis.status === 'ready',
+      isRedisConnected: this.redis.isReady,
       uptime: process.uptime()
     };
   }

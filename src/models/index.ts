@@ -1,12 +1,12 @@
 import { Sequelize } from 'sequelize';
-import { initUserCredits, UserCredits } from './UserCredits';
-import { initCreditTransaction, CreditTransaction } from './CreditTransaction';
-import { initCampaignLink, CampaignLink } from './CampaignLink';
-import { initCampaignEvent, CampaignEvent } from './CampaignEvent';
-import { initCampaignTemplate, CampaignTemplate } from './CampaignTemplate';
-import { initCustomerSegment, CustomerSegment } from './CustomerSegment';
-import { initOrganization, Organization } from './Organization';
-import { initAdminCampaignManagement, AdminCampaignManagement } from './AdminCampaignManagement';
+import { initUserCredits } from './UserCredits';
+import { initCreditTransaction } from './CreditTransaction';
+import { initCampaignLink } from './CampaignLink';
+import { initCampaignEvent } from './CampaignEvent';
+import { initCampaignTemplate } from './CampaignTemplate';
+import { initCustomerSegment } from './CustomerSegment';
+import { initOrganization } from './Organization';
+import { initAdminCampaignManagement } from './AdminCampaignManagement';
 
 // Initialize all models
 export const initializeModels = (sequelize: Sequelize) => {
@@ -43,13 +43,11 @@ export const initializeModels = (sequelize: Sequelize) => {
 };
 
 // Export all models
-export {
-  UserCredits,
-  CreditTransaction,
-  CampaignLink,
-  CampaignEvent,
-  CampaignTemplate,
-  CustomerSegment,
-  Organization,
-  AdminCampaignManagement,
-};
+export type { UserCreditsAttributes, UserCreditsCreationAttributes } from './UserCredits';
+export type { CreditTransactionAttributes, CreditTransactionCreationAttributes } from './CreditTransaction';
+export type { CampaignLinkAttributes, CampaignLinkCreationAttributes } from './CampaignLink';
+export type { CampaignEventAttributes, CampaignEventCreationAttributes } from './CampaignEvent';
+export type { CampaignTemplateAttributes, CampaignTemplateCreationAttributes } from './CampaignTemplate';
+export type { CustomerSegmentAttributes, CustomerSegmentCreationAttributes } from './CustomerSegment';
+export type { OrganizationAttributes, OrganizationCreationAttributes } from './Organization';
+export type { AdminCampaignManagementAttributes, AdminCampaignManagementCreationAttributes } from './AdminCampaignManagement';
