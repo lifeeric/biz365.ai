@@ -21,6 +21,7 @@ import realTimeDataRoutes from './routes/realTimeData';
 import customerInsightsRoutes from './routes/customerInsights';
 import aovFrequencyRoutes from './routes/aovFrequency';
 import customerRoutes from './routes/customers';
+import enhancedCreditsRoutes from './routes/credits';
 
 // Import services
 import RealtimeSyncService from './services/realtimeSyncService';
@@ -118,6 +119,7 @@ class App {
     this.app.use('/api/customer-insights', customerInsightsRoutes);
     this.app.use('/api/aov-frequency', aovFrequencyRoutes);
     this.app.use('/api/customers', customerRoutes);
+    this.app.use('/api/credits', enhancedCreditsRoutes);
 
     // Root endpoint
     this.app.get('/', (req, res) => {
@@ -128,7 +130,6 @@ class App {
         endpoints: {
           campaigns: '/api/campaigns',
           admin: '/api/admin',
-          credits: '/api/credits',
           plans: '/api/plans',
           segments: '/api/segments',
           events: '/api/events',
@@ -139,7 +140,8 @@ class App {
           realTime: '/api/real-time',
           customerInsights: '/api/customer-insights',
           aovFrequency: '/api/aov-frequency',
-          customers: '/api/customers'
+          customers: '/api/customers',
+          credits: '/api/credits'
         }
       });
     });
