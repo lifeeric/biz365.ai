@@ -3,6 +3,7 @@ import { authenticateToken } from '../middleware/auth';
 import adminCampaignService from '../services/adminCampaignService';
 import { isAdmin } from '../middleware/adminAuth';
 import { AuthenticatedRequest } from '../types/auth';
+import { body, validationResult } from 'express-validator';
 
 const router = Router();
 
@@ -382,6 +383,236 @@ router.get('/user-engagement', async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: 'Failed to get user engagement metrics'
+    });
+  }
+});
+
+// =====================================================
+// ADMIN CALENDAR ENDPOINTS (Instruction No. 26)
+// =====================================================
+
+// GET /api/admin/calendar/events - Get calendar events for admin calendar view
+router.get('/calendar/events', async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { startDate, endDate, year, month } = req.query;
+
+    if (!organizationId) {
+      return res.status(401).json({
+        success: false,
+        error: 'Organization ID required'
+      });
+    }
+
+    // Get events for calendar view (3 months ahead from current date)
+    const events = await adminCampaignService.getCalendarEvents(
+      organizationId,
+      startDate as string,
+      endDate as string,
+      year as string,
+      month as string
+    );
+
+    res.json({
+      success: true,
+      data: events
+    });
+  } catch (error) {
+    console.error('Error in GET /api/admin/calendar/events:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to get calendar events'
+    });
+  }
+});
+
+// POST /api/admin/calendar/events/single-day - Create single-day event
+router.post('/calendar/events/single-day', [
+  body('eventName').notEmpty().withMessage('Event name is required'),
+  body('eventTitle').notEmpty().withMessage('Event title is required'),
+  body('description').notEmpty().withMessage('Description is required'),
+  body('eventDate').isISO8601().withMessage('Valid event date is required'),
+  body('eventType').isIn(['festival', 'custom', 'weekly']).withMessage('Valid event type is required'),
+  body('bannerImage').optional().isObject().withMessage('Banner image must be an object')
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Validation failed',
+        details: errors.array()
+      });
+    }
+
+    const adminUserId = req.user?.userId;
+    const organizationId = req.user?.orgId;
+
+    if (!adminUserId || !organizationId) {
+      return res.status(401).json({
+        success: false,
+        error: 'Admin authentication required'
+      });
+    }
+
+    const { eventName, eventTitle, description, eventDate, eventType, bannerImage } = req.body;
+
+    // Validate date is today or future (within 3 months)
+    const selectedDate = new Date(eventDate);
+    const today = new Date();
+    const threeMonthsFromNow = new Date();
+    threeMonthsFromNow.setMonth(today.getMonth() + 3);
+
+    if (selectedDate < today) {
+      return res.status(400).json({
+        success: false,
+        error: 'Event date must be today or a future date'
+      });
+    }
+
+    if (selectedDate > threeMonthsFromNow) {
+      return res.status(400).json({
+        success: false,
+        error: 'Event date cannot be more than 3 months in the future'
+      });
+    }
+
+    const eventData = {
+      organizationId,
+      eventName,
+      eventType,
+      startDate: selectedDate,
+      endDate: selectedDate, // Single day event
+      description,
+      bannerImage,
+      createdBy: adminUserId,
+      isActive: true
+    };
+
+    const event = await adminCampaignService.createEvent(eventData, adminUserId);
+
+    res.status(201).json({
+      success: true,
+      data: event,
+      message: 'Single-day event created successfully'
+    });
+  } catch (error) {
+    console.error('Error in POST /api/admin/calendar/events/single-day:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to create single-day event'
+    });
+  }
+});
+
+// POST /api/admin/calendar/events/long-event - Create long event (multi-day)
+router.post('/calendar/events/long-event', [
+  body('eventName').notEmpty().withMessage('Event name is required'),
+  body('eventTitle').notEmpty().withMessage('Event title is required'),
+  body('description').notEmpty().withMessage('Description is required'),
+  body('startDate').isISO8601().withMessage('Valid start date is required'),
+  body('endDate').isISO8601().withMessage('Valid end date is required'),
+  body('eventType').isIn(['festival', 'custom', 'weekly']).withMessage('Valid event type is required'),
+  body('bannerImage').optional().isObject().withMessage('Banner image must be an object')
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Validation failed',
+        details: errors.array()
+      });
+    }
+
+    const adminUserId = req.user?.userId;
+    const organizationId = req.user?.orgId;
+
+    if (!adminUserId || !organizationId) {
+      return res.status(401).json({
+        success: false,
+        error: 'Admin authentication required'
+      });
+    }
+
+    const { eventName, eventTitle, description, startDate, endDate, eventType, bannerImage } = req.body;
+
+    // Validate dates
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    const today = new Date();
+    const threeMonthsFromNow = new Date();
+    threeMonthsFromNow.setMonth(today.getMonth() + 3);
+
+    if (start < today) {
+      return res.status(400).json({
+        success: false,
+        error: 'Start date must be today or a future date'
+      });
+    }
+
+    if (end < start) {
+      return res.status(400).json({
+        success: false,
+        error: 'End date must be after start date'
+      });
+    }
+
+    if (start > threeMonthsFromNow || end > threeMonthsFromNow) {
+      return res.status(400).json({
+        success: false,
+        error: 'Event dates cannot be more than 3 months in the future'
+      });
+    }
+
+    const eventData = {
+      organizationId,
+      eventName,
+      eventType,
+      startDate: start,
+      endDate: end,
+      description,
+      bannerImage,
+      createdBy: adminUserId,
+      isActive: true
+    };
+
+    const event = await adminCampaignService.createEvent(eventData, adminUserId);
+
+    res.status(201).json({
+      success: true,
+      data: event,
+      message: 'Long event created successfully'
+    });
+  } catch (error) {
+    console.error('Error in POST /api/admin/calendar/events/long-event:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to create long event'
+    });
+  }
+});
+
+// GET /api/admin/calendar/date-range - Get available date range for calendar
+router.get('/calendar/date-range', async (req: Request, res: Response) => {
+  try {
+    const today = new Date();
+    const threeMonthsFromNow = new Date();
+    threeMonthsFromNow.setMonth(today.getMonth() + 3);
+
+    res.json({
+      success: true,
+      data: {
+        minDate: today.toISOString().split('T')[0],
+        maxDate: threeMonthsFromNow.toISOString().split('T')[0],
+        today: today.toISOString().split('T')[0]
+      }
+    });
+  } catch (error) {
+    console.error('Error in GET /api/admin/calendar/date-range:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to get date range'
     });
   }
 });

@@ -70,6 +70,78 @@ export class AdminCampaignService {
     }
   }
 
+  // Get calendar events for admin calendar view (3 months ahead)
+  async getCalendarEvents(
+    organizationId: string,
+    startDate?: string,
+    endDate?: string,
+    year?: string,
+    month?: string
+  ): Promise<CampaignEventAttributes[]> {
+    try {
+      const today = new Date();
+      const threeMonthsFromNow = new Date();
+      threeMonthsFromNow.setMonth(today.getMonth() + 3);
+
+      // Default to 3 months ahead if no specific range provided
+      const queryStartDate = startDate ? new Date(startDate) : today;
+      const queryEndDate = endDate ? new Date(endDate) : threeMonthsFromNow;
+
+      const events = await CampaignEvent.findAll({
+        where: {
+          organizationId,
+          isActive: true,
+          [Op.or]: [
+            {
+              startDate: {
+                [Op.between]: [queryStartDate, queryEndDate]
+              }
+            },
+            {
+              endDate: {
+                [Op.between]: [queryStartDate, queryEndDate]
+              }
+            },
+            {
+              startDate: { [Op.lte]: queryStartDate },
+              endDate: { [Op.gte]: queryEndDate }
+            }
+          ]
+        },
+        order: [['startDate', 'ASC']],
+        include: [{
+          model: CampaignTemplate,
+          as: 'templates',
+          where: { isActive: true },
+          required: false
+        }]
+      });
+
+      return events.map((event: any) => {
+        const eventData = event.toJSON();
+        // Add calendar-specific formatting
+        return {
+          ...eventData,
+          isSingleDay: eventData.startDate === eventData.endDate,
+          duration: this.calculateEventDuration(eventData.startDate, eventData.endDate),
+          displayTitle: eventData.eventName || eventData.name,
+          bannerImageUrl: eventData.bannerImage?.url || null
+        };
+      });
+    } catch (error) {
+      console.error('Error getting calendar events:', error);
+      throw new Error('Failed to get calendar events');
+    }
+  }
+
+  // Helper method to calculate event duration
+  private calculateEventDuration(startDate: Date, endDate: Date): number {
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    const diffTime = Math.abs(end.getTime() - start.getTime());
+    return Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1; // +1 to include both start and end days
+  }
+
   // Create new event
   async createEvent(eventData: CampaignEventCreationAttributes, adminUserId: string): Promise<CampaignEventAttributes> {
     try {
