@@ -3,14 +3,16 @@
  * Handles all real-time data operations and database storage
  */
 
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../config/database';
 import { Campaign } from '../models/Campaign';
 import { Customer } from '../models/Customer';
-import { UserCredits } from '../models/UserCredits';
-import { CreditTransaction } from '../models/CreditTransaction';
+import UserCredits from '../models/UserCredits';
+import { initCreditTransaction } from '../models/CreditTransaction';
 import { WhatsAppMessage } from '../models/WhatsAppMessage';
 import { Membership } from '../models/Membership';
+import { CampaignAnalytics } from '../models/CampaignAnalytics';
+import { CampaignPerformance } from '../models/CampaignPerformance';
 
 export interface RealTimeDataOptions {
   organizationId: string;
@@ -100,7 +102,7 @@ export class RealTimeDataService {
       const params = userId ? [organizationId, userId, limit, offset] : [organizationId, limit, offset];
       const result = await sequelize.query(query, {
         replacements: params,
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       return result.map((campaign: any) => ({
@@ -155,6 +157,7 @@ export class RealTimeDataService {
       } else {
         await CampaignAnalytics.create({
           campaignId,
+          organizationId: campaign.organizationId,
           reach: metrics.reach || 0,
           clicks: metrics.clicks || 0,
           conversions: metrics.conversions || 0,
@@ -181,6 +184,7 @@ export class RealTimeDataService {
       } else {
         await CampaignPerformance.create({
           campaignId,
+          organizationId: campaign.organizationId,
           reach: metrics.reach || 0,
           clicks: metrics.clicks || 0,
           conversions: metrics.conversions || 0,
@@ -190,14 +194,16 @@ export class RealTimeDataService {
       }
 
       // Update campaign's performance field
-      await campaign.update({
-        performance: {
-          reach: metrics.reach || campaign.performance?.reach || 0,
-          clicks: metrics.clicks || campaign.performance?.clicks || 0,
-          conversions: metrics.conversions || campaign.performance?.conversions || 0,
-          revenue: metrics.revenue || campaign.performance?.revenue || 0
-        }
-      });
+      if (campaign && campaign.update) {
+        await campaign.update({
+          performance: {
+            reach: metrics.reach || campaign.performance?.reach || 0,
+            clicks: metrics.clicks || campaign.performance?.clicks || 0,
+            conversions: metrics.conversions || campaign.performance?.conversions || 0,
+            revenue: metrics.revenue || campaign.performance?.revenue || 0
+          }
+        });
+      }
 
     } catch (error) {
       console.error('Error updating campaign metrics:', error);
@@ -242,7 +248,7 @@ export class RealTimeDataService {
 
       const result = await sequelize.query(query, {
         replacements: [organizationId, limit, offset],
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       return result.map((customer: any) => ({
@@ -281,7 +287,7 @@ export class RealTimeDataService {
         totalSpent: metrics.totalSpent || customer.totalSpent || 0,
         lastOrderDate: metrics.lastOrderDate || customer.lastOrderDate,
         averageOrderValue: metrics.averageOrderValue || customer.averageOrderValue || 0,
-        tier: metrics.loyaltyTier || customer.tier || 'bronze',
+        tier: (metrics.loyaltyTier as 'bronze' | 'silver' | 'gold' | 'platinum') || customer.tier || 'bronze',
         updatedAt: new Date()
       });
 
@@ -318,7 +324,7 @@ export class RealTimeDataService {
 
       const campaignStats = await sequelize.query(campaignStatsQuery, {
         replacements: [organizationId],
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       // Get customer analytics using raw SQL
@@ -334,7 +340,7 @@ export class RealTimeDataService {
 
       const customerStats = await sequelize.query(customerStatsQuery, {
         replacements: [organizationId],
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       // Get credit analytics using raw SQL
@@ -350,20 +356,20 @@ export class RealTimeDataService {
 
       const creditStats = await sequelize.query(creditStatsQuery, {
         replacements: [organizationId],
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       // Calculate analytics
       const analytics: AnalyticsData = {
         totalCampaigns: campaignStats.reduce((sum: number, stat: any) => sum + parseInt(stat.total_campaigns), 0),
         activeCampaigns: campaignStats.filter((stat: any) => stat.status === 'live').reduce((sum: number, stat: any) => sum + parseInt(stat.total_campaigns), 0),
-        totalCustomers: customerStats[0]?.total_customers || 0,
+        totalCustomers: (customerStats[0] as any)?.total_customers || 0,
         activeCustomers: customerStats.filter((stat: any) => stat.status === 'active').length,
-        totalCredits: (creditStats[0]?.total_sms_credits || 0) + (creditStats[0]?.total_email_credits || 0) + (creditStats[0]?.total_whatsapp_credits || 0),
-        creditsUsed: creditStats[0]?.total_credits_used || 0,
+        totalCredits: ((creditStats[0] as any)?.total_sms_credits || 0) + ((creditStats[0] as any)?.total_email_credits || 0) + ((creditStats[0] as any)?.total_whatsapp_credits || 0),
+        creditsUsed: (creditStats[0] as any)?.total_credits_used || 0,
         totalRevenue: campaignStats.reduce((sum: number, stat: any) => sum + (parseFloat(stat.total_revenue) || 0), 0),
         conversionRate: 0, // Will be calculated
-        averageOrderValue: parseFloat(customerStats[0]?.average_order_value) || 0,
+        averageOrderValue: parseFloat((customerStats[0] as any)?.average_order_value) || 0,
         lastUpdated: new Date()
       };
 
@@ -412,7 +418,7 @@ export class RealTimeDataService {
 
       const result = await sequelize.query(query, {
         replacements: [organizationId, limit, offset],
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       return result.map((chat: any) => ({
@@ -472,7 +478,7 @@ export class RealTimeDataService {
 
       const result = await sequelize.query(query, {
         replacements: [organizationId, limit, offset],
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       return result.map((membership: any) => ({

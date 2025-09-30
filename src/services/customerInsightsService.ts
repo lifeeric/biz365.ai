@@ -3,7 +3,7 @@
  * Handles customer segmentation, analytics, and insights
  */
 
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../config/database';
 
 export interface CustomerSegment {
@@ -261,7 +261,7 @@ class CustomerInsightsService {
       const params = [organizationId, ...dateFilter.params, limit, offset];
       const result = await sequelize.query(query, {
         replacements: params,
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       // Classify customers into segments
@@ -298,12 +298,12 @@ class CustomerInsightsService {
       
       const countResult = await sequelize.query(countQuery, {
         replacements: [organizationId, ...dateFilter.params],
-        type: sequelize.QueryTypes.SELECT
+        type: QueryTypes.SELECT
       });
 
       return {
         customers: filteredCustomers,
-        total: parseInt(countResult[0].total)
+        total: parseInt((countResult[0] as any)?.total || '0')
       };
     } catch (error) {
       console.error('Error getting customers by segment:', error);
@@ -388,7 +388,7 @@ class CustomerInsightsService {
     const params = [organizationId, ...dateFilter.params];
     const result = await sequelize.query(query, {
       replacements: params,
-      type: sequelize.QueryTypes.SELECT
+      type: QueryTypes.SELECT
     });
 
     const metrics = result[0];
@@ -410,19 +410,19 @@ class CustomerInsightsService {
 
     const engagementResult = await sequelize.query(engagementQuery, {
       replacements: params,
-      type: sequelize.QueryTypes.SELECT
+      type: QueryTypes.SELECT
     });
 
     return {
-      totalCustomers: parseInt(metrics.totalCustomers) || 0,
-      newCustomers: parseInt(metrics.newCustomers) || 0,
-      repeatCustomers: parseInt(metrics.repeatCustomers) || 0,
-      activeCustomers: parseInt(metrics.activeCustomers) || 0,
-      retentionRate: parseFloat(metrics.retentionRate) || 0,
-      averageOrderValue: parseFloat(metrics.averageOrderValue) || 0,
+      totalCustomers: parseInt((metrics as any)?.totalCustomers) || 0,
+      newCustomers: parseInt((metrics as any)?.newCustomers) || 0,
+      repeatCustomers: parseInt((metrics as any)?.repeatCustomers) || 0,
+      activeCustomers: parseInt((metrics as any)?.activeCustomers) || 0,
+      retentionRate: parseFloat((metrics as any)?.retentionRate) || 0,
+      averageOrderValue: parseFloat((metrics as any)?.averageOrderValue) || 0,
       engagement: {
-        totalInteractions: parseInt(engagementResult[0]?.totalInteractions) || 0,
-        avgInteractionsPerCustomer: parseFloat(engagementResult[0]?.avgInteractionsPerCustomer) || 0,
+        totalInteractions: parseInt((engagementResult[0] as any)?.totalInteractions) || 0,
+        avgInteractionsPerCustomer: parseFloat((engagementResult[0] as any)?.avgInteractionsPerCustomer) || 0,
         engagementRate: 0 // Will be calculated based on active customers
       }
     };
@@ -494,7 +494,7 @@ class CustomerInsightsService {
     const params = [organizationId, ...dateFilter.params];
     const result = await sequelize.query(query, {
       replacements: params,
-      type: sequelize.QueryTypes.SELECT
+      type: QueryTypes.SELECT
     });
 
     return {
@@ -542,6 +542,80 @@ class CustomerInsightsService {
    */
   getSegments(): CustomerSegment[] {
     return this.segments;
+  }
+
+  /**
+   * Get segment by ID
+   */
+  getSegmentById(segmentId: string): CustomerSegment | undefined {
+    return this.segments.find(segment => segment.id === segmentId);
+  }
+
+  /**
+   * Compare different customer segments
+   */
+  async compareSegments(organizationId: string, segmentIds: string[], dateFilter: any): Promise<any> {
+    try {
+      const results = [];
+      for (const segmentId of segmentIds) {
+        const segment = this.getSegmentById(segmentId);
+        if (segment) {
+          const customers = await this.getCustomersBySegment({
+            organizationId,
+            segmentId,
+            limit: 1000,
+            offset: 0,
+            startDate: dateFilter.startDate,
+            endDate: dateFilter.endDate
+          });
+          results.push({
+            segmentId,
+            segmentName: segment.name,
+            customerCount: customers.total,
+            customers: customers.customers
+          });
+        }
+      }
+      return results;
+    } catch (error) {
+      console.error('Error comparing segments:', error);
+      throw new Error('Failed to compare segments');
+    }
+  }
+
+  /**
+   * Compare different time periods
+   */
+  async comparePeriods(organizationId: string, periods: any): Promise<any> {
+    try {
+      const currentPeriod = await this.getCustomerInsights({
+        organizationId,
+        startDate: periods.current.startDate,
+        endDate: periods.current.endDate,
+        period: 'monthly'
+      });
+
+      const comparePeriod = await this.getCustomerInsights({
+        organizationId,
+        startDate: periods.compare.startDate,
+        endDate: periods.compare.endDate,
+        period: 'monthly'
+      });
+
+      return {
+        current: currentPeriod,
+        compare: comparePeriod,
+        changes: {
+          totalCustomers: currentPeriod.totalCustomers - comparePeriod.totalCustomers,
+          newCustomers: currentPeriod.newCustomers - comparePeriod.newCustomers,
+          averageOrderValue: currentPeriod.averageOrderValue - comparePeriod.averageOrderValue,
+          retentionRate: currentPeriod.retentionRate - comparePeriod.retentionRate
+        }
+      };
+    } catch (error) {
+      console.error('Error comparing periods:', error);
+      throw new Error('Failed to compare periods');
+    }
   }
 
   /**

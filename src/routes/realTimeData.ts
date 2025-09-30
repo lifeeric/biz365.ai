@@ -19,7 +19,7 @@ router.get('/campaigns', [
   query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
   query('offset').optional().isInt({ min: 0 }).withMessage('Offset must be non-negative'),
   query('includeDeleted').optional().isBoolean().withMessage('Include deleted must be boolean')
-], async (req: AuthenticatedRequest, res: Response) => {
+], async (req: Request, res: Response) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -30,8 +30,8 @@ router.get('/campaigns', [
       });
     }
 
-    const userId = req.user?.userId;
-    const organizationId = req.user?.orgId;
+    const userId = (req as AuthenticatedRequest).user?.userId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
 
     if (!userId || !organizationId) {
       return res.status(401).json({
@@ -74,7 +74,7 @@ router.get('/customers', [
   query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
   query('offset').optional().isInt({ min: 0 }).withMessage('Offset must be non-negative'),
   query('includeDeleted').optional().isBoolean().withMessage('Include deleted must be boolean')
-], async (req: AuthenticatedRequest, res: Response) => {
+], async (req: Request, res: Response) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -123,9 +123,9 @@ router.get('/customers', [
 });
 
 // GET /api/real-time/analytics - Get real-time analytics data
-router.get('/analytics', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/analytics', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.orgId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -158,7 +158,7 @@ router.get('/analytics', async (req: AuthenticatedRequest, res: Response) => {
 router.get('/whatsapp-chats', [
   query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
   query('offset').optional().isInt({ min: 0 }).withMessage('Offset must be non-negative')
-], async (req: AuthenticatedRequest, res: Response) => {
+], async (req: Request, res: Response) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -209,7 +209,7 @@ router.get('/whatsapp-chats', [
 router.get('/memberships', [
   query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
   query('offset').optional().isInt({ min: 0 }).withMessage('Offset must be non-negative')
-], async (req: AuthenticatedRequest, res: Response) => {
+], async (req: Request, res: Response) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -257,10 +257,10 @@ router.get('/memberships', [
 });
 
 // GET /api/real-time/sync - Sync all real-time data
-router.get('/sync', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/sync', async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.orgId;
-    const userId = req.user?.userId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
+    const userId = (req as AuthenticatedRequest).user?.userId;
 
     if (!organizationId) {
       return res.status(401).json({
@@ -291,7 +291,7 @@ router.get('/sync', async (req: AuthenticatedRequest, res: Response) => {
 });
 
 // POST /api/real-time/events - Handle real-time events
-router.post('/events', async (req: AuthenticatedRequest, res: Response) => {
+router.post('/events', async (req: Request, res: Response) => {
   try {
     const { eventType, data } = req.body;
 
@@ -318,7 +318,7 @@ router.post('/events', async (req: AuthenticatedRequest, res: Response) => {
 });
 
 // PUT /api/real-time/campaigns/:id/metrics - Update campaign metrics
-router.put('/campaigns/:id/metrics', async (req: AuthenticatedRequest, res: Response) => {
+router.put('/campaigns/:id/metrics', async (req: Request, res: Response) => {
   try {
     const campaignId = req.params.id;
     const metrics = req.body;
@@ -346,7 +346,7 @@ router.put('/campaigns/:id/metrics', async (req: AuthenticatedRequest, res: Resp
 });
 
 // PUT /api/real-time/customers/:id/metrics - Update customer metrics
-router.put('/customers/:id/metrics', async (req: AuthenticatedRequest, res: Response) => {
+router.put('/customers/:id/metrics', async (req: Request, res: Response) => {
   try {
     const customerId = req.params.id;
     const metrics = req.body;

@@ -34,7 +34,14 @@ router.get('/overview', [
     }
 
     const { startDate, endDate, period } = req.query;
-    const organizationId = (req as AuthenticatedRequest).user.orgId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
+
+    if (!organizationId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Organization ID is required'
+      });
+    }
 
     const insights = await customerInsightsService.getCustomerInsights({
       organizationId,
@@ -101,7 +108,14 @@ router.get('/customers', [
     }
 
     const { segmentId, limit, offset, startDate, endDate } = req.query;
-    const organizationId = (req as AuthenticatedRequest).user.orgId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
+
+    if (!organizationId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Organization ID is required'
+      });
+    }
 
     const result = await customerInsightsService.getCustomersBySegment({
       organizationId,
@@ -154,7 +168,14 @@ router.get('/customers/:segmentId', [
 
     const { segmentId } = req.params;
     const { limit, offset, startDate, endDate } = req.query;
-    const organizationId = (req as AuthenticatedRequest).user.orgId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
+
+    if (!organizationId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Organization ID is required'
+      });
+    }
 
     const result = await customerInsightsService.getCustomersBySegment({
       organizationId,
@@ -206,7 +227,14 @@ router.post('/export', [
     }
 
     const { format, segmentId, startDate, endDate } = req.query;
-    const organizationId = (req as AuthenticatedRequest).user.orgId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
+
+    if (!organizationId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Organization ID is required'
+      });
+    }
 
     const exportData = await customerInsightsService.exportCustomerData({
       organizationId,
@@ -253,20 +281,27 @@ router.get('/comparison', [
     }
 
     const { type, segments, startDate, endDate, compareStartDate, compareEndDate } = req.query;
-    const organizationId = (req as AuthenticatedRequest).user.orgId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
+
+    if (!organizationId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Organization ID is required'
+      });
+    }
 
     let comparisonData: any = {};
 
     if (type === 'segments') {
       // Compare different segments
       const segmentIds = segments ? (segments as string).split(',') : [];
-      comparisonData = await this.compareSegments(organizationId, segmentIds, {
+      comparisonData = await customerInsightsService.compareSegments(organizationId, segmentIds, {
         startDate: startDate ? new Date(startDate as string) : undefined,
         endDate: endDate ? new Date(endDate as string) : undefined
       });
     } else if (type === 'periods') {
       // Compare different time periods
-      comparisonData = await this.comparePeriods(organizationId, {
+      comparisonData = await customerInsightsService.comparePeriods(organizationId, {
         current: {
           startDate: startDate ? new Date(startDate as string) : undefined,
           endDate: endDate ? new Date(endDate as string) : undefined
