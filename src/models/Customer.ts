@@ -1,26 +1,63 @@
 /**
- * Customer Model
- * Stores customer information and analytics
+ * Enhanced Customer Model
+ * Comprehensive customer data model with all required fields from Instruction 30
  */
 
 import { DataTypes, Model, Sequelize } from 'sequelize';
+import { Op } from 'sequelize';
 
 export interface CustomerAttributes {
   id: string;
   organizationId: string;
+  
+  // Identity
   firstName: string;
   lastName: string;
-  email: string;
-  phone?: string;
-  tier: 'bronze' | 'silver' | 'gold' | 'platinum';
-  totalOrders: number;
-  totalSpent: number;
-  averageOrderValue: number;
-  lastOrderDate?: Date;
-  status: 'active' | 'inactive' | 'suspended';
-  metadata?: Record<string, any>;
+  
+  // Contacts
+  mobileNumber?: string;           // E.164 format
+  whatsappNumber?: string;        // E.164 format (if different from mobile)
+  email?: string;                 // RFC-valid email
+  preferredContactMethod?: 'WhatsApp' | 'Email';
+  
+  // Dates
+  dateOfBirth?: Date;
+  anniversaryDate?: Date;
+  specialDates?: Array<{         // Optional multi-date field
+    label: string;
+    date: Date;
+  }>;
+  
+  // Address
+  addressLine1?: string;
+  addressLine2?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+  country?: string;
+  
+  // Professional (optional)
+  companyName?: string;
+  title?: string;
+  industry?: string;
+  
+  // Meta
+  source: 'Manual' | 'CSV Import' | 'POS' | 'Referral' | 'Website';
   createdAt: Date;
   updatedAt: Date;
+  
+  // Lifecycle/Segmentation (system-managed)
+  segment?: 'VIP' | 'Loyal' | 'Can\'t Lose' | 'Promising' | 'Need Attention' | 'About to Sleep' | 'At Risk' | 'Lost' | 'New' | 'Potential Loyalist';
+  lastOrderAt?: Date;
+  orderCount: number;
+  lifetimeValue: number;
+  aov: number;
+  
+  // Status
+  isBlocked: boolean;            // Blocks all outbound communications
+  
+  // Additional metadata
+  metadata?: Record<string, any>;
 }
 
 export interface CustomerCreationAttributes {
@@ -28,36 +65,72 @@ export interface CustomerCreationAttributes {
   organizationId: string;
   firstName: string;
   lastName: string;
-  email: string;
-  phone?: string;
-  tier?: 'bronze' | 'silver' | 'gold' | 'platinum';
-  totalOrders?: number;
-  totalSpent?: number;
-  averageOrderValue?: number;
-  lastOrderDate?: Date;
-  status?: 'active' | 'inactive' | 'suspended';
+  mobileNumber?: string;
+  whatsappNumber?: string;
+  email?: string;
+  preferredContactMethod?: 'WhatsApp' | 'Email';
+  dateOfBirth?: Date;
+  anniversaryDate?: Date;
+  specialDates?: Array<{
+    label: string;
+    date: Date;
+  }>;
+  addressLine1?: string;
+  addressLine2?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+  country?: string;
+  companyName?: string;
+  title?: string;
+  industry?: string;
+  source?: 'Manual' | 'CSV Import' | 'POS' | 'Referral' | 'Website';
+  segment?: 'VIP' | 'Loyal' | 'Can\'t Lose' | 'Promising' | 'Need Attention' | 'About to Sleep' | 'At Risk' | 'Lost' | 'New' | 'Potential Loyalist';
+  lastOrderAt?: Date;
+  orderCount?: number;
+  lifetimeValue?: number;
+  aov?: number;
+  isBlocked?: boolean;
   metadata?: Record<string, any>;
 }
 
-class Customer extends Model<CustomerAttributes, CustomerCreationAttributes> {
+export class Customer extends Model<CustomerAttributes, CustomerCreationAttributes> {
   public id!: string;
   public organizationId!: string;
   public firstName!: string;
   public lastName!: string;
-  public email!: string;
-  public phone?: string;
-  public tier!: 'bronze' | 'silver' | 'gold' | 'platinum';
-  public totalOrders!: number;
-  public totalSpent!: number;
-  public averageOrderValue!: number;
-  public lastOrderDate?: Date;
-  public status!: 'active' | 'inactive' | 'suspended';
-  public metadata?: Record<string, any>;
+  public mobileNumber?: string;
+  public whatsappNumber?: string;
+  public email?: string;
+  public preferredContactMethod?: 'WhatsApp' | 'Email';
+  public dateOfBirth?: Date;
+  public anniversaryDate?: Date;
+  public specialDates?: Array<{
+    label: string;
+    date: Date;
+  }>;
+  public addressLine1?: string;
+  public addressLine2?: string;
+  public city?: string;
+  public state?: string;
+  public zip?: string;
+  public country?: string;
+  public companyName?: string;
+  public title?: string;
+  public industry?: string;
+  public source!: 'Manual' | 'CSV Import' | 'POS' | 'Referral' | 'Website';
   public readonly createdAt!: Date;
   public readonly updatedAt!: Date;
+  public segment?: 'VIP' | 'Loyal' | 'Can\'t Lose' | 'Promising' | 'Need Attention' | 'About to Sleep' | 'At Risk' | 'Lost' | 'New' | 'Potential Loyalist';
+  public lastOrderAt?: Date;
+  public orderCount!: number;
+  public lifetimeValue!: number;
+  public aov!: number;
+  public isBlocked!: boolean;
+  public metadata?: Record<string, any>;
 }
 
-export const initCustomer = (sequelize: Sequelize) => {
+export const initCustomer = (sequelize: Sequelize): typeof Customer => {
   Customer.init(
     {
       id: {
@@ -68,78 +141,176 @@ export const initCustomer = (sequelize: Sequelize) => {
       organizationId: {
         type: DataTypes.UUID,
         allowNull: false,
-        field: 'organization_id',
         references: {
           model: 'organizations',
           key: 'id',
         },
       },
+      
+      // Identity
       firstName: {
-        type: DataTypes.STRING(100),
+        type: DataTypes.STRING,
         allowNull: false,
-        field: 'first_name',
+        comment: 'Customer first name',
       },
       lastName: {
-        type: DataTypes.STRING(100),
+        type: DataTypes.STRING,
         allowNull: false,
-        field: 'last_name',
+        comment: 'Customer last name',
       },
-      email: {
-        type: DataTypes.STRING(255),
-        allowNull: false,
-        unique: true,
-      },
-      phone: {
+      
+      // Contacts
+      mobileNumber: {
         type: DataTypes.STRING(20),
         allowNull: true,
+        comment: 'Mobile number in E.164 format',
       },
-      tier: {
-        type: DataTypes.ENUM('bronze', 'silver', 'gold', 'platinum'),
-        defaultValue: 'bronze',
+      whatsappNumber: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+        comment: 'WhatsApp number in E.164 format (if different from mobile)',
+      },
+      email: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        validate: {
+          isEmail: true,
+        },
+        comment: 'RFC-valid email address',
+      },
+      preferredContactMethod: {
+        type: DataTypes.ENUM('WhatsApp', 'Email'),
+        allowNull: true,
+        comment: 'Preferred contact method',
+      },
+      
+      // Dates
+      dateOfBirth: {
+        type: DataTypes.DATEONLY,
+        allowNull: true,
+        comment: 'Date of birth',
+      },
+      anniversaryDate: {
+        type: DataTypes.DATEONLY,
+        allowNull: true,
+        comment: 'Anniversary date',
+      },
+      specialDates: {
+        type: DataTypes.JSONB,
+        allowNull: true,
+        comment: 'Special dates array with labels',
+      },
+      
+      // Address
+      addressLine1: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        comment: 'Address line 1',
+      },
+      addressLine2: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        comment: 'Address line 2 (optional)',
+      },
+      city: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        comment: 'City',
+      },
+      state: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        comment: 'State/Province',
+      },
+      zip: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+        comment: 'ZIP/Postal code',
+      },
+      country: {
+        type: DataTypes.STRING(2),
+        allowNull: true,
+        comment: 'Country code (ISO 3166-1 alpha-2)',
+      },
+      
+      // Professional
+      companyName: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        comment: 'Company name',
+      },
+      title: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        comment: 'Job title',
+      },
+      industry: {
+        type: DataTypes.STRING,
+        allowNull: true,
+        comment: 'Industry',
+      },
+      
+      // Meta
+      source: {
+        type: DataTypes.ENUM('Manual', 'CSV Import', 'POS', 'Referral', 'Website'),
         allowNull: false,
+        defaultValue: 'Manual',
+        comment: 'Customer source',
       },
-      totalOrders: {
-        type: DataTypes.INTEGER,
-        defaultValue: 0,
-        allowNull: false,
-        field: 'total_orders',
+      
+      // Lifecycle/Segmentation
+      segment: {
+        type: DataTypes.ENUM('VIP', 'Loyal', 'Can\'t Lose', 'Promising', 'Need Attention', 'About to Sleep', 'At Risk', 'Lost', 'New', 'Potential Loyalist'),
+        allowNull: true,
+        comment: 'Customer segment',
       },
-      totalSpent: {
-        type: DataTypes.DECIMAL(10, 2),
-        defaultValue: 0,
-        allowNull: false,
-        field: 'total_spent',
-      },
-      averageOrderValue: {
-        type: DataTypes.DECIMAL(10, 2),
-        defaultValue: 0,
-        allowNull: false,
-        field: 'average_order_value',
-      },
-      lastOrderDate: {
+      lastOrderAt: {
         type: DataTypes.DATE,
         allowNull: true,
-        field: 'last_order_date',
+        comment: 'Date of last order',
       },
-      status: {
-        type: DataTypes.ENUM('active', 'inactive', 'suspended'),
-        defaultValue: 'active',
+      orderCount: {
+        type: DataTypes.INTEGER,
         allowNull: false,
+        defaultValue: 0,
+        comment: 'Total number of orders',
       },
+      lifetimeValue: {
+        type: DataTypes.DECIMAL(12, 2),
+        allowNull: false,
+        defaultValue: 0,
+        comment: 'Lifetime value',
+      },
+      aov: {
+        type: DataTypes.DECIMAL(10, 2),
+        allowNull: false,
+        defaultValue: 0,
+        comment: 'Average order value',
+      },
+      
+      // Status
+      isBlocked: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+        comment: 'Blocks all outbound communications',
+      },
+      
+      // Metadata
       metadata: {
         type: DataTypes.JSONB,
         allowNull: true,
+        comment: 'Additional customer metadata',
       },
+      
       createdAt: {
         type: DataTypes.DATE,
         allowNull: false,
-        field: 'created_at',
         defaultValue: DataTypes.NOW,
       },
       updatedAt: {
         type: DataTypes.DATE,
         allowNull: false,
-        field: 'updated_at',
         defaultValue: DataTypes.NOW,
       },
     },
@@ -149,16 +320,52 @@ export const initCustomer = (sequelize: Sequelize) => {
       timestamps: true,
       indexes: [
         {
-          fields: ['organization_id'],
+          fields: ['organizationId'],
         },
         {
           fields: ['email'],
         },
         {
-          fields: ['tier'],
+          fields: ['mobileNumber'],
         },
         {
-          fields: ['status'],
+          fields: ['whatsappNumber'],
+        },
+        {
+          fields: ['firstName', 'lastName'],
+        },
+        {
+          fields: ['segment'],
+        },
+        {
+          fields: ['source'],
+        },
+        {
+          fields: ['isBlocked'],
+        },
+        {
+          fields: ['lastOrderAt'],
+        },
+        {
+          fields: ['createdAt'],
+        },
+        {
+          fields: ['organizationId', 'email'],
+          unique: true,
+          where: {
+            email: {
+              [Op.ne]: null,
+            },
+          },
+        },
+        {
+          fields: ['organizationId', 'mobileNumber'],
+          unique: true,
+          where: {
+            mobileNumber: {
+              [Op.ne]: null,
+            },
+          },
         },
       ],
     }
@@ -167,4 +374,4 @@ export const initCustomer = (sequelize: Sequelize) => {
   return Customer;
 };
 
-export { Customer };
+export default Customer;

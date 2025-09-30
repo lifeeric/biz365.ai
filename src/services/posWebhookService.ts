@@ -333,12 +333,11 @@ class POSWebhookService {
           firstName: orderData.customerInfo.firstName || 'Unknown',
           lastName: orderData.customerInfo.lastName || 'Customer',
           email: orderData.customerInfo.email || '',
-          phone: orderData.customerInfo.phone || '',
-          tier: 'bronze',
-          totalOrders: 0,
-          totalSpent: 0,
-          averageOrderValue: 0,
-          status: 'active',
+          mobileNumber: orderData.customerInfo.phone || '',
+          source: 'POS',
+          orderCount: 0,
+          lifetimeValue: 0,
+          aov: 0,
           metadata: {
             createdFromPOS: true,
             createdAt: new Date().toISOString()

@@ -12,6 +12,7 @@ import { initWhatsAppMessage } from './WhatsAppMessage';
 import { initMembership } from './Membership';
 import { initCustomerMetrics } from './CustomerMetrics';
 import { initOrder } from './Order';
+import { initCustomerLifecycle } from './CustomerLifecycle';
 import Feedback from './Feedback';
 import FeedbackTemplate from './FeedbackTemplate';
 import Review from './Review';
@@ -31,6 +32,7 @@ export const initializeModels = (sequelize: Sequelize) => {
   const MembershipModel = initMembership(sequelize);
   const CustomerMetricsModel = initCustomerMetrics(sequelize);
   const OrderModel = initOrder(sequelize);
+  const CustomerLifecycleModel = initCustomerLifecycle(sequelize);
 
   // Store models globally for easy access
   (global as any).UserCredits = UserCreditsModel;
@@ -46,6 +48,7 @@ export const initializeModels = (sequelize: Sequelize) => {
   (global as any).Membership = MembershipModel;
   (global as any).CustomerMetrics = CustomerMetricsModel;
   (global as any).Order = OrderModel;
+  (global as any).CustomerLifecycle = CustomerLifecycleModel;
   (global as any).Feedback = Feedback;
   (global as any).FeedbackTemplate = FeedbackTemplate;
   (global as any).Review = Review;
@@ -66,6 +69,10 @@ export const initializeModels = (sequelize: Sequelize) => {
   CustomerMetricsModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
   OrderModel.belongsTo(CustomerModel, { foreignKey: 'customerId', as: 'customer' });
   OrderModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
+  
+  // Customer Lifecycle associations
+  CustomerLifecycleModel.belongsTo(CustomerModel, { foreignKey: 'customerId', as: 'customer' });
+  CustomerLifecycleModel.belongsTo(OrganizationModel, { foreignKey: 'organizationId', as: 'organization' });
 
   return {
     UserCredits: UserCreditsModel,
@@ -81,6 +88,7 @@ export const initializeModels = (sequelize: Sequelize) => {
     Membership: MembershipModel,
     CustomerMetrics: CustomerMetricsModel,
     Order: OrderModel,
+    CustomerLifecycle: CustomerLifecycleModel,
     Feedback,
     FeedbackTemplate,
     Review,
@@ -100,3 +108,4 @@ export type { FeedbackAttributes, FeedbackCreationAttributes } from './Feedback'
 export type { FeedbackTemplateAttributes, FeedbackTemplateCreationAttributes } from './FeedbackTemplate';
 export type { CustomerMetricsAttributes, CustomerMetricsCreationAttributes } from './CustomerMetrics';
 export type { OrderAttributes, OrderCreationAttributes } from './Order';
+export type { CustomerLifecycleAttributes, CustomerLifecycleCreationAttributes } from './CustomerLifecycle';

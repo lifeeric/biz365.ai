@@ -283,11 +283,10 @@ export class RealTimeDataService {
       }
 
       await customer.update({
-        totalOrders: metrics.totalOrders || customer.totalOrders || 0,
-        totalSpent: metrics.totalSpent || customer.totalSpent || 0,
-        lastOrderDate: metrics.lastOrderDate || customer.lastOrderDate,
-        averageOrderValue: metrics.averageOrderValue || customer.averageOrderValue || 0,
-        tier: (metrics.loyaltyTier as 'bronze' | 'silver' | 'gold' | 'platinum') || customer.tier || 'bronze',
+        orderCount: metrics.totalOrders || customer.orderCount || 0,
+        lifetimeValue: metrics.totalSpent || customer.lifetimeValue || 0,
+        lastOrderAt: metrics.lastOrderDate || customer.lastOrderAt,
+        aov: metrics.averageOrderValue || customer.aov || 0,
         updatedAt: new Date()
       });
 

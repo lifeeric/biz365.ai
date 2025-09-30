@@ -1,0 +1,144 @@
+-- Migration: Enhanced Customer Module (Instruction 30)
+-- Description: Creates enhanced customer tables with comprehensive data model
+
+-- Create customer_lifecycle table
+CREATE TABLE IF NOT EXISTS customer_lifecycle (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    activity_type VARCHAR(50) NOT NULL CHECK (activity_type IN ('purchase', 'campaign_engagement', 'note', 'profile_edit', 'source_change', 'segment_change', 'block', 'unblock')),
+    activity_date TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    metadata JSONB,
+    
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Add new columns to existing customers table
+ALTER TABLE customers 
+ADD COLUMN IF NOT EXISTS mobile_number VARCHAR(20),
+ADD COLUMN IF NOT EXISTS whatsapp_number VARCHAR(20),
+ADD COLUMN IF NOT EXISTS preferred_contact_method VARCHAR(20) CHECK (preferred_contact_method IN ('WhatsApp', 'Email')),
+ADD COLUMN IF NOT EXISTS date_of_birth DATE,
+ADD COLUMN IF NOT EXISTS anniversary_date DATE,
+ADD COLUMN IF NOT EXISTS special_dates JSONB,
+ADD COLUMN IF NOT EXISTS address_line1 VARCHAR(255),
+ADD COLUMN IF NOT EXISTS address_line2 VARCHAR(255),
+ADD COLUMN IF NOT EXISTS city VARCHAR(100),
+ADD COLUMN IF NOT EXISTS state VARCHAR(100),
+ADD COLUMN IF NOT EXISTS zip VARCHAR(20),
+ADD COLUMN IF NOT EXISTS country VARCHAR(2),
+ADD COLUMN IF NOT EXISTS company_name VARCHAR(255),
+ADD COLUMN IF NOT EXISTS title VARCHAR(100),
+ADD COLUMN IF NOT EXISTS industry VARCHAR(100),
+ADD COLUMN IF NOT EXISTS source VARCHAR(50) DEFAULT 'Manual' CHECK (source IN ('Manual', 'CSV Import', 'POS', 'Referral', 'Website')),
+ADD COLUMN IF NOT EXISTS segment VARCHAR(50) CHECK (segment IN ('VIP', 'Loyal', 'Can''t Lose', 'Promising', 'Need Attention', 'About to Sleep', 'At Risk', 'Lost', 'New', 'Potential Loyalist')),
+ADD COLUMN IF NOT EXISTS last_order_at TIMESTAMP WITH TIME ZONE,
+ADD COLUMN IF NOT EXISTS order_count INTEGER DEFAULT 0,
+ADD COLUMN IF NOT EXISTS lifetime_value DECIMAL(12,2) DEFAULT 0,
+ADD COLUMN IF NOT EXISTS aov DECIMAL(10,2) DEFAULT 0,
+ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE;
+
+-- Rename existing columns to match new schema
+ALTER TABLE customers 
+RENAME COLUMN first_name TO firstName,
+RENAME COLUMN last_name TO lastName,
+RENAME COLUMN email TO email,
+RENAME COLUMN phone TO phone,
+RENAME COLUMN total_orders TO total_orders_old,
+RENAME COLUMN total_spent TO total_spent_old,
+RENAME COLUMN average_order_value TO average_order_value_old,
+RENAME COLUMN last_order_date TO last_order_date_old,
+RENAME COLUMN created_at TO created_at_old,
+RENAME COLUMN updated_at TO updated_at_old;
+
+-- Migrate data from old columns to new columns
+UPDATE customers SET 
+    order_count = COALESCE(total_orders_old, 0),
+    lifetime_value = COALESCE(total_spent_old, 0),
+    aov = COALESCE(average_order_value_old, 0),
+    last_order_at = last_order_date_old,
+    created_at = created_at_old,
+    updated_at = updated_at_old;
+
+-- Drop old columns
+ALTER TABLE customers 
+DROP COLUMN IF EXISTS total_orders_old,
+DROP COLUMN IF EXISTS total_spent_old,
+DROP COLUMN IF EXISTS average_order_value_old,
+DROP COLUMN IF EXISTS last_order_date_old,
+DROP COLUMN IF EXISTS created_at_old,
+DROP COLUMN IF EXISTS updated_at_old;
+
+-- Create indexes for customer_lifecycle
+CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_customer_id ON customer_lifecycle(customer_id);
+CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_organization_id ON customer_lifecycle(organization_id);
+CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_activity_type ON customer_lifecycle(activity_type);
+CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_activity_date ON customer_lifecycle(activity_date);
+CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_customer_activity_date ON customer_lifecycle(customer_id, activity_date);
+CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_org_activity_date ON customer_lifecycle(organization_id, activity_date);
+
+-- Create indexes for enhanced customers table
+CREATE INDEX IF NOT EXISTS idx_customers_mobile_number ON customers(mobile_number);
+CREATE INDEX IF NOT EXISTS idx_customers_whatsapp_number ON customers(whatsapp_number);
+CREATE INDEX IF NOT EXISTS idx_customers_segment ON customers(segment);
+CREATE INDEX IF NOT EXISTS idx_customers_source ON customers(source);
+CREATE INDEX IF NOT EXISTS idx_customers_is_blocked ON customers(is_blocked);
+CREATE INDEX IF NOT EXISTS idx_customers_last_order_at ON customers(last_order_at);
+CREATE INDEX IF NOT EXISTS idx_customers_created_at ON customers(created_at);
+
+-- Create unique constraints for email and mobile number per organization
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_org_email_unique 
+ON customers(organization_id, email) 
+WHERE email IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_org_mobile_unique 
+ON customers(organization_id, mobile_number) 
+WHERE mobile_number IS NOT NULL;
+
+-- Create function to update updated_at timestamp
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- Create triggers for updated_at
+CREATE TRIGGER update_customer_lifecycle_updated_at 
+    BEFORE UPDATE ON customer_lifecycle 
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- Add comments
+COMMENT ON TABLE customer_lifecycle IS 'Tracks customer activities, purchases, engagements, and profile changes';
+COMMENT ON COLUMN customer_lifecycle.activity_type IS 'Type of activity: purchase, campaign_engagement, note, profile_edit, source_change, segment_change, block, unblock';
+COMMENT ON COLUMN customer_lifecycle.activity_date IS 'Date when activity occurred';
+COMMENT ON COLUMN customer_lifecycle.title IS 'Activity title';
+COMMENT ON COLUMN customer_lifecycle.description IS 'Activity description';
+COMMENT ON COLUMN customer_lifecycle.metadata IS 'Activity-specific metadata as JSON';
+
+COMMENT ON COLUMN customers.mobile_number IS 'Mobile number in E.164 format';
+COMMENT ON COLUMN customers.whatsapp_number IS 'WhatsApp number in E.164 format (if different from mobile)';
+COMMENT ON COLUMN customers.preferred_contact_method IS 'Preferred contact method: WhatsApp or Email';
+COMMENT ON COLUMN customers.date_of_birth IS 'Date of birth';
+COMMENT ON COLUMN customers.anniversary_date IS 'Anniversary date';
+COMMENT ON COLUMN customers.special_dates IS 'Special dates array with labels as JSON';
+COMMENT ON COLUMN customers.address_line1 IS 'Address line 1';
+COMMENT ON COLUMN customers.address_line2 IS 'Address line 2 (optional)';
+COMMENT ON COLUMN customers.city IS 'City';
+COMMENT ON COLUMN customers.state IS 'State/Province';
+COMMENT ON COLUMN customers.zip IS 'ZIP/Postal code';
+COMMENT ON COLUMN customers.country IS 'Country code (ISO 3166-1 alpha-2)';
+COMMENT ON COLUMN customers.company_name IS 'Company name';
+COMMENT ON COLUMN customers.title IS 'Job title';
+COMMENT ON COLUMN customers.industry IS 'Industry';
+COMMENT ON COLUMN customers.source IS 'Customer source: Manual, CSV Import, POS, Referral, Website';
+COMMENT ON COLUMN customers.segment IS 'Customer segment: VIP, Loyal, Can''t Lose, Promising, Need Attention, About to Sleep, At Risk, Lost, New, Potential Loyalist';
+COMMENT ON COLUMN customers.last_order_at IS 'Date of last order';
+COMMENT ON COLUMN customers.order_count IS 'Total number of orders';
+COMMENT ON COLUMN customers.lifetime_value IS 'Lifetime value';
+COMMENT ON COLUMN customers.aov IS 'Average order value';
+COMMENT ON COLUMN customers.is_blocked IS 'Blocks all outbound communications for this vendor';
