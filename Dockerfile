@@ -1,46 +1,72 @@
-# ---------- deps ----------
+# Multi-stage Dockerfile for Biz365 Backend
+# Stage 1: Dependencies
 FROM node:20-alpine AS deps
 WORKDIR /app
-RUN apk add --no-cache libc6-compat
-COPY package.json package-lock.json* ./
-# Force install all dependencies including devDependencies regardless of NODE_ENV
-ENV NODE_ENV=development
-RUN npm ci
 
-# ---------- build ----------
+# Install system dependencies
+RUN apk add --no-cache libc6-compat
+
+# Copy package files
+COPY package.json package-lock.json* ./
+
+# Install all dependencies (including devDependencies for build)
+ENV NODE_ENV=development
+RUN npm ci --only=production=false
+
+# Stage 2: Build
 FROM node:20-alpine AS build
 WORKDIR /app
-# Set NODE_ENV to development for build stage to ensure devDependencies are available
-ENV NODE_ENV=development
+
+# Copy dependencies from deps stage
 COPY --from=deps /app/node_modules ./node_modules
+
+# Copy source code
 COPY . .
-# Install TypeScript globally and ensure it's available for build
+
+# Install TypeScript globally for build
 RUN npm install -g typescript
-# Verify TypeScript is available
+
+# Verify TypeScript installation
 RUN tsc --version
+
+# Build the application
 RUN npm run build
 
-# ---------- runtime ----------
+# Stage 3: Runtime
 FROM node:20-alpine AS runtime
 WORKDIR /app
+
+# Set production environment
 ENV NODE_ENV=production
-# Copy package manifests for tooling (optional)
+
+# Copy package files
 COPY package.json package-lock.json* ./
-# Reuse already-installed modules from deps…
+
+# Copy production dependencies from deps stage
 COPY --from=deps /app/node_modules ./node_modules
-# …then drop dev deps to slim image
+
+# Remove dev dependencies to reduce image size
 RUN npm prune --omit=dev
-# ship compiled code only
+
+# Copy built application from build stage
 COPY --from=build /app/dist ./dist
 
-# Copy scripts directory (it exists)
-COPY --from=build /app/scripts ./scripts
+# Copy scripts if they exist
+COPY --from=build /app/scripts ./scripts 2>/dev/null || true
 
 # Make scripts executable
 RUN chmod +x ./scripts/*.sh 2>/dev/null || true
 
 # Create logs directory
 RUN mkdir -p /app/logs
+
+# Create non-root user for security
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nodejs -u 1001
+
+# Change ownership of app directory
+RUN chown -R nodejs:nodejs /app
+USER nodejs
 
 # Expose port
 EXPOSE 3000
@@ -49,5 +75,5 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1
 
-# Start the application (use start.sh if it exists, otherwise direct node)
-CMD if [ -f "./scripts/start.sh" ]; then ./scripts/start.sh; else node dist/server.js; fi
+# Start the application
+CMD ["node", "dist/server.js"]
