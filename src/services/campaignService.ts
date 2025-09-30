@@ -97,9 +97,9 @@ export class CampaignService {
         offset,
         order: [[sortBy, sortOrder]],
         attributes: { exclude: ['updatedAt'] }
-      });
+    });
 
-      return {
+    return {
         campaigns: rows.map((campaign: any) => (campaign as any).toJSON()),
         total: count
       };
@@ -166,7 +166,7 @@ export class CampaignService {
         }
       });
 
-      if (!campaign) {
+    if (!campaign) {
         return false;
       }
 
@@ -224,7 +224,7 @@ export class CampaignService {
       });
 
       return campaign as any;
-    } catch (error) {
+        } catch (error) {
       console.error('Error publishing campaign:', error);
       throw new Error('Failed to publish campaign');
     }
@@ -243,7 +243,7 @@ export class CampaignService {
       });
 
       return campaigns.map((campaign: any) => (campaign as any).toJSON());
-    } catch (error) {
+        } catch (error) {
       console.error('Error getting drafts:', error);
       throw new Error('Failed to get drafts');
     }
@@ -262,7 +262,7 @@ export class CampaignService {
       });
 
       return campaigns.map((campaign: any) => (campaign as any).toJSON());
-    } catch (error) {
+        } catch (error) {
       console.error('Error getting published campaigns:', error);
       throw new Error('Failed to get published campaigns');
     }

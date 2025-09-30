@@ -17,6 +17,7 @@ import linksRoutes from './routes/links';
 import feedbackRoutes from './routes/feedback';
 import reviewRoutes from './routes/reviews';
 import unsplashRoutes from './routes/unsplash';
+import realTimeDataRoutes from './routes/realTimeData';
 
 // Import services
 import RealtimeSyncService from './services/realtimeSyncService';
@@ -110,6 +111,7 @@ class App {
     this.app.use('/api/feedback', feedbackRoutes);
     this.app.use('/api/reviews', reviewRoutes);
     this.app.use('/api/unsplash', unsplashRoutes);
+    this.app.use('/api/real-time', realTimeDataRoutes);
 
     // Root endpoint
     this.app.get('/', (req, res) => {

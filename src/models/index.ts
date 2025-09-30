@@ -7,6 +7,9 @@ import { initCampaignTemplate } from './CampaignTemplate';
 import { initCustomerSegment } from './CustomerSegment';
 import { initOrganization } from './Organization';
 import { initAdminCampaignManagement } from './AdminCampaignManagement';
+import { initCustomer } from './Customer';
+import { initWhatsAppMessage } from './WhatsAppMessage';
+import { initMembership } from './Membership';
 import Feedback from './Feedback';
 import FeedbackTemplate from './FeedbackTemplate';
 import Review from './Review';
@@ -21,6 +24,9 @@ export const initializeModels = (sequelize: Sequelize) => {
   const CustomerSegmentModel = initCustomerSegment(sequelize);
   const OrganizationModel = initOrganization(sequelize);
   const AdminCampaignManagementModel = initAdminCampaignManagement(sequelize);
+  const CustomerModel = initCustomer(sequelize);
+  const WhatsAppMessageModel = initWhatsAppMessage(sequelize);
+  const MembershipModel = initMembership(sequelize);
 
   // Store models globally for easy access
   (global as any).UserCredits = UserCreditsModel;
@@ -31,6 +37,9 @@ export const initializeModels = (sequelize: Sequelize) => {
   (global as any).CustomerSegment = CustomerSegmentModel;
   (global as any).Organization = OrganizationModel;
   (global as any).AdminCampaignManagement = AdminCampaignManagementModel;
+  (global as any).Customer = CustomerModel;
+  (global as any).WhatsAppMessage = WhatsAppMessageModel;
+  (global as any).Membership = MembershipModel;
   (global as any).Feedback = Feedback;
   (global as any).FeedbackTemplate = FeedbackTemplate;
   (global as any).Review = Review;
@@ -55,6 +64,9 @@ export const initializeModels = (sequelize: Sequelize) => {
     CustomerSegment: CustomerSegmentModel,
     Organization: OrganizationModel,
     AdminCampaignManagement: AdminCampaignManagementModel,
+    Customer: CustomerModel,
+    WhatsAppMessage: WhatsAppMessageModel,
+    Membership: MembershipModel,
     Feedback,
     FeedbackTemplate,
     Review,

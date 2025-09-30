@@ -471,23 +471,23 @@ router.get('/google/callback', async (req, res) => {
       }
 
       // Determine redirect based on context and next parameter
-      let redirectPath = '/dashboard'; // default to dashboard
+      let redirectPath = '/auth/oauth/callback'; // Redirect to OAuth callback component
       
       if (context === 'signup') {
-        // For signup, redirect to dashboard (OAuth users skip onboarding)
-        redirectPath = '/dashboard';
+        // For signup, redirect to OAuth callback (OAuth users skip onboarding)
+        redirectPath = '/auth/oauth/callback';
       } else if (nextPath) {
-        // Use the next parameter if available
-        redirectPath = nextPath;
+        // Use the next parameter if available, but still go through callback
+        redirectPath = `/auth/oauth/callback?redirect=${encodeURIComponent(nextPath)}`;
       }
       
-      // OAuth users skip onboarding - redirect directly to dashboard
-      console.log(`[OAuth] OAuth user authenticated - context: ${context}, redirecting to ${redirectPath} (onboarding skipped) [${correlationId}]`);
+      // OAuth users go through callback component for proper frontend handling
+      console.log(`[OAuth] OAuth user authenticated - context: ${context}, redirecting to ${redirectPath} [${correlationId}]`);
       
-      // DIRECT REDIRECT TO DASHBOARD - Skip intermediate callback page
+      // REDIRECT TO OAUTH CALLBACK COMPONENT - Let frontend handle the final redirect
       const redirectUrl = `${runtimeEnv.appUrl}${redirectPath}`;
       
-      console.log(`[OAuth] Direct redirect URL: ${redirectUrl}`);
+      console.log(`[OAuth] OAuth callback redirect URL: ${redirectUrl}`);
       console.log(`[OAuth] Cookie set: ${JWTService.getCookieName()}`);
       console.log(`[OAuth] Cookie domain: ${runtimeEnv.cookieDomain}`);
       console.log(`[OAuth] App URL: ${runtimeEnv.appUrl}`);
