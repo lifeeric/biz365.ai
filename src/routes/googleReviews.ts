@@ -4,6 +4,7 @@ import { authenticateToken } from '../middleware/auth';
 import { AuthenticatedRequest } from '../types/auth';
 import { GoogleReviewsService } from '../services/googleReviewsService';
 import { GoogleBusinessService } from '../services/googleBusinessService';
+import { pubsubService } from '../services/pubsubService';
 
 const router = Router();
 
@@ -16,7 +17,7 @@ router.use(authenticateToken);
  */
 router.get('/status', async (req: Request, res: Response) => {
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -41,7 +42,7 @@ router.get('/status', async (req: Request, res: Response) => {
  */
 router.get('/auth-url', async (req: Request, res: Response) => {
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -66,7 +67,7 @@ router.get('/auth-url', async (req: Request, res: Response) => {
  */
 router.get('/business-profiles', async (req: Request, res: Response) => {
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -103,7 +104,7 @@ router.post('/sync', [
   }
 
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -134,7 +135,7 @@ router.post('/sync', [
  */
 router.get('/statistics', async (req: Request, res: Response) => {
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -173,7 +174,7 @@ router.post('/:reviewId/respond', [
   }
 
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -230,7 +231,7 @@ router.get('/review-link', [
   query('locationId').optional().isString(),
 ], async (req: Request, res: Response) => {
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -278,7 +279,7 @@ router.get('/reviews', [
   }
 
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -359,7 +360,7 @@ router.get('/:reviewId', [
   }
 
   try {
-    const organizationId = (req as AuthenticatedRequest).user?.organizationId;
+    const organizationId = (req as AuthenticatedRequest).user?.orgId;
     if (!organizationId) {
       return res.status(403).json({ 
         success: false, 
@@ -401,6 +402,100 @@ router.get('/:reviewId', [
       success: false, 
       message: error.message || 'Failed to fetch review' 
     });
+  }
+});
+
+// Route to setup webhook for a specific location
+router.post('/accounts/:accountId/locations/:locationId/setup-webhook', [
+  param('accountId').notEmpty().withMessage('Account ID is required'),
+  param('locationId').notEmpty().withMessage('Location ID is required'),
+], async (req: Request, res: Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ success: false, message: 'Validation failed', errors: errors.array() });
+  }
+
+  const organizationId = (req as AuthenticatedRequest).user?.orgId;
+  if (!organizationId) {
+    return res.status(403).json({ success: false, message: 'Organization ID not found' });
+  }
+
+  const { accountId, locationId } = req.params;
+
+  try {
+    await pubsubService.setupWebhook(organizationId, accountId, locationId);
+    res.json({ success: true, message: 'Webhook setup successfully' });
+  } catch (error: any) {
+    console.error(`Error setting up webhook for location ${locationId}:`, error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to setup webhook' });
+  }
+});
+
+// Route to remove webhook for a specific location
+router.delete('/accounts/:accountId/locations/:locationId/remove-webhook', [
+  param('accountId').notEmpty().withMessage('Account ID is required'),
+  param('locationId').notEmpty().withMessage('Location ID is required'),
+], async (req: Request, res: Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ success: false, message: 'Validation failed', errors: errors.array() });
+  }
+
+  const organizationId = (req as AuthenticatedRequest).user?.orgId;
+  if (!organizationId) {
+    return res.status(403).json({ success: false, message: 'Organization ID not found' });
+  }
+
+  const { accountId, locationId } = req.params;
+
+  try {
+    await pubsubService.removeWebhook(organizationId, accountId, locationId);
+    res.json({ success: true, message: 'Webhook removed successfully' });
+  } catch (error: any) {
+    console.error(`Error removing webhook for location ${locationId}:`, error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to remove webhook' });
+  }
+});
+
+// Route to get webhook status
+router.get('/webhook-status', async (req: Request, res: Response) => {
+  const organizationId = (req as AuthenticatedRequest).user?.orgId;
+  if (!organizationId) {
+    return res.status(403).json({ success: false, message: 'Organization ID not found' });
+  }
+
+  try {
+    const subscriptionStatus = await pubsubService.getSubscriptionStatus();
+    res.json({ success: true, data: subscriptionStatus });
+  } catch (error: any) {
+    console.error('Error getting webhook status:', error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to get webhook status' });
+  }
+});
+
+// Route to publish test message
+router.post('/accounts/:accountId/locations/:locationId/test-webhook', [
+  param('accountId').notEmpty().withMessage('Account ID is required'),
+  param('locationId').notEmpty().withMessage('Location ID is required'),
+], async (req: Request, res: Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ success: false, message: 'Validation failed', errors: errors.array() });
+  }
+
+  const organizationId = (req as AuthenticatedRequest).user?.orgId;
+  if (!organizationId) {
+    return res.status(403).json({ success: false, message: 'Organization ID not found' });
+  }
+
+  const { accountId, locationId } = req.params;
+
+  try {
+    await pubsubService.publishTestMessage(organizationId, accountId, locationId);
+    res.json({ success: true, message: 'Test message published successfully' });
+  } catch (error: any) {
+    console.error(`Error publishing test message for location ${locationId}:`, error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to publish test message' });
   }
 });
 

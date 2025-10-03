@@ -1,6 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/database';
 import { GoogleBusinessService } from '../services/googleBusinessService';
+import { GoogleReviewsService } from '../services/googleReviewsService';
+import { pubsubService } from '../services/pubsubService';
 
 const router = Router();
 
@@ -40,21 +42,36 @@ router.post('/google/gbp/:organizationId', async (req: Request, res: Response) =
  */
 async function processGoogleBusinessWebhook(organizationId: string, eventData: any) {
   try {
+    console.log(`Processing webhook event for organization ${organizationId}:`, eventData);
+
     // Store webhook event for audit
     await pool.query(`
-      INSERT INTO app.webhook_events (organization_id, event_type, event_data, received_at, status)
+      INSERT INTO webhook_events (organization_id, event_type, event_data, received_at, status)
       VALUES ($1, $2, $3, NOW(), 'processing')
     `, [organizationId, eventData.eventType || 'unknown', JSON.stringify(eventData)]);
+
+    // Extract account and location information
+    const accountId = eventData.accountId || extractAccountIdFromResource(eventData.resourceName);
+    const locationId = eventData.locationId || extractLocationIdFromResource(eventData.resourceName);
+
+    if (!accountId || !locationId) {
+      throw new Error('Could not extract account ID or location ID from event data');
+    }
 
     // Handle different event types
     switch (eventData.eventType) {
       case 'review.created':
+        await handleReviewCreated(organizationId, accountId, locationId, eventData);
+        break;
       case 'review.updated':
-        await handleReviewEvent(organizationId, eventData);
+        await handleReviewUpdated(organizationId, accountId, locationId, eventData);
+        break;
+      case 'review.deleted':
+        await handleReviewDeleted(organizationId, accountId, locationId, eventData);
         break;
       case 'review.reply.created':
       case 'review.reply.updated':
-        await handleReviewReplyEvent(organizationId, eventData);
+        await handleReviewReply(organizationId, accountId, locationId, eventData);
         break;
       default:
         console.log(`Unhandled event type: ${eventData.eventType}`);
@@ -62,7 +79,7 @@ async function processGoogleBusinessWebhook(organizationId: string, eventData: a
 
     // Mark event as processed
     await pool.query(`
-      UPDATE app.webhook_events 
+      UPDATE webhook_events 
       SET processed_at = NOW(), status = 'processed'
       WHERE organization_id = $1 AND event_data->>'eventType' = $2
       ORDER BY received_at DESC LIMIT 1
@@ -73,7 +90,7 @@ async function processGoogleBusinessWebhook(organizationId: string, eventData: a
     
     // Mark event as failed
     await pool.query(`
-      UPDATE app.webhook_events 
+      UPDATE webhook_events 
       SET processed_at = NOW(), status = 'failed'
       WHERE organization_id = $1 AND event_data->>'eventType' = $2
       ORDER BY received_at DESC LIMIT 1
@@ -82,99 +99,125 @@ async function processGoogleBusinessWebhook(organizationId: string, eventData: a
 }
 
 /**
- * Handle review creation/update events
+ * Extract account ID from resource name
  */
-async function handleReviewEvent(organizationId: string, eventData: any) {
+function extractAccountIdFromResource(resourceName: string): string | null {
+  if (!resourceName) return null;
+  const parts = resourceName.split('/');
+  const accountIndex = parts.findIndex(part => part === 'accounts');
+  return accountIndex !== -1 && parts[accountIndex + 1] ? parts[accountIndex + 1] : null;
+}
+
+/**
+ * Extract location ID from resource name
+ */
+function extractLocationIdFromResource(resourceName: string): string | null {
+  if (!resourceName) return null;
+  const parts = resourceName.split('/');
+  const locationIndex = parts.findIndex(part => part === 'locations');
+  return locationIndex !== -1 && parts[locationIndex + 1] ? parts[locationIndex + 1] : null;
+}
+
+/**
+ * Handle review created event
+ */
+async function handleReviewCreated(organizationId: string, accountId: string, locationId: string, eventData: any) {
   try {
-    const { accountId, locationId, reviewId } = eventData.resourceName?.match(/accounts\/([^/]+)\/locations\/([^/]+)\/reviews\/([^/]+)/) || [];
-    
-    if (!accountId || !locationId || !reviewId) {
-      console.warn('Invalid resource name format:', eventData.resourceName);
-      return;
+    console.log(`Processing new review for organization ${organizationId}`);
+
+    // Sync the specific review using GoogleReviewsService
+    const syncResult = await GoogleReviewsService.syncReviewsToDatabase(
+      organizationId,
+      accountId,
+      locationId
+    );
+
+    // Emit real-time update to connected clients
+    if (global.io) {
+      global.io.to(`org_${organizationId}`).emit('review_created', {
+        organizationId,
+        reviewId: eventData.reviewId,
+        syncResult,
+        timestamp: new Date().toISOString()
+      });
+
+      // Update statistics
+      const statistics = await GoogleReviewsService.getReviewStatistics(organizationId);
+      global.io.to(`org_${organizationId}`).emit('review_statistics_updated', {
+        organizationId,
+        statistics,
+        timestamp: new Date().toISOString()
+      });
     }
 
-    // Get all reviews and find the specific one
-    const reviews = await GoogleBusinessService.getReviews(organizationId, accountId, locationId);
-    const review = reviews.find(r => r.name === `accounts/${accountId}/locations/${locationId}/reviews/${reviewId}`);
-    
-    if (!review) {
-      console.warn('Review not found:', reviewId);
-      return;
-    }
-
-    // Find the business in our database
-    const businessResult = await pool.query(`
-      SELECT id FROM app.businesses 
-      WHERE organization_id = $1 AND google_business_profile_id = $2
-    `, [organizationId, `accounts/${accountId}/locations/${locationId}`]);
-
-    if (businessResult.rows.length === 0) {
-      console.warn('Business not found for organization:', organizationId);
-      return;
-    }
-
-    const businessId = businessResult.rows[0].id;
-
-    // Check if review already exists
-    const existingReview = await pool.query(`
-      SELECT id FROM app.reviews 
-      WHERE establishment_id = $1 AND platform_review_id = $2
-    `, [businessId, review.name]);
-
-    if (existingReview.rows.length > 0) {
-      // Update existing review
-      await pool.query(`
-        UPDATE app.reviews 
-        SET 
-          reviewer_name = $1,
-          reviewer_avatar_url = $2,
-          rating = $3,
-          content = $4,
-          created_at = $5,
-          business_response = $6,
-          response_created_at = $7,
-          sentiment = $8,
-          updated_at = NOW()
-        WHERE establishment_id = $9 AND platform_review_id = $10
-      `, [
-        review.reviewer?.displayName || 'Anonymous',
-        review.reviewer?.profilePhotoUrl || null,
-        review.starRating,
-        review.comment || '',
-        review.createTime ? new Date(review.createTime) : null,
-        review.reviewReply?.comment || null,
-        review.reviewReply?.updateTime ? new Date(review.reviewReply.updateTime) : null,
-        parseInt(review.starRating) >= 4 ? 'positive' : parseInt(review.starRating) >= 3 ? 'neutral' : 'negative',
-        businessId,
-        review.name
-      ]);
-    } else {
-      // Insert new review
-      await pool.query(`
-        INSERT INTO app.reviews (
-          establishment_id, platform, platform_review_id, reviewer_name,
-          reviewer_avatar_url, rating, content, created_at,
-          business_response, response_created_at, sentiment
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-      `, [
-        businessId,
-        'google',
-        review.name,
-        review.reviewer?.displayName || 'Anonymous',
-        review.reviewer?.profilePhotoUrl || null,
-        review.starRating,
-        review.comment || '',
-        review.createTime ? new Date(review.createTime) : null,
-        review.reviewReply?.comment || null,
-        review.reviewReply?.updateTime ? new Date(review.reviewReply.updateTime) : null,
-        parseInt(review.starRating) >= 4 ? 'positive' : parseInt(review.starRating) >= 3 ? 'neutral' : 'negative'
-      ]);
-    }
-
-    console.log(`Successfully processed review event for business ${businessId}`);
-
+    console.log(`Successfully processed new review for organization ${organizationId}`);
   } catch (error) {
-    console.error('Error handling review event:', error);
+    console.error('Error handling review created event:', error);
+    throw error;
+  }
+}
+
+/**
+ * Handle review updated event
+ */
+async function handleReviewUpdated(organizationId: string, accountId: string, locationId: string, eventData: any) {
+  try {
+    console.log(`Processing review update for organization ${organizationId}`);
+
+    // Sync the updated review
+    const syncResult = await GoogleReviewsService.syncReviewsToDatabase(
+      organizationId,
+      accountId,
+      locationId
+    );
+
+    // Emit real-time update
+    if (global.io) {
+      global.io.to(`org_${organizationId}`).emit('review_updated', {
+        organizationId,
+        reviewId: eventData.reviewId,
+        syncResult,
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    console.log(`Successfully processed review update for organization ${organizationId}`);
+  } catch (error) {
+    console.error('Error handling review updated event:', error);
+    throw error;
+  }
+}
+
+/**
+ * Handle review deleted event
+ */
+async function handleReviewDeleted(organizationId: string, accountId: string, locationId: string, eventData: any) {
+  try {
+    console.log(`Processing review deletion for organization ${organizationId}`);
+
+    // Mark review as deleted in database
+    if (eventData.reviewId) {
+      await pool.query(`
+        UPDATE reviews 
+        SET is_public = false, updated_at = NOW()
+        WHERE organization_id = $1 
+          AND platform = 'google' 
+          AND platform_review_id = $2
+      `, [organizationId, eventData.reviewId]);
+    }
+
+    // Emit real-time update
+    if (global.io) {
+      global.io.to(`org_${organizationId}`).emit('review_deleted', {
+        organizationId,
+        reviewId: eventData.reviewId,
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    console.log(`Successfully processed review deletion for organization ${organizationId}`);
+  } catch (error) {
+    console.error('Error handling review deleted event:', error);
     throw error;
   }
 }
@@ -182,44 +225,80 @@ async function handleReviewEvent(organizationId: string, eventData: any) {
 /**
  * Handle review reply events
  */
-async function handleReviewReplyEvent(organizationId: string, eventData: any) {
+async function handleReviewReply(organizationId: string, accountId: string, locationId: string, eventData: any) {
   try {
-    const { accountId, locationId, reviewId } = eventData.resourceName?.match(/accounts\/([^/]+)\/locations\/([^/]+)\/reviews\/([^/]+)/) || [];
-    
-    if (!accountId || !locationId || !reviewId) {
-      console.warn('Invalid resource name format:', eventData.resourceName);
-      return;
+    console.log(`Processing review reply for organization ${organizationId}`);
+
+    // Sync the review to get updated reply
+    const syncResult = await GoogleReviewsService.syncReviewsToDatabase(
+      organizationId,
+      accountId,
+      locationId
+    );
+
+    // Emit real-time update
+    if (global.io) {
+      global.io.to(`org_${organizationId}`).emit('review_reply_updated', {
+        organizationId,
+        reviewId: eventData.reviewId,
+        syncResult,
+        timestamp: new Date().toISOString()
+      });
     }
 
-    // Find the business in our database
-    const businessResult = await pool.query(`
-      SELECT id FROM app.businesses 
-      WHERE organization_id = $1 AND google_business_profile_id = $2
-    `, [organizationId, `accounts/${accountId}/locations/${locationId}`]);
-
-    if (businessResult.rows.length === 0) {
-      console.warn('Business not found for organization:', organizationId);
-      return;
-    }
-
-    const businessId = businessResult.rows[0].id;
-
-    // Update the review with the new reply
-    await pool.query(`
-      UPDATE app.reviews 
-      SET 
-        business_response = $1,
-        response_created_at = NOW(),
-        updated_at = NOW()
-      WHERE establishment_id = $2 AND platform_review_id = $3
-    `, [eventData.reply?.comment || '', businessId, `accounts/${accountId}/locations/${locationId}/reviews/${reviewId}`]);
-
-    console.log(`Successfully processed review reply event for business ${businessId}`);
-
+    console.log(`Successfully processed review reply for organization ${organizationId}`);
   } catch (error) {
     console.error('Error handling review reply event:', error);
     throw error;
   }
 }
+
+/**
+ * Health check endpoint for webhooks
+ */
+router.get('/health', (req: Request, res: Response) => {
+  res.json({
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+    service: 'Google Business Profile Webhooks'
+  });
+});
+
+/**
+ * Webhook status endpoint
+ */
+router.get('/status/:organizationId', async (req: Request, res: Response) => {
+  try {
+    const { organizationId } = req.params;
+    
+    // Get recent webhook events
+    const events = await pool.query(`
+      SELECT event_type, status, received_at, processed_at
+      FROM webhook_events 
+      WHERE organization_id = $1 
+      ORDER BY received_at DESC 
+      LIMIT 10
+    `, [organizationId]);
+
+    // Get Pub/Sub subscription status
+    const subscriptionStatus = await pubsubService.getSubscriptionStatus();
+
+    res.json({
+      success: true,
+      data: {
+        organizationId,
+        recentEvents: events.rows,
+        subscriptionStatus,
+        timestamp: new Date().toISOString()
+      }
+    });
+  } catch (error) {
+    console.error('Error getting webhook status:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to get webhook status'
+    });
+  }
+});
 
 export default router;

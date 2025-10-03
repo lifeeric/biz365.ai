@@ -23,9 +23,11 @@ import aovFrequencyRoutes from './routes/aovFrequency';
 import customerRoutes from './routes/customers';
 import enhancedCreditsRoutes from './routes/credits';
 import googleReviewsRoutes from './routes/googleReviews';
+import webhookRoutes from './routes/webhooks';
 
 // Import services
 import RealtimeSyncService from './services/realtimeSyncService';
+import { pubsubService } from './services/pubsubService';
 
 // Import middleware
 import { authenticateToken } from './middleware/auth';
@@ -122,6 +124,7 @@ class App {
     this.app.use('/api/customers', customerRoutes);
     this.app.use('/api/credits', enhancedCreditsRoutes);
     this.app.use('/api/google-reviews', googleReviewsRoutes);
+    this.app.use('/webhooks', webhookRoutes);
 
     // Root endpoint
     this.app.get('/', (req, res) => {
@@ -144,7 +147,8 @@ class App {
           aovFrequency: '/api/aov-frequency',
           customers: '/api/customers',
           credits: '/api/credits',
-          googleReviews: '/api/google-reviews'
+          googleReviews: '/api/google-reviews',
+          webhooks: '/webhooks'
         }
       });
     });
@@ -176,6 +180,15 @@ class App {
 
       // Initialize default data
       await this.initializeDefaultData();
+
+      // Initialize Pub/Sub service for Google Business Profile webhooks
+      try {
+        await pubsubService.initializeSubscription();
+        console.log('Pub/Sub service initialized for Google Business Profile webhooks.');
+      } catch (error: any) {
+        console.warn('Failed to initialize Pub/Sub service:', error.message);
+        console.log('Continuing without Pub/Sub service...');
+      }
       
     } catch (error) {
       console.error('Unable to connect to the database:', error);
@@ -229,6 +242,10 @@ class App {
       // Shutdown real-time sync service
       await this.realtimeSyncService.shutdown();
       console.log('Real-time sync service shutdown.');
+
+      // Shutdown Pub/Sub service
+      await pubsubService.close();
+      console.log('Pub/Sub service shutdown.');
       
       // Close HTTP server
       this.server.close(() => {
