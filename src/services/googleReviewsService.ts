@@ -2,7 +2,7 @@ import { pool } from '../db/database';
 import { runtimeEnv } from '../config/runtimeEnv';
 import { Review } from '../models/Review';
 import { Customer } from '../models/Customer';
-import { Organization } from '../models/Organization';
+import { initOrganization } from '../models/Organization';
 
 export interface GoogleReviewData {
   name: string;
@@ -99,12 +99,12 @@ export class GoogleReviewsService {
       SET access_token = $1, token_expires_at = $2, updated_at = NOW()
       WHERE organization_id = $3
     `, [
-      tokenData.access_token,
-      new Date(Date.now() + tokenData.expires_in * 1000),
+      (tokenData as any).access_token,
+      new Date(Date.now() + (tokenData as any).expires_in * 1000),
       organizationId
     ]);
 
-    return tokenData.access_token;
+    return (tokenData as any).access_token;
   }
 
   /**
@@ -130,7 +130,7 @@ export class GoogleReviewsService {
     const data = await response.json();
     const profiles: GoogleBusinessProfile[] = [];
 
-    for (const account of data.accounts || []) {
+    for (const account of (data as any).accounts || []) {
       // Get locations for each account
       const locationsResponse = await fetch(
         `${runtimeEnv.gbpBusinessInfoApi}/accounts/${account.name}/locations`,
@@ -145,7 +145,7 @@ export class GoogleReviewsService {
       if (locationsResponse.ok) {
         const locationsData = await locationsResponse.json();
         
-        for (const location of locationsData.locations || []) {
+        for (const location of (locationsData as any).locations || []) {
           profiles.push({
             name: location.name,
             accountId: account.name,
@@ -190,7 +190,7 @@ export class GoogleReviewsService {
     }
 
     const data = await response.json();
-    return data.reviews || [];
+    return (data as any).reviews || [];
   }
 
   /**
@@ -262,7 +262,7 @@ export class GoogleReviewsService {
               isVerified: true,
               isResponded: !!googleReview.reviewReply,
               responseText: googleReview.reviewReply?.comment,
-              responseDate: googleReview.reviewReply ? new Date(googleReview.reviewReply.updateTime) : null,
+              responseDate: googleReview.reviewReply ? new Date(googleReview.reviewReply.updateTime) : undefined,
               updatedAt: new Date(),
             });
             result.updatedReviews++;
@@ -284,7 +284,7 @@ export class GoogleReviewsService {
               isPublic: true,
               isResponded: !!googleReview.reviewReply,
               responseText: googleReview.reviewReply?.comment,
-              responseDate: googleReview.reviewReply ? new Date(googleReview.reviewReply.updateTime) : null,
+              responseDate: googleReview.reviewReply ? new Date(googleReview.reviewReply.updateTime) : undefined,
               helpfulVotes: 0,
               totalVotes: 0,
               metadata: {
@@ -302,11 +302,11 @@ export class GoogleReviewsService {
           
           result.syncedCount++;
         } catch (error) {
-          result.errors.push(`Failed to sync review ${googleReview.reviewId}: ${error.message}`);
+          result.errors.push(`Failed to sync review ${googleReview.reviewId}: ${(error as any).message}`);
         }
       }
     } catch (error) {
-      result.errors.push(`Failed to fetch reviews: ${error.message}`);
+      result.errors.push(`Failed to fetch reviews: ${(error as any).message}`);
     }
 
     return result;
@@ -397,7 +397,7 @@ export class GoogleReviewsService {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
     for (const review of reviews) {
-      ratingDistribution[review.rating]++;
+      ratingDistribution[review.rating as keyof typeof ratingDistribution]++;
       sentimentDistribution[review.sentiment]++;
       platformDistribution[review.platform] = (platformDistribution[review.platform] || 0) + 1;
       
@@ -550,7 +550,7 @@ export class GoogleReviewsService {
       return {
         connected: false,
         businessProfiles: [],
-        error: error.message,
+        error: (error as any).message,
       };
     }
   }

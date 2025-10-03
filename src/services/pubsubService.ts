@@ -177,8 +177,8 @@ export class PubSubService {
       );
 
       // Emit real-time update to connected clients (if Socket.IO is available)
-      if (global.io) {
-        global.io.to(`org_${organizationId}`).emit('review_created', {
+      if ((global as any).io) {
+        (global as any).io.to(`org_${organizationId}`).emit('review_created', {
           organizationId,
           reviewId: event.reviewId,
           syncResult,
@@ -187,7 +187,7 @@ export class PubSubService {
 
         // Update statistics
         const statistics = await GoogleReviewsService.getReviewStatistics(organizationId);
-        global.io.to(`org_${organizationId}`).emit('review_statistics_updated', {
+        (global as any).io.to(`org_${organizationId}`).emit('review_statistics_updated', {
           organizationId,
           statistics,
           timestamp: new Date().toISOString()
@@ -215,8 +215,8 @@ export class PubSubService {
       );
 
       // Emit real-time update
-      if (global.io) {
-        global.io.to(`org_${organizationId}`).emit('review_updated', {
+      if ((global as any).io) {
+        (global as any).io.to(`org_${organizationId}`).emit('review_updated', {
           organizationId,
           reviewId: event.reviewId,
           syncResult,
@@ -249,8 +249,8 @@ export class PubSubService {
       }
 
       // Emit real-time update
-      if (global.io) {
-        global.io.to(`org_${organizationId}`).emit('review_deleted', {
+      if ((global as any).io) {
+        (global as any).io.to(`org_${organizationId}`).emit('review_deleted', {
           organizationId,
           reviewId: event.reviewId,
           timestamp: new Date().toISOString()
@@ -278,8 +278,8 @@ export class PubSubService {
       );
 
       // Emit real-time update
-      if (global.io) {
-        global.io.to(`org_${organizationId}`).emit('review_reply_updated', {
+      if ((global as any).io) {
+        (global as any).io.to(`org_${organizationId}`).emit('review_reply_updated', {
           organizationId,
           reviewId: event.reviewId,
           syncResult,

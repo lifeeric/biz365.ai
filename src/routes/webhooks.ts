@@ -133,8 +133,8 @@ async function handleReviewCreated(organizationId: string, accountId: string, lo
     );
 
     // Emit real-time update to connected clients
-    if (global.io) {
-      global.io.to(`org_${organizationId}`).emit('review_created', {
+    if ((global as any).io) {
+      (global as any).io.to(`org_${organizationId}`).emit('review_created', {
         organizationId,
         reviewId: eventData.reviewId,
         syncResult,
@@ -143,7 +143,7 @@ async function handleReviewCreated(organizationId: string, accountId: string, lo
 
       // Update statistics
       const statistics = await GoogleReviewsService.getReviewStatistics(organizationId);
-      global.io.to(`org_${organizationId}`).emit('review_statistics_updated', {
+      (global as any).io.to(`org_${organizationId}`).emit('review_statistics_updated', {
         organizationId,
         statistics,
         timestamp: new Date().toISOString()
@@ -172,8 +172,8 @@ async function handleReviewUpdated(organizationId: string, accountId: string, lo
     );
 
     // Emit real-time update
-    if (global.io) {
-      global.io.to(`org_${organizationId}`).emit('review_updated', {
+    if ((global as any).io) {
+      (global as any).io.to(`org_${organizationId}`).emit('review_updated', {
         organizationId,
         reviewId: eventData.reviewId,
         syncResult,
@@ -207,8 +207,8 @@ async function handleReviewDeleted(organizationId: string, accountId: string, lo
     }
 
     // Emit real-time update
-    if (global.io) {
-      global.io.to(`org_${organizationId}`).emit('review_deleted', {
+    if ((global as any).io) {
+      (global as any).io.to(`org_${organizationId}`).emit('review_deleted', {
         organizationId,
         reviewId: eventData.reviewId,
         timestamp: new Date().toISOString()
@@ -237,8 +237,8 @@ async function handleReviewReply(organizationId: string, accountId: string, loca
     );
 
     // Emit real-time update
-    if (global.io) {
-      global.io.to(`org_${organizationId}`).emit('review_reply_updated', {
+    if ((global as any).io) {
+      (global as any).io.to(`org_${organizationId}`).emit('review_reply_updated', {
         organizationId,
         reviewId: eventData.reviewId,
         syncResult,
