@@ -51,11 +51,11 @@ RUN npm prune --omit=dev
 # Copy built application from build stage
 COPY --from=build /app/dist ./dist
 
-# Copy scripts if they exist
-COPY --from=build /app/scripts ./scripts 2>/dev/null || true
+# Copy scripts directory (it exists in the build stage)
+COPY --from=build /app/scripts ./scripts
 
 # Make scripts executable
-RUN chmod +x ./scripts/*.sh 2>/dev/null || true
+RUN chmod +x ./scripts/*.sh
 
 # Create logs directory
 RUN mkdir -p /app/logs
