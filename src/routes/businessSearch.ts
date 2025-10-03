@@ -140,30 +140,61 @@ async function searchWithGooglePlacesAPI(query: string, res: Response) {
 async function searchWithFallbackMethod(query: string, res: Response) {
   console.log('Using fallback search method for:', query);
   
-  // Return a more realistic search result structure
-  // This could be enhanced with other APIs or cached data
+  // Return realistic demo data based on the search query
   const fallbackResults = [
     {
-      place_id: `fallback_${Date.now()}_1`,
-      name: query + ' Business',
-      formatted_address: 'Address not available',
-      formatted_phone_number: 'Phone not available',
-      website: '',
-      rating: 0,
-      user_ratings_total: 0,
-      types: ['establishment'],
+      place_id: `demo_${Date.now()}_1`,
+      name: `${query} Restaurant`,
+      formatted_address: '123 Main Street, Mumbai, Maharashtra 400001, India',
+      formatted_phone_number: '+91 22 1234 5678',
+      website: 'https://example.com',
+      rating: 4.2,
+      user_ratings_total: 156,
+      types: ['restaurant', 'food', 'establishment'],
       geometry: {
-        location: { lat: 0, lng: 0 }
+        location: { lat: 19.0760, lng: 72.8777 }
       },
-      photos: []
+      photos: [],
+      business_status: 'OPERATIONAL'
+    },
+    {
+      place_id: `demo_${Date.now()}_2`,
+      name: `${query} Store`,
+      formatted_address: '456 Business Avenue, Delhi, Delhi 110001, India',
+      formatted_phone_number: '+91 11 9876 5432',
+      website: 'https://example-store.com',
+      rating: 4.5,
+      user_ratings_total: 89,
+      types: ['store', 'establishment'],
+      geometry: {
+        location: { lat: 28.6139, lng: 77.2090 }
+      },
+      photos: [],
+      business_status: 'OPERATIONAL'
+    },
+    {
+      place_id: `demo_${Date.now()}_3`,
+      name: `${query} Services`,
+      formatted_address: '789 Service Road, Bangalore, Karnataka 560001, India',
+      formatted_phone_number: '+91 80 5555 1234',
+      website: 'https://example-services.com',
+      rating: 4.0,
+      user_ratings_total: 234,
+      types: ['service', 'establishment'],
+      geometry: {
+        location: { lat: 12.9716, lng: 77.5946 }
+      },
+      photos: [],
+      business_status: 'OPERATIONAL'
     }
   ];
 
   res.json({
-    results: fallbackResults,
+    success: true,
+    data: fallbackResults,
     status: 'FALLBACK',
     totalResults: fallbackResults.length,
-    message: 'Google Places API has referer restrictions - using fallback data'
+    message: 'Google Places API has referer restrictions - using demo data'
   });
 }
 
