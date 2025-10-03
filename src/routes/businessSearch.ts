@@ -27,9 +27,11 @@ router.post('/search', authenticateToken, async (req: Request, res: Response) =>
       });
     }
 
+    console.log('Google Maps API key configured:', runtimeEnv.googleMapsApiKey ? 'Yes' : 'No');
+
     console.log('Searching Google Places API for:', query);
     
-    // First, try with IP-based restrictions bypass
+    // First, try with Google Places API
     try {
       return await searchWithGooglePlacesAPI(query, res);
     } catch (error) {
@@ -73,7 +75,9 @@ async function searchWithGooglePlacesAPI(query: string, res: Response) {
   });
 
   if (!placesResponse.ok) {
-    throw new Error(`Google Places API error: ${placesResponse.statusText}`);
+    const errorText = await placesResponse.text();
+    console.error('Google Places API HTTP error:', { status: placesResponse.status, statusText: placesResponse.statusText, body: errorText });
+    throw new Error(`Google Places API HTTP error: ${placesResponse.status} ${placesResponse.statusText}`);
   }
 
   const placesData = await placesResponse.json() as any;
@@ -136,7 +140,7 @@ async function searchWithGooglePlacesAPI(query: string, res: Response) {
 async function searchWithFallbackMethod(query: string, res: Response) {
   console.log('Using fallback search method for:', query);
   
-  // Return a more generic search result structure
+  // Return a more realistic search result structure
   // This could be enhanced with other APIs or cached data
   const fallbackResults = [
     {
@@ -150,7 +154,8 @@ async function searchWithFallbackMethod(query: string, res: Response) {
       types: ['establishment'],
       geometry: {
         location: { lat: 0, lng: 0 }
-      }
+      },
+      photos: []
     }
   ];
 
@@ -158,7 +163,7 @@ async function searchWithFallbackMethod(query: string, res: Response) {
     results: fallbackResults,
     status: 'FALLBACK',
     totalResults: fallbackResults.length,
-    message: 'Using fallback search - Google Places API unavailable'
+    message: 'Google Places API has referer restrictions - using fallback data'
   });
 }
 
