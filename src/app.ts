@@ -22,6 +22,7 @@ import customerInsightsRoutes from './routes/customerInsights';
 import aovFrequencyRoutes from './routes/aovFrequency';
 import customerRoutes from './routes/customers';
 import enhancedCreditsRoutes from './routes/credits';
+import googleReviewsRoutes from './routes/googleReviews';
 
 // Import services
 import RealtimeSyncService from './services/realtimeSyncService';
@@ -120,6 +121,7 @@ class App {
     this.app.use('/api/aov-frequency', aovFrequencyRoutes);
     this.app.use('/api/customers', customerRoutes);
     this.app.use('/api/credits', enhancedCreditsRoutes);
+    this.app.use('/api/google-reviews', googleReviewsRoutes);
 
     // Root endpoint
     this.app.get('/', (req, res) => {
@@ -141,7 +143,8 @@ class App {
           customerInsights: '/api/customer-insights',
           aovFrequency: '/api/aov-frequency',
           customers: '/api/customers',
-          credits: '/api/credits'
+          credits: '/api/credits',
+          googleReviews: '/api/google-reviews'
         }
       });
     });
