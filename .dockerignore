@@ -207,8 +207,8 @@ __tests__/
 *.spec.js
 *.spec.ts
 
-# Development scripts
-scripts/
+# Development scripts (keep scripts/ for deployment)
+# scripts/
 migrations/
 *.sql
 
