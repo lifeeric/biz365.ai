@@ -19,6 +19,19 @@ router.get('/config', authenticateToken, async (req: Request, res: Response) => 
       });
     }
 
+    // Validate API key before returning
+    if (!runtimeEnv.googleMapsApiKey) {
+      console.error('Google Maps API key not configured in environment');
+      return res.status(500).json({ 
+        success: false, 
+        message: 'Google Maps API key not configured' 
+      });
+    }
+
+    console.log('Google Maps API key configured:', runtimeEnv.googleMapsApiKey ? 'Yes' : 'No');
+    console.log('API key length:', runtimeEnv.googleMapsApiKey.length);
+    console.log('API key starts with:', runtimeEnv.googleMapsApiKey.substring(0, 10) + '...');
+
     // Return the API key and configuration for client-side usage
     res.json({
       success: true,
