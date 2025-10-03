@@ -26,6 +26,7 @@ import biztagRoutes from './routes/biztag';
 import billingRoutes from './routes/billing';
 import googleBusinessRoutes from './routes/googleBusiness';
 import businessSearchRoutes from './routes/businessSearch';
+import googlePlacesRoutes from './routes/googlePlaces';
 import googlePlacesProxyRoutes from './routes/googlePlacesProxy';
 import webhookRoutes from './routes/webhooks';
 import businessRoutes from './routes/businesses';
@@ -295,6 +296,7 @@ app.use('/api/biztag', biztagRoutes); // BizTag configuration
 app.use('/api/billing', billingRoutes); // Billing and subscription management
 app.use('/api/google-business', googleBusinessRoutes); // Google Business Profile integration
 app.use('/api/business', businessSearchRoutes); // Business search using Google Places API
+app.use('/api/google-places', googlePlacesRoutes); // Google Places API configuration for client-side
 app.use('/api/businesses', businessRoutes); // Multi-business management
 app.use('/api/reviews', reviewRoutes); // Reviews management for businesses
 app.use('/api/reputation', reputationRoutes); // Real-time reputation data
