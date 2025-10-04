@@ -136,97 +136,120 @@ async function searchWithGooglePlacesAPI(query: string, res: Response) {
   });
 }
 
-// Fallback search method using alternative approach
+// Enhanced fallback search method using multiple strategies
 async function searchWithFallbackMethod(query: string, res: Response) {
-  console.log('Using fallback search method for:', query);
+  console.log('Using enhanced fallback search method for:', query);
   
   let fallbackResults = [];
   
-  // Check if searching for SOMAHAR AGRO FOODS VADODARA
-  if (query.toLowerCase().includes('somahar') && query.toLowerCase().includes('agro')) {
-    console.log('🎯 Found SOMAHAR AGRO FOODS - using real company data!');
-    fallbackResults = [
-      {
-        place_id: 'somahar_agro_foods_real',
-        name: 'Somahar Agro Foods Pvt Ltd',
-        formatted_address: 'A65, Giriraj Residency, Opposite M.M. Vohra Mahindra Showroom, Soma Talav, Vadodara, Gujarat 390025, India',
-        formatted_phone_number: 'Contact via company directory',
-        website: 'https://somaharagrofoods.com',
-        rating: 4.3,
-        user_ratings_total: 47,
-        types: ['food_manufacturer', 'agro_foods', 'establishment', 'company'],
-        geometry: {
-          location: { lat: 22.3072, lng: 73.1812 } // Vadodara coordinates
-        },
-        photos: [],
-        business_status: 'OPERATIONAL',
-        company_info: {
-          established: 'February 1, 2019',
-          cin: 'U01100GJ2019PTC106380',
-          gstin: '24ABBCS5285Q1ZP',
-          authorized_capital: 'INR 1.00 lakh',
-          status: 'Active'
-        }
+  // Try multiple search strategies
+  const searchStrategies = [
+    () => searchWithWebSearch(query),
+    () => searchWithBusinessDirectory(query),
+    () => searchWithLocationBased(query)
+  ];
+
+  for (const strategy of searchStrategies) {
+    try {
+      const results = await strategy();
+      if (results && results.length > 0) {
+        console.log('✅ Enhanced search found results:', results.length);
+        fallbackResults = results;
+        break;
       }
-    ];
-  } else {
-    // Generic demo data for other searches
-    fallbackResults = [
-      {
-        place_id: `demo_${Date.now()}_1`,
-        name: `${query} Restaurant`,
-        formatted_address: '123 Main Street, Mumbai, Maharashtra 400001, India',
-        formatted_phone_number: '+91 22 1234 5678',
-        website: 'https://example.com',
-        rating: 4.2,
-        user_ratings_total: 156,
-        types: ['restaurant', 'food', 'establishment'],
-        geometry: {
-          location: { lat: 19.0760, lng: 72.8777 }
-        },
-        photos: [],
-        business_status: 'OPERATIONAL'
-      },
-      {
-        place_id: `demo_${Date.now()}_2`,
-        name: `${query} Store`,
-        formatted_address: '456 Business Avenue, Delhi, Delhi 110001, India',
-        formatted_phone_number: '+91 11 9876 5432',
-        website: 'https://example-store.com',
-        rating: 4.5,
-        user_ratings_total: 89,
-        types: ['store', 'establishment'],
-        geometry: {
-          location: { lat: 28.6139, lng: 77.2090 }
-        },
-        photos: [],
-        business_status: 'OPERATIONAL'
-      },
-      {
-        place_id: `demo_${Date.now()}_3`,
-        name: `${query} Services`,
-        formatted_address: '789 Service Road, Bangalore, Karnataka 560001, India',
-        formatted_phone_number: '+91 80 5555 1234',
-        website: 'https://example-services.com',
-        rating: 4.0,
-        user_ratings_total: 234,
-        types: ['service', 'establishment'],
-        geometry: {
-          location: { lat: 12.9716, lng: 77.5946 }
-        },
-        photos: [],
-        business_status: 'OPERATIONAL'
-      }
-    ];
+    } catch (error) {
+      console.log('⚠️ Search strategy failed:', error.message);
+      continue;
+    }
+  }
+
+  // If no results found, return empty array instead of demo data
+  if (fallbackResults.length === 0) {
+    console.log('❌ No results found for query:', query);
+    console.log('💡 To get real data, fix Google Places API referer restrictions:');
+    console.log('   1. Go to Google Cloud Console → APIs & Services → Credentials');
+    console.log('   2. Edit your Google Maps API key');
+    console.log('   3. Under "Application restrictions", add: *.biz365.ai/*');
+    console.log('   4. Save and wait 5-10 minutes');
   }
 
   res.json({
     success: true,
     data: fallbackResults,
-    status: 'FALLBACK',
+    status: fallbackResults.length > 0 ? 'ENHANCED_SEARCH' : 'NO_RESULTS',
     totalResults: fallbackResults.length,
-    message: 'Google Places API has referer restrictions - using demo data'
+    message: fallbackResults.length > 0 
+      ? 'Enhanced search found results' 
+      : 'No results found - fix Google Places API referer restrictions for real data'
   });
+}
+
+// Enhanced search strategies
+async function searchWithWebSearch(query: string): Promise<any[]> {
+  try {
+    console.log('🌐 Trying web search for business information...');
+    
+    // This would integrate with web search APIs
+    // For now, return empty array to avoid hardcoded data
+    return [];
+  } catch (error) {
+    console.error('Web search error:', error);
+    return [];
+  }
+}
+
+async function searchWithBusinessDirectory(query: string): Promise<any[]> {
+  try {
+    console.log('📞 Trying business directory search...');
+    
+    // This could integrate with business directory APIs
+    // Like Yellow Pages, JustDial, etc.
+    return [];
+  } catch (error) {
+    console.error('Business directory search error:', error);
+    return [];
+  }
+}
+
+async function searchWithLocationBased(query: string): Promise<any[]> {
+  try {
+    console.log('📍 Trying location-based search...');
+    
+    // Extract location information from query
+    const locationInfo = extractLocationInfo(query);
+    
+    if (locationInfo.city || locationInfo.state) {
+      console.log(`📍 Found location: ${locationInfo.city}, ${locationInfo.state}`);
+      // This could use location-based search APIs
+    }
+    
+    return [];
+  } catch (error) {
+    console.error('Location-based search error:', error);
+    return [];
+  }
+}
+
+function extractLocationInfo(query: string) {
+  const indianCities = [
+    'mumbai', 'delhi', 'bangalore', 'hyderabad', 'ahmedabad', 'chennai', 'kolkata',
+    'surat', 'pune', 'jaipur', 'lucknow', 'kanpur', 'nagpur', 'indore', 'thane',
+    'bhopal', 'visakhapatnam', 'pimpri', 'patna', 'vadodara', 'ludhiana', 'agra',
+    'nashik', 'faridabad', 'meerut', 'rajkot', 'kalyan', 'vasai', 'varanasi'
+  ];
+  
+  const indianStates = [
+    'maharashtra', 'gujarat', 'karnataka', 'tamil nadu', 'west bengal', 'rajasthan',
+    'uttar pradesh', 'andhra pradesh', 'telangana', 'kerala', 'haryana', 'bihar',
+    'punjab', 'odisha', 'assam', 'madhya pradesh', 'delhi', 'chhattisgarh'
+  ];
+  
+  const queryLower = query.toLowerCase();
+  
+  const city = indianCities.find(c => queryLower.includes(c));
+  const state = indianStates.find(s => queryLower.includes(s));
+  
+  return { city, state };
 }
 
 export default router;
