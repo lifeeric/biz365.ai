@@ -158,7 +158,7 @@ async function searchWithFallbackMethod(query: string, res: Response) {
         break;
       }
     } catch (error) {
-      console.log('⚠️ Search strategy failed:', error.message);
+      console.log('⚠️ Search strategy failed:', error instanceof Error ? error.message : 'Unknown error');
       continue;
     }
   }
