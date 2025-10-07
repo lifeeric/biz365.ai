@@ -109,9 +109,9 @@ const googleBusinessClientSecret = process.env.GOOGLE_BUSINESS_CLIENT_SECRET || 
 const googleBusinessRedirectUri = process.env.GOOGLE_BUSINESS_REDIRECT_URI || `${apiUrl}/oauth/google/callback`;
 const googleBusinessScopes = process.env.GOOGLE_BUSINESS_SCOPES || 'https://www.googleapis.com/auth/business.manage';
 
-// Google Business Profile APIs
+// Google Business Profile APIs (Updated to new endpoints)
 const gbpAccountMgmtApi = process.env.GBP_ACCOUNT_MGMT_API || 'https://mybusinessaccountmanagement.googleapis.com/v1';
-const gbpBusinessInfoApi = process.env.GBP_BUSINESS_INFO_API || 'https://mybusinessbusinessinformation.googleapis.com/v1';
+const gbpBusinessInfoApi = process.env.GBP_BUSINESS_INFO_API || 'https://businessprofile.googleapis.com/v1';
 const gbpPerformanceApi = process.env.GBP_PERFORMANCE_API || 'https://businessprofileperformance.googleapis.com/v1';
 const gbpVerificationsApi = process.env.GBP_VERIFICATIONS_API || 'https://mybusinessverifications.googleapis.com/v1';
 
