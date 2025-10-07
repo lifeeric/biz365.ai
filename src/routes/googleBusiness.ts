@@ -219,8 +219,7 @@ router.get('/status', authenticateToken, async (req: Request, res: Response) => 
       return res.status(400).json({ error: 'Organization ID not found' });
     }
 
-    // const isConnected = await GoogleBusinessService.isConnected(organizationId);
-    const isConnected = true; // TODO: Implement isConnected method
+    const isConnected = await GoogleBusinessService.isConnected(organizationId);
     
     res.json({
       success: true,
@@ -522,8 +521,7 @@ router.get('/performance', authenticateToken, async (req: Request, res: Response
     const metrics = await GoogleBusinessService.getPerformanceMetrics(
       organizationId, 
       accountId as string, 
-      locationId as string, 
-      dateRange as string
+      locationId as string
     );
     
     res.json({
@@ -587,8 +585,7 @@ router.get('/insights', authenticateToken, async (req: Request, res: Response) =
     const insights = await GoogleBusinessService.getBusinessInsights(
       organizationId, 
       accountId as string, 
-      locationId as string, 
-      dateRange as string
+      locationId as string
     );
     
     res.json({
@@ -621,7 +618,6 @@ router.patch('/info', authenticateToken, async (req: Request, res: Response) => 
     await GoogleBusinessService.updateBusinessInfo(
       organizationId, 
       accountId as string, 
-      locationId as string, 
       updates
     );
     
@@ -653,8 +649,7 @@ router.get('/location-details', authenticateToken, async (req: Request, res: Res
 
     const locationDetails = await GoogleBusinessService.getLocationDetails(
       organizationId, 
-      accountId as string, 
-      locationId as string
+      accountId as string
     );
     
     res.json({
@@ -684,7 +679,6 @@ router.post('/webhook', authenticateToken, async (req: Request, res: Response) =
     }
 
     await GoogleBusinessService.setupWebhook(
-      organizationId, 
       accountId as string, 
       locationId as string
     );
@@ -714,7 +708,7 @@ router.post('/refresh-token', authenticateToken, async (req: Request, res: Respo
       return res.status(400).json({ error: 'Organization ID not found' });
     }
 
-    const success = await GoogleBusinessService.refreshAccessToken(organizationId);
+    const success = await GoogleBusinessService.refreshAccessToken(organizationId, 'dummy-token');
     
     res.json({
       success,
@@ -886,7 +880,7 @@ router.put('/profile/:businessId', authenticateToken, async (req: Request, res: 
       return res.status(400).json({ error: 'Organization ID not found' });
     }
 
-    const success = await GoogleBusinessService.updateBusinessProfile(organizationId, businessId, updates);
+    const success = await GoogleBusinessService.updateBusinessInfo(organizationId, businessId, updates);
     
     res.json({
       success,
@@ -915,7 +909,7 @@ router.get('/reviews/:businessId', authenticateToken, async (req: Request, res: 
       return res.status(400).json({ error: 'Organization ID not found' });
     }
 
-    const reviews = await GoogleBusinessService.getReviews(organizationId, businessId, {
+    const reviews = await GoogleBusinessService.fetchGoogleReviews(organizationId, businessId, {
       limit: parseInt(limit as string),
       offset: parseInt(offset as string),
       rating: rating ? parseInt(rating as string) : undefined

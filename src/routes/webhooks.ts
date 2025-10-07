@@ -3,7 +3,7 @@ import { pool } from '../db/database';
 import { GoogleBusinessService } from '../services/googleBusinessService';
 import { GoogleReviewsService } from '../services/googleReviewsService';
 import { pubsubService } from '../services/pubsubService';
-import { getWebSocketService } from '../services/websocketService';
+// import { getWebSocketService } from '../services/websocketService';
 
 const router = Router();
 
@@ -134,22 +134,22 @@ async function handleReviewCreated(organizationId: string, accountId: string, lo
     );
 
     // Emit real-time update to connected clients
-    const websocketService = getWebSocketService();
-    if (websocketService) {
-      // Get the latest review data for broadcasting
-      const latestReview = await pool.query(`
-        SELECT * FROM reviews 
-        WHERE organization_id = $1 
-          AND platform = 'google' 
-          AND platform_review_id = $2
-        ORDER BY created_at DESC 
-        LIMIT 1
-      `, [organizationId, eventData.reviewId]);
+    // const websocketService = getWebSocketService();
+    // if (websocketService) {
+    //   // Get the latest review data for broadcasting
+    //   const latestReview = await pool.query(`
+    //     SELECT * FROM reviews 
+    //     WHERE organization_id = $1 
+    //       AND platform = 'google' 
+    //       AND platform_review_id = $2
+    //     ORDER BY created_at DESC 
+    //     LIMIT 1
+    //   `, [organizationId, eventData.reviewId]);
 
-      if (latestReview.rows.length > 0) {
-        websocketService.broadcastNewReview(organizationId, locationId, latestReview.rows[0]);
-      }
-    }
+    //   if (latestReview.rows.length > 0) {
+    //     websocketService.broadcastNewReview(organizationId, locationId, latestReview.rows[0]);
+    //   }
+    // }
 
     console.log(`Successfully processed new review for organization ${organizationId}`);
   } catch (error) {

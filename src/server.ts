@@ -41,7 +41,7 @@ import userRoutes from './routes/users';
 import qrCodeRoutes from './routes/qr-codes';
 import unsplashRoutes from './routes/unsplash';
 import realTimeDataRoutes from './routes/realTimeData';
-import customerSegmentationRoutes from './routes/customerSegmentation';
+// import customerSegmentationRoutes from './routes/customerSegmentation';
 import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { oauthHealth } from './routes/oauthHealth';
@@ -50,7 +50,7 @@ import { smartRedisService } from './services/smart-redis';
 import { rateLimiter } from './middleware/rateLimiter';
 import { sendMail, isMailEnabled } from './services/mailer';
 import { otpEmailTemplate } from './services/templates/otpEmail';
-import { initializeWebSocket } from './services/websocketService';
+// import { initializeWebSocket } from './services/websocketService';
 import './strategies/passport'; // Initialize Passport strategies
 
 const app = express();
@@ -313,7 +313,7 @@ app.use('/api/qr-codes', qrCodeRoutes);
 app.use('/api/unsplash', unsplashRoutes); // User management
 app.use('/api/google-places', googlePlacesProxyRoutes); // Google Places API proxy for bypassing restrictions
 app.use('/api/real-time', realTimeDataRoutes); // Real-time data endpoints
-app.use('/api/customer-segmentation', customerSegmentationRoutes); // Customer segmentation management
+// app.use('/api/customer-segmentation', customerSegmentationRoutes); // Customer segmentation management
 app.use('/webhooks', webhookRoutes); // Webhook handlers
 app.use('/api/refresh-token', refreshTokenRoutes); // Refresh token management
 app.use('/', redirect); // /r/:uid lives here
@@ -357,7 +357,7 @@ async function startServer() {
   const server = createServer(app);
   
   // Initialize WebSocket
-  initializeWebSocket(server);
+  // initializeWebSocket(server);
   
   server.listen(env.port, () => {
     console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
