@@ -52,6 +52,7 @@ import { sendMail, isMailEnabled } from './services/mailer';
 import { otpEmailTemplate } from './services/templates/otpEmail';
 // import { initializeWebSocket } from './services/websocketService';
 import './strategies/passport'; // Initialize Passport strategies
+import { initializeWebSocket } from './services/websocketService';
 
 const app = express();
 
@@ -357,7 +358,7 @@ async function startServer() {
   const server = createServer(app);
   
   // Initialize WebSocket
-  // initializeWebSocket(server);
+  initializeWebSocket(server);
   
   server.listen(env.port, () => {
     console.log(`API up on port ${env.port}, API URL: ${env.apiUrl}`);
