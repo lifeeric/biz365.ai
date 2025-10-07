@@ -7,6 +7,7 @@ import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../config/database';
 import { CustomerMetrics } from '../models/CustomerMetrics';
 import { Order } from '../models/Order';
+import autoSegmentationService from './autoSegmentationService';
 
 export interface AOVCalculationResult {
   lifetimeAov: number;
@@ -349,6 +350,14 @@ class AOVFrequencyService {
 
       // Update customer metrics
       const metrics = await this.updateCustomerMetrics(orderData.customerId, orderData.organizationId);
+
+      // Automatically update customer segment
+      try {
+        await autoSegmentationService.updateCustomerSegmentOnOrder(orderData.customerId, orderData.organizationId);
+      } catch (error) {
+        console.error('Error updating customer segment on order:', error);
+        // Don't fail order processing if segmentation fails
+      }
 
       await transaction.commit();
 

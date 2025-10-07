@@ -776,6 +776,7 @@ router.get('/me', authenticateToken, async (req: Request, res: Response) => {
         firstName: user.first_name,
         lastName: user.last_name,
         fullName: user.full_name,
+        organizationId: user.organization_id,
         emailVerified: !!user.email_verified_at,
         createdAt: user.created_at,
         lastLoginAt: user.last_login_at

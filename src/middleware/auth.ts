@@ -46,7 +46,7 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
 
     // Validate user exists in database
     const userResult = await pool.query(`
-      SELECT id, email, first_name, last_name, is_active, deleted_at
+      SELECT id, email, first_name, last_name, organization_id, is_active, deleted_at
       FROM app.users 
       WHERE id = $1 AND deleted_at IS NULL
     `, [payload.userId]);

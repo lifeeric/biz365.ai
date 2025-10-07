@@ -701,6 +701,33 @@ router.post('/webhook', authenticateToken, async (req: Request, res: Response) =
 });
 
 /**
+ * Refresh Google Business token
+ * POST /api/google-business/refresh-token
+ */
+router.post('/refresh-token', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    const success = await GoogleBusinessService.refreshAccessToken(organizationId);
+    
+    res.json({
+      success,
+      message: success ? 'Token refreshed successfully' : 'Failed to refresh token'
+    });
+  } catch (error) {
+    console.error('Google Business token refresh error:', error);
+    res.status(500).json({ 
+      error: 'Failed to refresh token',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
  * Disconnect Google Business account
  * DELETE /api/google-business/disconnect
  */
@@ -813,5 +840,340 @@ function generateDraftReply(review: any, tone: string): string {
 
   return draft;
 }
+
+/**
+ * Get business profile details
+ * GET /api/google-business/profile/:businessId
+ */
+router.get('/profile/:businessId', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId } = req.params;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    // Get business profile from Google API
+    const profile = await GoogleBusinessService.getBusinessProfile(organizationId, businessId);
+    
+    res.json({
+      success: true,
+      profile
+    });
+  } catch (error) {
+    console.error('Error fetching business profile:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch business profile',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Update business profile
+ * PUT /api/google-business/profile/:businessId
+ */
+router.put('/profile/:businessId', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId } = req.params;
+    const updates = req.body;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    const success = await GoogleBusinessService.updateBusinessProfile(organizationId, businessId, updates);
+    
+    res.json({
+      success,
+      message: success ? 'Business profile updated successfully' : 'Failed to update business profile'
+    });
+  } catch (error) {
+    console.error('Error updating business profile:', error);
+    res.status(500).json({ 
+      error: 'Failed to update business profile',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Get reviews for a business
+ * GET /api/google-business/reviews/:businessId
+ */
+router.get('/reviews/:businessId', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId } = req.params;
+    const { limit = 50, offset = 0, rating } = req.query;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    const reviews = await GoogleBusinessService.getReviews(organizationId, businessId, {
+      limit: parseInt(limit as string),
+      offset: parseInt(offset as string),
+      rating: rating ? parseInt(rating as string) : undefined
+    });
+    
+    res.json({
+      success: true,
+      reviews
+    });
+  } catch (error) {
+    console.error('Error fetching reviews:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch reviews',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Respond to a review
+ * POST /api/google-business/reviews/:businessId/:reviewId/respond
+ */
+router.post('/reviews/:businessId/:reviewId/respond', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId, reviewId } = req.params;
+    const { responseText } = req.body;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    if (!responseText || responseText.trim().length === 0) {
+      return res.status(400).json({ error: 'Response text is required' });
+    }
+
+    const success = await GoogleBusinessService.respondToReview(organizationId, businessId, reviewId, responseText);
+    
+    res.json({
+      success,
+      message: success ? 'Review response posted successfully' : 'Failed to post review response'
+    });
+  } catch (error) {
+    console.error('Error responding to review:', error);
+    res.status(500).json({ 
+      error: 'Failed to respond to review',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Get business insights
+ * GET /api/google-business/insights/:businessId
+ */
+router.get('/insights/:businessId', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId } = req.params;
+    const { period = 'week' } = req.query;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    const insights = await GoogleBusinessService.getBusinessInsights(organizationId, businessId, period as string);
+    
+    res.json({
+      success: true,
+      insights
+    });
+  } catch (error) {
+    console.error('Error fetching business insights:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch business insights',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Get review analytics
+ * GET /api/google-business/analytics/:businessId/reviews
+ */
+router.get('/analytics/:businessId/reviews', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId } = req.params;
+    const { period = 'month' } = req.query;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    const analytics = await GoogleBusinessService.getReviewAnalytics(organizationId, businessId, period as string);
+    
+    res.json({
+      success: true,
+      analytics
+    });
+  } catch (error) {
+    console.error('Error fetching review analytics:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch review analytics',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Perform sentiment analysis on reviews
+ * POST /api/google-business/sentiment-analysis
+ */
+router.post('/sentiment-analysis', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { reviews } = req.body;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    if (!reviews || !Array.isArray(reviews)) {
+      return res.status(400).json({ error: 'Reviews array is required' });
+    }
+
+    const analysis = await GoogleBusinessService.analyzeReviewSentiment(organizationId, reviews);
+    
+    res.json({
+      success: true,
+      analysis
+    });
+  } catch (error) {
+    console.error('Error analyzing review sentiment:', error);
+    res.status(500).json({ 
+      error: 'Failed to analyze review sentiment',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Bulk respond to reviews
+ * POST /api/google-business/reviews/:businessId/bulk-respond
+ */
+router.post('/reviews/:businessId/bulk-respond', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId } = req.params;
+    const { responses } = req.body;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    if (!responses || !Array.isArray(responses)) {
+      return res.status(400).json({ error: 'Responses array is required' });
+    }
+
+    const results = await GoogleBusinessService.bulkRespondToReviews(organizationId, businessId, responses);
+    
+    res.json({
+      success: true,
+      results
+    });
+  } catch (error) {
+    console.error('Error bulk responding to reviews:', error);
+    res.status(500).json({ 
+      error: 'Failed to bulk respond to reviews',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Export reviews data
+ * GET /api/google-business/reviews/:businessId/export
+ */
+router.get('/reviews/:businessId/export', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId } = req.params;
+    const { format = 'csv', startDate, endDate } = req.query;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    const downloadUrl = await GoogleBusinessService.exportReviews(organizationId, businessId, {
+      format: format as string,
+      startDate: startDate as string,
+      endDate: endDate as string
+    });
+    
+    res.json({
+      success: true,
+      downloadUrl
+    });
+  } catch (error) {
+    console.error('Error exporting reviews:', error);
+    res.status(500).json({ 
+      error: 'Failed to export reviews',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Get review templates
+ * GET /api/google-business/templates
+ */
+router.get('/templates', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    const templates = await GoogleBusinessService.getReviewTemplates(organizationId);
+    
+    res.json({
+      success: true,
+      templates
+    });
+  } catch (error) {
+    console.error('Error fetching review templates:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch review templates',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Create review template
+ * POST /api/google-business/templates
+ */
+router.post('/templates', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const template = req.body;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    const createdTemplate = await GoogleBusinessService.createReviewTemplate(organizationId, template);
+    
+    res.json({
+      success: true,
+      template: createdTemplate
+    });
+  } catch (error) {
+    console.error('Error creating review template:', error);
+    res.status(500).json({ 
+      error: 'Failed to create review template',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
 
 export default router;

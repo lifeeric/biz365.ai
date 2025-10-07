@@ -616,6 +616,61 @@ export class GoogleBusinessService {
   }
 
   /**
+   * Refresh access token for organization
+   */
+  static async refreshAccessToken(organizationId: string): Promise<boolean> {
+    try {
+      const result = await pool.query(`
+        SELECT refresh_token FROM app.google_business_accounts 
+        WHERE organization_id = $1
+        ORDER BY created_at DESC 
+        LIMIT 1
+      `, [organizationId]);
+
+      if (result.rows.length === 0) {
+        throw new Error('No Google Business account found for organization');
+      }
+
+      const refreshToken = result.rows[0].refresh_token;
+      
+      const response = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          client_id: runtimeEnv.googleBusinessClientId,
+          client_secret: runtimeEnv.googleBusinessClientSecret,
+          refresh_token: refreshToken,
+          grant_type: 'refresh_token',
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Token refresh failed: ${response.statusText}`);
+      }
+
+      const tokenData = await response.json();
+      
+      // Update the access token in database
+      await pool.query(`
+        UPDATE app.google_business_accounts 
+        SET access_token = $1, token_expires_at = $2, updated_at = NOW()
+        WHERE organization_id = $3
+      `, [
+        tokenData.access_token,
+        new Date(Date.now() + tokenData.expires_in * 1000),
+        organizationId
+      ]);
+
+      return true;
+    } catch (error) {
+      console.error('Error refreshing access token:', error);
+      return false;
+    }
+  }
+
+  /**
    * Disconnect Google Business account
    */
   static async disconnect(organizationId: string): Promise<void> {
@@ -623,5 +678,473 @@ export class GoogleBusinessService {
       DELETE FROM app.google_business_accounts 
       WHERE organization_id = $1
     `, [organizationId]);
+  }
+
+  /**
+   * Get business profile details
+   */
+  static async getBusinessProfile(organizationId: string, businessId: string): Promise<any> {
+    try {
+      const accessToken = await this.getValidAccessToken(organizationId);
+      
+      // First get accounts to find the right one
+      const accounts = await this.getAccounts(organizationId);
+      if (accounts.length === 0) {
+        throw new Error('No Google Business accounts found');
+      }
+
+      // Get locations for the first account
+      const locations = await this.getLocations(organizationId, accounts[0].name);
+      const location = locations.find(loc => loc.name === businessId) || locations[0];
+      
+      if (!location) {
+        throw new Error('Business location not found');
+      }
+
+      // Get detailed location information
+      const response = await fetch(
+        `${runtimeEnv.gbpBusinessInfoApi}/accounts/${accounts[0].name}/locations/${location.name}`,
+        {
+          headers: {
+            'Authorization': `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch business profile: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      
+      return {
+        id: location.name,
+        name: data.title || 'Business Profile',
+        rating: parseFloat(data.regularHours?.rating) || 0,
+        totalReviews: parseInt(data.regularHours?.totalReviewCount) || 0,
+        address: data.storefrontAddress?.addressLines?.join(', ') || '',
+        phone: data.primaryPhone || '',
+        website: data.websiteUri || '',
+        hours: this.formatBusinessHours(data.regularHours),
+        status: data.state?.name || 'active',
+        category: data.primaryCategory?.displayName || '',
+        verified: data.verificationState === 'VERIFIED',
+        photos: data.photos || [],
+        attributes: data.attributes || []
+      };
+    } catch (error) {
+      console.error('Error fetching business profile:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Update business profile
+   */
+  static async updateBusinessProfile(organizationId: string, businessId: string, updates: any): Promise<boolean> {
+    try {
+      const accessToken = await this.getValidAccessToken(organizationId);
+      
+      // Get accounts and locations
+      const accounts = await this.getAccounts(organizationId);
+      if (accounts.length === 0) {
+        throw new Error('No Google Business accounts found');
+      }
+
+      const locations = await this.getLocations(organizationId, accounts[0].name);
+      const location = locations.find(loc => loc.name === businessId) || locations[0];
+      
+      if (!location) {
+        throw new Error('Business location not found');
+      }
+
+      // Prepare update data
+      const updateData: any = {};
+      
+      if (updates.title) updateData.title = updates.title;
+      if (updates.primaryPhone) updateData.primaryPhone = updates.primaryPhone;
+      if (updates.websiteUri) updateData.websiteUri = updates.websiteUri;
+      if (updates.description) updateData.description = updates.description;
+      if (updates.regularHours) updateData.regularHours = updates.regularHours;
+
+      const response = await fetch(
+        `${runtimeEnv.gbpBusinessInfoApi}/accounts/${accounts[0].name}/locations/${location.name}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Authorization': `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(updateData),
+        }
+      );
+
+      return response.ok;
+    } catch (error) {
+      console.error('Error updating business profile:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Get reviews for a business
+   */
+  static async getReviews(organizationId: string, businessId: string, options: any = {}): Promise<any[]> {
+    try {
+      const accessToken = await this.getValidAccessToken(organizationId);
+      
+      // Get accounts and locations
+      const accounts = await this.getAccounts(organizationId);
+      if (accounts.length === 0) {
+        throw new Error('No Google Business accounts found');
+      }
+
+      const locations = await this.getLocations(organizationId, accounts[0].name);
+      const location = locations.find(loc => loc.name === businessId) || locations[0];
+      
+      if (!location) {
+        throw new Error('Business location not found');
+      }
+
+      const params = new URLSearchParams();
+      if (options.limit) params.append('pageSize', options.limit.toString());
+      if (options.offset) params.append('pageToken', options.offset.toString());
+
+      const response = await fetch(
+        `${runtimeEnv.gbpBusinessInfoApi}/accounts/${accounts[0].name}/locations/${location.name}/reviews?${params.toString()}`,
+        {
+          headers: {
+            'Authorization': `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch reviews: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      
+      return (data.reviews || []).map((review: any) => ({
+        id: review.name,
+        reviewerName: review.reviewer?.displayName || 'Anonymous',
+        reviewerPhoto: review.reviewer?.profilePhotoUrl || '',
+        rating: review.starRating || 0,
+        comment: review.comment || '',
+        createTime: review.createTime || new Date().toISOString(),
+        updateTime: review.updateTime || new Date().toISOString(),
+        reply: review.reply?.comment || '',
+        replyTime: review.reply?.updateTime || null
+      }));
+    } catch (error) {
+      console.error('Error fetching reviews:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Respond to a review
+   */
+  static async respondToReview(organizationId: string, businessId: string, reviewId: string, responseText: string): Promise<boolean> {
+    try {
+      const accessToken = await this.getValidAccessToken(organizationId);
+      
+      // Get accounts and locations
+      const accounts = await this.getAccounts(organizationId);
+      if (accounts.length === 0) {
+        throw new Error('No Google Business accounts found');
+      }
+
+      const locations = await this.getLocations(organizationId, accounts[0].name);
+      const location = locations.find(loc => loc.name === businessId) || locations[0];
+      
+      if (!location) {
+        throw new Error('Business location not found');
+      }
+
+      const response = await fetch(
+        `${runtimeEnv.gbpBusinessInfoApi}/accounts/${accounts[0].name}/locations/${location.name}/reviews/${reviewId}/reply`,
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            comment: responseText
+          }),
+        }
+      );
+
+      return response.ok;
+    } catch (error) {
+      console.error('Error responding to review:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Get business insights
+   */
+  static async getBusinessInsights(organizationId: string, businessId: string, period: string): Promise<any> {
+    try {
+      const accessToken = await this.getValidAccessToken(organizationId);
+      
+      // Get accounts and locations
+      const accounts = await this.getAccounts(organizationId);
+      if (accounts.length === 0) {
+        throw new Error('No Google Business accounts found');
+      }
+
+      const locations = await this.getLocations(organizationId, accounts[0].name);
+      const location = locations.find(loc => loc.name === businessId) || locations[0];
+      
+      if (!location) {
+        throw new Error('Business location not found');
+      }
+
+      const response = await fetch(
+        `${runtimeEnv.gbpBusinessInfoApi}/accounts/${accounts[0].name}/locations/${location.name}/insights`,
+        {
+          headers: {
+            'Authorization': `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch insights: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      
+      return {
+        views: data.locationInsights?.views || 0,
+        searches: data.locationInsights?.searches || 0,
+        calls: data.locationInsights?.calls || 0,
+        directions: data.locationInsights?.directions || 0,
+        websiteClicks: data.locationInsights?.websiteClicks || 0,
+        period: period
+      };
+    } catch (error) {
+      console.error('Error fetching business insights:', error);
+      return {
+        views: 0,
+        searches: 0,
+        calls: 0,
+        directions: 0,
+        websiteClicks: 0,
+        period: period
+      };
+    }
+  }
+
+  /**
+   * Get review analytics
+   */
+  static async getReviewAnalytics(organizationId: string, businessId: string, period: string): Promise<any> {
+    try {
+      const reviews = await this.getReviews(organizationId, businessId, { limit: 1000 });
+      
+      const totalReviews = reviews.length;
+      const averageRating = totalReviews > 0 ? reviews.reduce((sum, review) => sum + review.rating, 0) / totalReviews : 0;
+      
+      const ratingDistribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+      reviews.forEach(review => {
+        ratingDistribution[review.rating as keyof typeof ratingDistribution]++;
+      });
+
+      const responseRate = totalReviews > 0 ? (reviews.filter(r => r.reply).length / totalReviews) * 100 : 0;
+
+      return {
+        totalReviews,
+        averageRating: Math.round(averageRating * 10) / 10,
+        ratingDistribution,
+        recentTrend: this.calculateTrend(reviews),
+        responseRate: Math.round(responseRate * 10) / 10
+      };
+    } catch (error) {
+      console.error('Error calculating review analytics:', error);
+      return {
+        totalReviews: 0,
+        averageRating: 0,
+        ratingDistribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+        recentTrend: 'stable',
+        responseRate: 0
+      };
+    }
+  }
+
+  /**
+   * Analyze review sentiment
+   */
+  static async analyzeReviewSentiment(organizationId: string, reviews: any[]): Promise<any> {
+    try {
+      // Simple sentiment analysis based on rating
+      let positive = 0, neutral = 0, negative = 0;
+      
+      reviews.forEach(review => {
+        if (review.rating >= 4) positive++;
+        else if (review.rating === 3) neutral++;
+        else negative++;
+      });
+
+      const total = reviews.length;
+      const overallSentiment = positive > negative ? 'positive' : negative > positive ? 'negative' : 'neutral';
+
+      return {
+        positive: Math.round((positive / total) * 100),
+        neutral: Math.round((neutral / total) * 100),
+        negative: Math.round((negative / total) * 100),
+        overallSentiment
+      };
+    } catch (error) {
+      console.error('Error analyzing sentiment:', error);
+      return {
+        positive: 0,
+        neutral: 0,
+        negative: 0,
+        overallSentiment: 'neutral'
+      };
+    }
+  }
+
+  /**
+   * Bulk respond to reviews
+   */
+  static async bulkRespondToReviews(organizationId: string, businessId: string, responses: any[]): Promise<any[]> {
+    const results = [];
+    
+    for (const response of responses) {
+      try {
+        const success = await this.respondToReview(organizationId, businessId, response.reviewId, response.responseText);
+        results.push({
+          reviewId: response.reviewId,
+          success,
+          error: success ? null : 'Failed to respond to review'
+        });
+      } catch (error) {
+        results.push({
+          reviewId: response.reviewId,
+          success: false,
+          error: error instanceof Error ? error.message : 'Unknown error'
+        });
+      }
+    }
+
+    return results;
+  }
+
+  /**
+   * Export reviews data
+   */
+  static async exportReviews(organizationId: string, businessId: string, options: any): Promise<string> {
+    try {
+      const reviews = await this.getReviews(organizationId, businessId, { limit: 10000 });
+      
+      // Filter by date range if provided
+      let filteredReviews = reviews;
+      if (options.startDate || options.endDate) {
+        filteredReviews = reviews.filter(review => {
+          const reviewDate = new Date(review.createTime);
+          if (options.startDate && reviewDate < new Date(options.startDate)) return false;
+          if (options.endDate && reviewDate > new Date(options.endDate)) return false;
+          return true;
+        });
+      }
+
+      // Generate CSV data
+      if (options.format === 'csv') {
+        const csvData = this.generateCSV(filteredReviews);
+        // In a real implementation, you would save this to a file and return a download URL
+        return `data:text/csv;base64,${Buffer.from(csvData).toString('base64')}`;
+      }
+
+      return '';
+    } catch (error) {
+      console.error('Error exporting reviews:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get review templates
+   */
+  static async getReviewTemplates(organizationId: string): Promise<any[]> {
+    try {
+      const result = await pool.query(`
+        SELECT * FROM app.review_templates 
+        WHERE organization_id = $1 OR organization_id IS NULL
+        ORDER BY created_at DESC
+      `, [organizationId]);
+
+      return result.rows;
+    } catch (error) {
+      console.error('Error fetching review templates:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Create review template
+   */
+  static async createReviewTemplate(organizationId: string, template: any): Promise<any> {
+    try {
+      const result = await pool.query(`
+        INSERT INTO app.review_templates (organization_id, name, template_text, category, is_default)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING *
+      `, [organizationId, template.name, template.templateText, template.category, template.isDefault || false]);
+
+      return result.rows[0];
+    } catch (error) {
+      console.error('Error creating review template:', error);
+      throw error;
+    }
+  }
+
+  // Helper methods
+  private static formatBusinessHours(hours: any): string {
+    if (!hours || !hours.periods) return 'Hours not available';
+    
+    const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const periods = hours.periods.map((period: any) => {
+      const day = dayNames[period.openDay] || 'Unknown';
+      const openTime = period.openTime || 'Closed';
+      const closeTime = period.closeTime || 'Closed';
+      return `${day}: ${openTime} - ${closeTime}`;
+    });
+    
+    return periods.join(', ');
+  }
+
+  private static calculateTrend(reviews: any[]): string {
+    if (reviews.length < 2) return 'stable';
+    
+    const recent = reviews.slice(0, Math.floor(reviews.length / 2));
+    const older = reviews.slice(Math.floor(reviews.length / 2));
+    
+    const recentAvg = recent.reduce((sum, r) => sum + r.rating, 0) / recent.length;
+    const olderAvg = older.reduce((sum, r) => sum + r.rating, 0) / older.length;
+    
+    if (recentAvg > olderAvg + 0.2) return 'improving';
+    if (recentAvg < olderAvg - 0.2) return 'declining';
+    return 'stable';
+  }
+
+  private static generateCSV(reviews: any[]): string {
+    const headers = ['Date', 'Reviewer', 'Rating', 'Comment', 'Response'];
+    const rows = reviews.map(review => [
+      new Date(review.createTime).toLocaleDateString(),
+      review.reviewerName,
+      review.rating,
+      `"${review.comment.replace(/"/g, '""')}"`,
+      `"${review.reply.replace(/"/g, '""')}"`
+    ]);
+    
+    return [headers, ...rows].map(row => row.join(',')).join('\n');
   }
 }

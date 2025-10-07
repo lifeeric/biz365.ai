@@ -9,6 +9,7 @@ import { Customer } from '../models/Customer';
 import { CustomerLifecycle } from '../models/CustomerLifecycle';
 import customerValidationService from './customerValidationService';
 import aovFrequencyService from './aovFrequencyService';
+import autoSegmentationService from './autoSegmentationService';
 
 export interface CustomerFilters {
   search?: string;
@@ -212,6 +213,14 @@ class CustomerService {
           createdBy: userId
         }
       );
+
+      // Automatically assign segment for new customer
+      try {
+        await autoSegmentationService.updateCustomerSegmentOnCreate(customer.id, organizationId);
+      } catch (error) {
+        console.error('Error updating customer segment on create:', error);
+        // Don't fail customer creation if segmentation fails
+      }
 
       return customer;
     } catch (error) {
