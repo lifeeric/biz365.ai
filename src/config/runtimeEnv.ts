@@ -126,6 +126,9 @@ const webhookPublicUrl = process.env.WEBHOOK_PUBLIC_URL || '';
 const webhookAudience = process.env.WEBHOOK_AUDIENCE || '';
 const pubsubPushServiceAccount = process.env.PUBSUB_PUSH_SERVICE_ACCOUNT || '';
 
+// AI Configuration
+const openRouterApiKey = process.env.OPENROUTER_API_KEY || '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';
+
 // Trust proxy configuration
 const trustProxy = getBoolean(process.env.TRUST_PROXY, isProd);
 
@@ -177,6 +180,9 @@ export const runtimeEnv = {
   
   // Maps
   googleMapsApiKey,
+  
+  // AI Configuration
+  openRouterApiKey,
   
   // Server
   trustProxy,

@@ -929,6 +929,259 @@ router.get('/reviews/:businessId', authenticateToken, async (req: Request, res: 
 });
 
 /**
+ * Search for businesses using Google Places API
+ * POST /api/google-business/search
+ */
+router.post('/search', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const { query } = req.body;
+    
+    if (!query || query.length < 3) {
+      return res.status(400).json({ error: 'Query must be at least 3 characters long' });
+    }
+
+    // Use Google Places API for business search
+    const response = await fetch(
+      `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&key=${runtimeEnv.googleMapsApiKey}`,
+      {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Google Places API error: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    
+    // Transform the results to match our frontend expectations
+    const results = data.results?.map((place: any) => ({
+      place_id: place.place_id,
+      name: place.name,
+      formatted_address: place.formatted_address,
+      rating: place.rating || 0,
+      user_ratings_total: place.user_ratings_total || 0,
+      photos: place.photos || [],
+      formatted_phone_number: place.formatted_phone_number || '',
+      website: place.website || '',
+      business_status: place.business_status || 'OPERATIONAL'
+    })) || [];
+
+    res.json({
+      success: true,
+      results
+    });
+  } catch (error) {
+    console.error('Error searching businesses:', error);
+    res.status(500).json({ 
+      error: 'Failed to search businesses',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Connect a business to user's account
+ * POST /api/google-business/connect
+ */
+router.post('/connect', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { placeId } = req.body;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    if (!placeId) {
+      return res.status(400).json({ error: 'Place ID is required' });
+    }
+
+    // Get place details from Google Places API
+    const placeResponse = await fetch(
+      `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=name,formatted_address,formatted_phone_number,website,photos,rating,user_ratings_total&key=${runtimeEnv.googleMapsApiKey}`,
+      {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+
+    if (!placeResponse.ok) {
+      throw new Error(`Google Places API error: ${placeResponse.statusText}`);
+    }
+
+    const placeData = await placeResponse.json();
+    const place = placeData.result;
+
+    if (!place) {
+      return res.status(404).json({ error: 'Place not found' });
+    }
+
+    // Store the connected business in database
+    const result = await pool.query(`
+      INSERT INTO app.google_business_accounts (organization_id, place_id, business_name, business_address, business_phone, business_website, business_rating, total_reviews, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+      ON CONFLICT (organization_id, place_id) 
+      DO UPDATE SET 
+        business_name = EXCLUDED.business_name,
+        business_address = EXCLUDED.business_address,
+        business_phone = EXCLUDED.business_phone,
+        business_website = EXCLUDED.business_website,
+        business_rating = EXCLUDED.business_rating,
+        total_reviews = EXCLUDED.total_reviews,
+        updated_at = NOW()
+      RETURNING *
+    `, [
+      organizationId,
+      placeId,
+      place.name,
+      place.formatted_address,
+      place.formatted_phone_number || '',
+      place.website || '',
+      place.rating || 0,
+      place.user_ratings_total || 0
+    ]);
+
+    res.json({
+      success: true,
+      business: {
+        place_id: placeId,
+        name: place.name,
+        formatted_address: place.formatted_address,
+        formatted_phone_number: place.formatted_phone_number,
+        website: place.website,
+        photos: place.photos || [],
+        rating: place.rating || 0,
+        user_ratings_total: place.user_ratings_total || 0
+      }
+    });
+  } catch (error) {
+    console.error('Error connecting business:', error);
+    res.status(500).json({ 
+      error: 'Failed to connect business',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Get business reviews for a specific business
+ * GET /api/google-business/reviews/:businessId
+ */
+router.get('/reviews/:businessId', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    const { businessId } = req.params;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    // For now, return mock reviews since we don't have Google Business Profile API access
+    // In a real implementation, you would fetch reviews from Google Business Profile API
+    const mockReviews = [
+      {
+        id: 'review_1',
+        author_name: 'John Doe',
+        rating: 5,
+        text: 'Great service! The staff was friendly and the food was delicious.',
+        time: '2 days ago',
+        response: null
+      },
+      {
+        id: 'review_2',
+        author_name: 'Jane Smith',
+        rating: 4,
+        text: 'Good experience overall. The location was clean and well-maintained.',
+        time: '1 week ago',
+        response: 'Thank you for your feedback!'
+      },
+      {
+        id: 'review_3',
+        author_name: 'Mike Johnson',
+        rating: 3,
+        text: 'Average experience. Could be better.',
+        time: '2 weeks ago',
+        response: null
+      }
+    ];
+
+    res.json({
+      success: true,
+      reviews: mockReviews
+    });
+  } catch (error) {
+    console.error('Error fetching business reviews:', error);
+    res.status(500).json({ 
+      error: 'Failed to fetch business reviews',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Generate AI response for a review
+ * POST /api/google-business/ai/generate-response
+ */
+router.post('/ai/generate-response', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const { reviewText, rating } = req.body;
+    
+    if (!reviewText) {
+      return res.status(400).json({ error: 'Review text is required' });
+    }
+
+    // Use OpenRouter API for AI response generation
+    const openRouterApiKey = runtimeEnv.openRouterApiKey;
+    
+    const prompt = `You are a helpful assistant for a business. A customer left a ${rating}-star review: "${reviewText}". Please generate a professional response, keeping it concise (max 200 words). Make it sound natural and appreciative.`;
+
+    const aiResponse = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${openRouterApiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        "model": "google/gemma-3n-e4b-it:free",
+        "messages": [
+          { "role": "user", "content": prompt }
+        ]
+      })
+    });
+
+    if (!aiResponse.ok) {
+      const errorBody = await aiResponse.json();
+      console.error('OpenRouter API Error:', errorBody);
+      throw new Error(`Failed to generate AI response: ${errorBody.message || aiResponse.statusText}`);
+    }
+
+    const data = await aiResponse.json();
+    const response = data.choices[0]?.message?.content;
+
+    if (!response) {
+      throw new Error('AI response was empty or malformed.');
+    }
+
+    res.json({
+      success: true,
+      response: response.trim()
+    });
+  } catch (error) {
+    console.error('Error generating AI response:', error);
+    res.status(500).json({ 
+      error: 'Failed to generate AI response',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
  * Respond to a review with AI assistance
  * POST /api/google-business/reviews/:businessId/:reviewId/reply
  */
@@ -988,7 +1241,7 @@ router.post('/reviews/:businessId/:reviewId/reply', authenticateToken, async (re
     
     if (success) {
       console.log('✅ Review response posted successfully');
-      res.json({
+    res.json({
         success: true,
         message: 'Review response posted successfully',
         responseText: finalResponseText,
