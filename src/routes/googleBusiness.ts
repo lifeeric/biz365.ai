@@ -1087,26 +1087,58 @@ router.get('/reviews/:businessId', authenticateToken, async (req: Request, res: 
     const mockReviews = [
       {
         id: 'review_1',
-        author_name: 'John Doe',
+        author_name: 'Rajesh Kumar',
         rating: 5,
-        text: 'Great service! The staff was friendly and the food was delicious.',
+        text: 'Excellent quality products! The organic vegetables are always fresh and the service is outstanding. Highly recommended for anyone looking for genuine agro products.',
         time: '2 days ago',
         response: null
       },
       {
         id: 'review_2',
-        author_name: 'Jane Smith',
+        author_name: 'Priya Patel',
         rating: 4,
-        text: 'Good experience overall. The location was clean and well-maintained.',
+        text: 'Good variety of products. Prices are reasonable and staff is helpful. The only improvement needed is better packaging.',
         time: '1 week ago',
-        response: 'Thank you for your feedback!'
+        response: 'Thank you for your valuable feedback! We are working on improving our packaging. We appreciate your support!'
       },
       {
         id: 'review_3',
-        author_name: 'Mike Johnson',
-        rating: 3,
-        text: 'Average experience. Could be better.',
+        author_name: 'Amit Shah',
+        rating: 5,
+        text: 'Best place for organic food in Vadodara! Fresh produce, great quality, and reasonable prices. The team is very knowledgeable about their products.',
         time: '2 weeks ago',
+        response: null
+      },
+      {
+        id: 'review_4',
+        author_name: 'Sneha Desai',
+        rating: 3,
+        text: 'Products are good but sometimes they run out of stock. Need better inventory management.',
+        time: '3 weeks ago',
+        response: null
+      },
+      {
+        id: 'review_5',
+        author_name: 'Kiran Mehta',
+        rating: 5,
+        text: 'Amazing experience! The quality of their grains and pulses is unmatched. I have been a regular customer for over a year now.',
+        time: '1 month ago',
+        response: 'Thank you so much for being a loyal customer! We truly appreciate your continued support and trust in our products.'
+      },
+      {
+        id: 'review_6',
+        author_name: 'Vikram Joshi',
+        rating: 4,
+        text: 'Reliable supplier of organic products. Their customer service is prompt and they always deliver on time.',
+        time: '1 month ago',
+        response: null
+      },
+      {
+        id: 'review_7',
+        author_name: 'Anjali Sharma',
+        rating: 5,
+        text: 'Love their range of organic spices and grains! Everything is pure and authentic. Will definitely recommend to friends and family.',
+        time: '2 months ago',
         response: null
       }
     ];
