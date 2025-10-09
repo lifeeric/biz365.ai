@@ -90,7 +90,12 @@ router.get('/google', (req, res) => {
         detail: dbError.detail,
         hint: dbError.hint
       });
-      return res.redirect(`${runtimeEnv.errorRedirect}?error=database_error&error_description=Failed to store OAuth state`);
+      console.error('[OAuth] OAuth initiation will be aborted due to database error');
+      return res.status(500).json({ 
+        error: 'database_error', 
+        message: 'Failed to store OAuth state',
+        details: dbError.message 
+      });
     }
 
     const authUrl = new URL(GOOGLE_OIDC_CONFIG.authorization_endpoint);
