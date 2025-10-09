@@ -78,7 +78,6 @@ router.get('/google', (req, res) => {
       authUrl.searchParams.set('code_challenge_method', 'S256');
       authUrl.searchParams.set('nonce', nonce);
       authUrl.searchParams.set('access_type', 'offline');
-      // Only add prompt=consent if forced (not by default)
 
       console.log('[OAuth] Google initiation with PKCE:', { 
         clientId: runtimeEnv.googleClientId.slice(-8), 
@@ -175,22 +174,7 @@ router.get('/google/callback', async (req, res) => {
         sessionId: req.sessionID,
         hasSession: !!req.session,
         sessionKeys: req.session ? Object.keys(req.session) : [],
-        sessionData: req.session,
         cookies: req.headers.cookie
-      });
-      
-      // Try to reload session from Redis
-      console.log(`[OAuth] Attempting to reload session [${correlationId}]`);
-      req.session.reload((reloadErr) => {
-        if (reloadErr) {
-          console.error(`[OAuth] Session reload failed [${correlationId}]:`, reloadErr);
-        } else {
-          console.log(`[OAuth] Session reloaded [${correlationId}]:`, {
-            hasSession: !!req.session,
-            sessionKeys: req.session ? Object.keys(req.session) : [],
-            oauthState: req.session?.oauthState
-          });
-        }
       });
       
       // Log structured error
