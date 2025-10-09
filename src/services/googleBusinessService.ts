@@ -83,6 +83,17 @@ export class GoogleBusinessService {
   }
 
   /**
+   * Handle OAuth callback - exchange code for tokens and store them
+   */
+  static async handleOAuthCallback(code: string, organizationId: string): Promise<void> {
+    // Remove 'business_' prefix from state if present
+    const cleanOrgId = organizationId.replace(/^business_/, '');
+    
+    // Exchange code for tokens
+    await this.exchangeCodeForToken(code, cleanOrgId);
+  }
+
+  /**
    * Exchange authorization code for access token
    */
   static async exchangeCodeForToken(code: string, organizationId: string): Promise<GoogleTokenResponse> {

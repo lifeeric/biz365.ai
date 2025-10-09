@@ -929,6 +929,100 @@ router.get('/reviews/:businessId', authenticateToken, async (req: Request, res: 
 });
 
 /**
+ * Generate Google Business Profile OAuth URL
+ * GET /api/google-business/oauth/url
+ */
+router.get('/oauth/url', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    // Generate OAuth URL using the service
+    const authUrl = GoogleBusinessService.generateAuthUrl(organizationId);
+    
+    res.json({
+      success: true,
+      authUrl
+    });
+  } catch (error) {
+    console.error('Error generating OAuth URL:', error);
+    res.status(500).json({ 
+      error: 'Failed to generate OAuth URL',
+      details: error instanceof Error ? error.message : String(error)
+    });
+  }
+});
+
+/**
+ * Handle Google Business Profile OAuth callback
+ * GET /api/google-business/oauth/callback
+ */
+router.get('/oauth/callback', async (req: Request, res: Response) => {
+  try {
+    const { code, state } = req.query;
+    
+    if (!code || !state) {
+      return res.redirect(`${runtimeEnv.appUrl}/biztag?error=oauth_failed`);
+    }
+
+    // The state parameter contains the organizationId
+    const organizationId = state as string;
+
+    // Exchange code for tokens
+    await GoogleBusinessService.handleOAuthCallback(code as string, organizationId);
+
+    // Redirect back to the dashboard with success
+    res.redirect(`${runtimeEnv.appUrl}/biztag?oauth=success&tab=reviews`);
+  } catch (error) {
+    console.error('Error handling OAuth callback:', error);
+    res.redirect(`${runtimeEnv.appUrl}/biztag?error=oauth_failed`);
+  }
+});
+
+/**
+ * Check if Google Business Profile is connected
+ * GET /api/google-business/status
+ */
+router.get('/status', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = req.user?.orgId;
+    
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Organization ID not found' });
+    }
+
+    // Check if we have valid tokens
+    const isConnected = await GoogleBusinessService.isConnected(organizationId);
+    
+    if (isConnected) {
+      // Get accounts to show connection details
+      const accounts = await GoogleBusinessService.getAccounts(organizationId);
+      
+      res.json({
+        success: true,
+        connected: true,
+        accounts: accounts.length,
+        accountNames: accounts.map(acc => acc.name)
+      });
+    } else {
+      res.json({
+        success: true,
+        connected: false
+      });
+    }
+  } catch (error) {
+    console.error('Error checking connection status:', error);
+    res.json({
+      success: true,
+      connected: false
+    });
+  }
+});
+
+/**
  * Search for businesses using Google Places API
  * POST /api/google-business/search
  */
