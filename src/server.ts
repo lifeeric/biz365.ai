@@ -83,18 +83,30 @@ redisClient.on('connect', () => {
   console.log('✅ Redis client connected for sessions');
 });
 
-redisClient.connect().catch(console.error);
+redisClient.on('error', (err) => {
+  console.error('❌ Redis client error:', err);
+});
+
+redisClient.on('ready', () => {
+  console.log('✅ Redis client ready for sessions');
+});
+
+redisClient.connect().catch((err) => {
+  console.error('❌ Redis connection failed:', err);
+});
 
 // Session configuration for OAuth with Redis store
 app.use(session({
   store: new (RedisStore as any)({
     client: redisClient,
     prefix: 'biz365:sess:',
-    ttl: 86400 // 24 hours in seconds
+    ttl: 86400, // 24 hours in seconds
+    logErrors: true, // Enable error logging
+    disableTouch: false // Allow session touch
   }),
   secret: env.jwtSecret,
   resave: false,
-  saveUninitialized: false,
+  saveUninitialized: true, // Allow uninitialized sessions for OAuth
   rolling: true, // Reset expiration on activity
   cookie: {
     secure: env.nodeEnv === 'production',
