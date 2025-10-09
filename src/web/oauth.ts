@@ -56,8 +56,15 @@ router.get('/google', (req, res) => {
     // Store OAuth state in database for reliable state management
     const oauthStateId = crypto.randomUUID();
     
+    console.log('[OAuth] Attempting to store OAuth state in database:', {
+      stateId: oauthStateId,
+      state: state.slice(0, 8) + '...',
+      context: context || 'login',
+      poolAvailable: !!pool
+    });
+    
     try {
-      await pool.query(`
+      const result = await pool.query(`
         INSERT INTO app.oauth_states (id, state, code_verifier, nonce, context, next_url, created_at, expires_at)
         VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW() + INTERVAL '10 minutes')
       `, [
@@ -69,13 +76,20 @@ router.get('/google', (req, res) => {
         next || null
       ]);
       
-      console.log('[OAuth] OAuth state stored in database:', {
+      console.log('[OAuth] OAuth state stored in database successfully:', {
         stateId: oauthStateId,
         state: state.slice(0, 8) + '...',
-        context: context || 'login'
+        context: context || 'login',
+        rowsAffected: result.rowCount
       });
     } catch (dbError) {
       console.error('[OAuth] Failed to store OAuth state in database:', dbError);
+      console.error('[OAuth] Database error details:', {
+        message: dbError.message,
+        code: dbError.code,
+        detail: dbError.detail,
+        hint: dbError.hint
+      });
       return res.redirect(`${runtimeEnv.errorRedirect}?error=database_error&error_description=Failed to store OAuth state`);
     }
 
