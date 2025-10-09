@@ -95,15 +95,8 @@ redisClient.connect().catch((err) => {
   console.error('❌ Redis connection failed:', err);
 });
 
-// Session configuration for OAuth with Redis store
+// Session configuration for OAuth - using memory store temporarily to fix OAuth
 app.use(session({
-  store: new (RedisStore as any)({
-    client: redisClient,
-    prefix: 'biz365:sess:',
-    ttl: 86400, // 24 hours in seconds
-    logErrors: true, // Enable error logging
-    disableTouch: false // Allow session touch
-  }),
   secret: env.jwtSecret,
   resave: false,
   saveUninitialized: true, // Allow uninitialized sessions for OAuth
