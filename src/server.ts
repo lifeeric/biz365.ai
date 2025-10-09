@@ -101,7 +101,8 @@ app.use(session({
     httpOnly: true,
     maxAge: 24 * 60 * 60 * 1000, // 24 hours
     sameSite: env.nodeEnv === 'production' ? 'none' : 'lax', // Required for cross-domain OAuth
-    domain: env.nodeEnv === 'production' ? '.biz365.ai' : undefined // Required for cross-subdomain sharing
+    domain: env.nodeEnv === 'production' ? '.biz365.ai' : undefined, // Required for cross-subdomain sharing
+    path: '/' // Ensure cookie is available for all paths
   }
 }));
 

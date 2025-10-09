@@ -1,3 +1,4 @@
+
 /**
  * OAuth Routes for Google and Apple Authentication
  * Handles OAuth initiation, callbacks, and user management
@@ -36,6 +37,12 @@ router.get('/google', (req, res) => {
     const next = req.query.next as string; // redirect path after OAuth
     
     console.log(`[OAuth] Google OAuth initiation - context: ${context}, next: ${next}`);
+    console.log(`[OAuth] Session info:`, {
+      sessionId: req.sessionID,
+      hasSession: !!req.session,
+      cookieDomain: req.headers.host,
+      userAgent: req.get('User-Agent')?.substring(0, 50)
+    });
 
     // Generate PKCE challenge
     const pkce = generatePKCEChallenge();
@@ -79,7 +86,8 @@ router.get('/google', (req, res) => {
         state: state.slice(0, 8) + '...',
         codeChallenge: pkce.codeChallenge.slice(0, 8) + '...',
         nonce: nonce.slice(0, 8) + '...',
-        sessionId: req.sessionID
+        sessionId: req.sessionID,
+        sessionSaved: true
       });
 
       return res.redirect(authUrl.toString());
@@ -100,7 +108,12 @@ router.get('/google/callback', async (req, res) => {
     console.log(`[OAuth] Google callback received [${correlationId}]:`, { 
       hasCode: !!code, 
       hasState: !!state, 
-      error: error || 'none' 
+      error: error || 'none',
+      sessionId: req.sessionID,
+      hasSession: !!req.session,
+      sessionKeys: req.session ? Object.keys(req.session) : [],
+      cookieDomain: req.headers.host,
+      userAgent: req.get('User-Agent')?.substring(0, 50)
     });
 
     if (error) {
@@ -161,7 +174,23 @@ router.get('/google/callback', async (req, res) => {
         expectedState: req.session?.oauthState,
         sessionId: req.sessionID,
         hasSession: !!req.session,
-        sessionKeys: req.session ? Object.keys(req.session) : []
+        sessionKeys: req.session ? Object.keys(req.session) : [],
+        sessionData: req.session,
+        cookies: req.headers.cookie
+      });
+      
+      // Try to reload session from Redis
+      console.log(`[OAuth] Attempting to reload session [${correlationId}]`);
+      req.session.reload((reloadErr) => {
+        if (reloadErr) {
+          console.error(`[OAuth] Session reload failed [${correlationId}]:`, reloadErr);
+        } else {
+          console.log(`[OAuth] Session reloaded [${correlationId}]:`, {
+            hasSession: !!req.session,
+            sessionKeys: req.session ? Object.keys(req.session) : [],
+            oauthState: req.session?.oauthState
+          });
+        }
       });
       
       // Log structured error
@@ -172,7 +201,8 @@ router.get('/google/callback', async (req, res) => {
         provider: 'google',
         receivedState: state,
         expectedState: req.session?.oauthState,
-        sessionId: req.sessionID
+        sessionId: req.sessionID,
+        cookies: req.headers.cookie
       })]);
       
       return res.redirect(`${runtimeEnv.errorRedirect}?error=state_mismatch&error_description=Invalid state parameter&correlation_id=${correlationId}`);
