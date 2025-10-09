@@ -395,10 +395,10 @@ router.get('/locations', authenticateToken, async (req: Request, res: Response) 
 });
 
 /**
- * Get reviews for a location
- * GET /api/google-business/reviews?accountId=xxx&locationId=xxx
+ * Get reviews for a location (legacy endpoint)
+ * GET /api/google-business/reviews/legacy?accountId=xxx&locationId=xxx
  */
-router.get('/reviews', authenticateToken, async (req: Request, res: Response) => {
+router.get('/reviews/legacy', authenticateToken, async (req: Request, res: Response) => {
   try {
     const organizationId = req.user?.orgId;
     const { accountId, locationId } = req.query;
