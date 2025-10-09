@@ -53,44 +53,53 @@ router.get('/google', (req, res) => {
     // Generate state for CSRF protection
     const state = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 
-    // Store PKCE, nonce, context, and next in session for verification
-    req.session = req.session || {};
-    req.session.oauthState = state;
-    req.session.codeVerifier = pkce.codeVerifier;
-    req.session.nonce = nonce;
-    req.session.oauthContext = context || 'login'; // default to login
-    req.session.oauthNext = next; // can be undefined
-
-    // Explicitly save session before redirect
-    req.session.save((err) => {
-      if (err) {
-        console.error('[OAuth] Session save error:', err);
-        return res.redirect(`${runtimeEnv.errorRedirect}?error=session_error&error_description=Failed to save session`);
-      }
-
-      const authUrl = new URL(GOOGLE_OIDC_CONFIG.authorization_endpoint);
-      authUrl.searchParams.set('client_id', runtimeEnv.googleClientId);
-      authUrl.searchParams.set('redirect_uri', runtimeEnv.googleRedirectUri);
-      authUrl.searchParams.set('scope', 'openid email profile');
-      authUrl.searchParams.set('response_type', 'code');
-      authUrl.searchParams.set('state', state);
-      authUrl.searchParams.set('code_challenge', pkce.codeChallenge);
-      authUrl.searchParams.set('code_challenge_method', 'S256');
-      authUrl.searchParams.set('nonce', nonce);
-      authUrl.searchParams.set('access_type', 'offline');
-
-      console.log('[OAuth] Google initiation with PKCE:', { 
-        clientId: runtimeEnv.googleClientId.slice(-8), 
-        redirectUri: runtimeEnv.googleRedirectUri,
+    // Store OAuth state in database for reliable state management
+    const oauthStateId = crypto.randomUUID();
+    
+    try {
+      await pool.query(`
+        INSERT INTO app.oauth_states (id, state, code_verifier, nonce, context, next_url, created_at, expires_at)
+        VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW() + INTERVAL '10 minutes')
+      `, [
+        oauthStateId,
+        state,
+        pkce.codeVerifier,
+        nonce,
+        context || 'login',
+        next || null
+      ]);
+      
+      console.log('[OAuth] OAuth state stored in database:', {
+        stateId: oauthStateId,
         state: state.slice(0, 8) + '...',
-        codeChallenge: pkce.codeChallenge.slice(0, 8) + '...',
-        nonce: nonce.slice(0, 8) + '...',
-        sessionId: req.sessionID,
-        sessionSaved: true
+        context: context || 'login'
       });
+    } catch (dbError) {
+      console.error('[OAuth] Failed to store OAuth state in database:', dbError);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=database_error&error_description=Failed to store OAuth state`);
+    }
 
-      return res.redirect(authUrl.toString());
+    const authUrl = new URL(GOOGLE_OIDC_CONFIG.authorization_endpoint);
+    authUrl.searchParams.set('client_id', runtimeEnv.googleClientId);
+    authUrl.searchParams.set('redirect_uri', runtimeEnv.googleRedirectUri);
+    authUrl.searchParams.set('scope', 'openid email profile');
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('state', state);
+    authUrl.searchParams.set('code_challenge', pkce.codeChallenge);
+    authUrl.searchParams.set('code_challenge_method', 'S256');
+    authUrl.searchParams.set('nonce', nonce);
+    authUrl.searchParams.set('access_type', 'offline');
+
+    console.log('[OAuth] Google initiation with PKCE:', { 
+      clientId: runtimeEnv.googleClientId.slice(-8), 
+      redirectUri: runtimeEnv.googleRedirectUri,
+      state: state.slice(0, 8) + '...',
+      codeChallenge: pkce.codeChallenge.slice(0, 8) + '...',
+      nonce: nonce.slice(0, 8) + '...',
+      stateId: oauthStateId
     });
+
+    return res.redirect(authUrl.toString());
   } catch (error) {
     console.error('[OAuth] Error generating PKCE challenge:', error);
     return res.redirect(`${runtimeEnv.errorRedirect}?error=server_error&error_description=Failed to generate PKCE challenge`);
@@ -166,35 +175,60 @@ router.get('/google/callback', async (req, res) => {
       }
     }
 
-    // Validate state parameter for regular Google OAuth
-    if (!req.session?.oauthState || state !== req.session.oauthState) {
-      console.error(`[OAuth] State mismatch [${correlationId}]`, {
-        receivedState: state,
-        expectedState: req.session?.oauthState,
-        sessionId: req.sessionID,
-        hasSession: !!req.session,
-        sessionKeys: req.session ? Object.keys(req.session) : [],
-        cookies: req.headers.cookie
+    // Look up OAuth state in database
+    let oauthStateData;
+    try {
+      const stateResult = await pool.query(`
+        SELECT id, state, code_verifier, nonce, context, next_url, created_at, expires_at, used_at
+        FROM app.oauth_states 
+        WHERE state = $1 AND expires_at > NOW() AND used_at IS NULL
+      `, [state]);
+      
+      if (stateResult.rows.length === 0) {
+        console.error(`[OAuth] State not found or expired [${correlationId}]`, {
+          receivedState: state,
+          sessionId: req.sessionID,
+          hasSession: !!req.session,
+          sessionKeys: req.session ? Object.keys(req.session) : [],
+          cookies: req.headers.cookie
+        });
+        
+        // Log structured error
+        await pool.query(`
+          INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, additional_data)
+          VALUES ($1, NOW(), 'state_not_found', 'OAuth state not found or expired', $2, 'GET', $3, $4, $5)
+        `, [correlationId, req.path, req.get('User-Agent'), req.ip, JSON.stringify({
+          provider: 'google',
+          receivedState: state,
+          sessionId: req.sessionID,
+          cookies: req.headers.cookie
+        })]);
+        
+        return res.redirect(`${runtimeEnv.errorRedirect}?error=state_not_found&error_description=OAuth state not found or expired&correlation_id=${correlationId}`);
+      }
+      
+      oauthStateData = stateResult.rows[0];
+      console.log(`[OAuth] OAuth state found in database [${correlationId}]`, {
+        stateId: oauthStateData.id,
+        context: oauthStateData.context,
+        createdAt: oauthStateData.created_at
       });
       
-      // Log structured error
+      // Mark state as used
       await pool.query(`
-        INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, additional_data)
-        VALUES ($1, NOW(), 'state_mismatch', 'Invalid state parameter', $2, 'GET', $3, $4, $5)
-      `, [correlationId, req.path, req.get('User-Agent'), req.ip, JSON.stringify({
-        provider: 'google',
-        receivedState: state,
-        expectedState: req.session?.oauthState,
-        sessionId: req.sessionID,
-        cookies: req.headers.cookie
-      })]);
+        UPDATE app.oauth_states 
+        SET used_at = NOW() 
+        WHERE id = $1
+      `, [oauthStateData.id]);
       
-      return res.redirect(`${runtimeEnv.errorRedirect}?error=state_mismatch&error_description=Invalid state parameter&correlation_id=${correlationId}`);
+    } catch (dbError) {
+      console.error(`[OAuth] Database error during state lookup [${correlationId}]:`, dbError);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=database_error&error_description=Database error during state validation&correlation_id=${correlationId}`);
     }
 
-    // Get PKCE code verifier from session
-    const codeVerifier = req.session.codeVerifier;
-    const nonce = req.session.nonce;
+    // Get PKCE code verifier from database
+    const codeVerifier = oauthStateData.code_verifier;
+    const nonce = oauthStateData.nonce;
 
     if (!codeVerifier) {
       console.error('[OAuth] No code verifier in session');
@@ -491,18 +525,9 @@ router.get('/google/callback', async (req, res) => {
       setAuthCookie(res, token);
       console.log(`[OAuth] Set secure session cookie: ${JWTService.getCookieName()}`);
 
-      // Get context and next before clearing session
-      const context = req.session?.oauthContext || 'login';
-      const nextPath = req.session?.oauthNext;
-
-      // Clear OAuth session data
-      if (req.session) {
-        delete req.session.oauthState;
-        delete req.session.codeVerifier;
-        delete req.session.nonce;
-        delete req.session.oauthContext;
-        delete req.session.oauthNext;
-      }
+      // Get context and next from database
+      const context = oauthStateData.context || 'login';
+      const nextPath = oauthStateData.next_url;
 
       // Determine redirect based on context and next parameter
       let redirectPath = '/auth/oauth/callback'; // Redirect to OAuth callback component
