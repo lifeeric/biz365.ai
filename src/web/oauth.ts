@@ -54,27 +54,36 @@ router.get('/google', (req, res) => {
     req.session.oauthContext = context || 'login'; // default to login
     req.session.oauthNext = next; // can be undefined
 
-    const authUrl = new URL(GOOGLE_OIDC_CONFIG.authorization_endpoint);
-    authUrl.searchParams.set('client_id', runtimeEnv.googleClientId);
-    authUrl.searchParams.set('redirect_uri', runtimeEnv.googleRedirectUri);
-    authUrl.searchParams.set('scope', 'openid email profile');
-    authUrl.searchParams.set('response_type', 'code');
-    authUrl.searchParams.set('state', state);
-    authUrl.searchParams.set('code_challenge', pkce.codeChallenge);
-    authUrl.searchParams.set('code_challenge_method', 'S256');
-    authUrl.searchParams.set('nonce', nonce);
-    authUrl.searchParams.set('access_type', 'offline');
-    // Only add prompt=consent if forced (not by default)
+    // Explicitly save session before redirect
+    req.session.save((err) => {
+      if (err) {
+        console.error('[OAuth] Session save error:', err);
+        return res.redirect(`${runtimeEnv.errorRedirect}?error=session_error&error_description=Failed to save session`);
+      }
 
-    console.log('[OAuth] Google initiation with PKCE:', { 
-      clientId: runtimeEnv.googleClientId.slice(-8), 
-      redirectUri: runtimeEnv.googleRedirectUri,
-      state: state.slice(0, 8) + '...',
-      codeChallenge: pkce.codeChallenge.slice(0, 8) + '...',
-      nonce: nonce.slice(0, 8) + '...'
+      const authUrl = new URL(GOOGLE_OIDC_CONFIG.authorization_endpoint);
+      authUrl.searchParams.set('client_id', runtimeEnv.googleClientId);
+      authUrl.searchParams.set('redirect_uri', runtimeEnv.googleRedirectUri);
+      authUrl.searchParams.set('scope', 'openid email profile');
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('state', state);
+      authUrl.searchParams.set('code_challenge', pkce.codeChallenge);
+      authUrl.searchParams.set('code_challenge_method', 'S256');
+      authUrl.searchParams.set('nonce', nonce);
+      authUrl.searchParams.set('access_type', 'offline');
+      // Only add prompt=consent if forced (not by default)
+
+      console.log('[OAuth] Google initiation with PKCE:', { 
+        clientId: runtimeEnv.googleClientId.slice(-8), 
+        redirectUri: runtimeEnv.googleRedirectUri,
+        state: state.slice(0, 8) + '...',
+        codeChallenge: pkce.codeChallenge.slice(0, 8) + '...',
+        nonce: nonce.slice(0, 8) + '...',
+        sessionId: req.sessionID
+      });
+
+      return res.redirect(authUrl.toString());
     });
-
-    return res.redirect(authUrl.toString());
   } catch (error) {
     console.error('[OAuth] Error generating PKCE challenge:', error);
     return res.redirect(`${runtimeEnv.errorRedirect}?error=server_error&error_description=Failed to generate PKCE challenge`);
@@ -147,13 +156,24 @@ router.get('/google/callback', async (req, res) => {
 
     // Validate state parameter for regular Google OAuth
     if (!req.session?.oauthState || state !== req.session.oauthState) {
-      console.error(`[OAuth] State mismatch [${correlationId}]`);
+      console.error(`[OAuth] State mismatch [${correlationId}]`, {
+        receivedState: state,
+        expectedState: req.session?.oauthState,
+        sessionId: req.sessionID,
+        hasSession: !!req.session,
+        sessionKeys: req.session ? Object.keys(req.session) : []
+      });
       
       // Log structured error
       await pool.query(`
         INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, additional_data)
         VALUES ($1, NOW(), 'state_mismatch', 'Invalid state parameter', $2, 'GET', $3, $4, $5)
-      `, [correlationId, req.path, req.get('User-Agent'), req.ip, JSON.stringify({provider: 'google'})]);
+      `, [correlationId, req.path, req.get('User-Agent'), req.ip, JSON.stringify({
+        provider: 'google',
+        receivedState: state,
+        expectedState: req.session?.oauthState,
+        sessionId: req.sessionID
+      })]);
       
       return res.redirect(`${runtimeEnv.errorRedirect}?error=state_mismatch&error_description=Invalid state parameter&correlation_id=${correlationId}`);
     }
