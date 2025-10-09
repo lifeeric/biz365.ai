@@ -955,7 +955,7 @@ router.post('/search', authenticateToken, async (req: Request, res: Response) =>
       throw new Error(`Google Places API error: ${response.statusText}`);
     }
 
-    const data = await response.json();
+    const data = await response.json() as any;
     
     // Transform the results to match our frontend expectations
     const results = data.results?.map((place: any) => ({
@@ -1015,7 +1015,7 @@ router.post('/connect', authenticateToken, async (req: Request, res: Response) =
       throw new Error(`Google Places API error: ${placeResponse.statusText}`);
     }
 
-    const placeData = await placeResponse.json();
+    const placeData = await placeResponse.json() as any;
     const place = placeData.result;
 
     if (!place) {
@@ -1188,12 +1188,12 @@ router.post('/ai/generate-response', authenticateToken, async (req: Request, res
     });
 
     if (!aiResponse.ok) {
-      const errorBody = await aiResponse.json();
+      const errorBody = await aiResponse.json() as any;
       console.error('OpenRouter API Error:', errorBody);
       throw new Error(`Failed to generate AI response: ${errorBody.message || aiResponse.statusText}`);
     }
 
-    const data = await aiResponse.json();
+    const data = await aiResponse.json() as any;
     const response = data.choices[0]?.message?.content;
 
     if (!response) {
