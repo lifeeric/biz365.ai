@@ -273,7 +273,7 @@ app.get('/health', async (_req, res) => {
     const redisHealth = await smartRedisService.healthCheck();
     res.json({ 
       ok: true, 
-      version: 'p1', 
+      version: 'p2-oauth-db-fix', 
       time: new Date().toISOString(),
       database: 'healthy',
       redis: redisHealth
