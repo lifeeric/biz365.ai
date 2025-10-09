@@ -962,23 +962,36 @@ router.get('/oauth/url', authenticateToken, async (req: Request, res: Response) 
  */
 router.get('/oauth/callback', async (req: Request, res: Response) => {
   try {
-    const { code, state } = req.query;
+    const { code, state, error: oauthError } = req.query;
+    
+    // Handle OAuth errors from Google
+    if (oauthError) {
+      console.error('OAuth error from Google:', oauthError);
+      return res.redirect(`${runtimeEnv.appUrl}/biztag?error=oauth_${oauthError}`);
+    }
     
     if (!code || !state) {
+      console.error('Missing code or state in OAuth callback');
       return res.redirect(`${runtimeEnv.appUrl}/biztag?error=oauth_failed`);
     }
 
-    // The state parameter contains the organizationId
+    console.log('OAuth callback received:', { code: code.toString().substring(0, 10) + '...', state });
+
+    // The state parameter contains the organizationId with 'business_' prefix
     const organizationId = state as string;
 
-    // Exchange code for tokens
+    // Exchange code for tokens and store them
+    console.log('Exchanging code for tokens...');
     await GoogleBusinessService.handleOAuthCallback(code as string, organizationId);
+    console.log('OAuth tokens successfully stored');
 
     // Redirect back to the dashboard with success
     res.redirect(`${runtimeEnv.appUrl}/biztag?oauth=success&tab=reviews`);
   } catch (error) {
     console.error('Error handling OAuth callback:', error);
-    res.redirect(`${runtimeEnv.appUrl}/biztag?error=oauth_failed`);
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    console.error('Error details:', errorMessage);
+    res.redirect(`${runtimeEnv.appUrl}/biztag?error=oauth_failed&details=${encodeURIComponent(errorMessage)}`);
   }
 });
 
