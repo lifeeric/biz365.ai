@@ -112,6 +112,33 @@ app.use(session({
   name: 'connect.sid' // Explicit session cookie name
 }));
 
+// Test session middleware
+app.get('/test-session', (req, res) => {
+  console.log('Session test endpoint called');
+  console.log('Session ID:', req.sessionID);
+  console.log('Session exists:', !!req.session);
+  console.log('Session data:', req.session);
+  
+  if (!req.session) {
+    req.session = {};
+  }
+  
+  req.session.testValue = 'session-working';
+  req.session.save((err) => {
+    if (err) {
+      console.error('Session save error:', err);
+      return res.json({ error: 'Session save failed', details: err.message });
+    }
+    
+    res.json({
+      sessionId: req.sessionID,
+      sessionExists: !!req.session,
+      testValue: req.session.testValue,
+      cookies: req.headers.cookie
+    });
+  });
+});
+
 // Initialize Passport
 app.use(passport.initialize());
 app.use(passport.session());
