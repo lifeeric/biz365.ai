@@ -67,64 +67,69 @@ export class MagicQrService {
   }
 
   /**
-   * Create a new QR code
+   * Create a new QR code (compatible with existing table structure)
    */
   static async createQRCode(qrCode: QRCode): Promise<any> {
-    const slug = qrCode.slug || this.generateSlug(qrCode.name);
+    // Generate a unique identifier for the QR code
+    const uniqueId = crypto.randomUUID().substring(0, 8);
+    const qrUrl = `${runtimeEnv.appUrl}/q/${uniqueId}`;
+
+    // Store additional data in the settings JSONB field
+    const settings = {
+      objective: qrCode.objective,
+      targetType: qrCode.targetType,
+      collectionMethod: qrCode.collectionMethod,
+      formFields: qrCode.formFields,
+      rewardEnabled: qrCode.rewardEnabled || false,
+      rewardType: qrCode.rewardType,
+      rewardValue: qrCode.rewardValue,
+      rewardExpiryDays: qrCode.rewardExpiryDays,
+      communicationChannels: qrCode.communicationChannels || ['whatsapp'],
+      autoMessageEnabled: qrCode.autoMessageEnabled || false,
+      autoMessageTemplateId: qrCode.autoMessageTemplateId,
+      themeColor: qrCode.themeColor || '#000000',
+      customMessage: qrCode.customMessage,
+      status: qrCode.status || 'draft',
+      createdBy: qrCode.createdBy
+    };
 
     const query = `
       INSERT INTO app.qr_codes (
-        organization_id, name, slug, objective, target_type,
-        target_value, collection_method, form_fields, reward_enabled,
-        reward_type, reward_value, reward_expiry_days,
-        communication_channels, auto_message_enabled,
-        auto_message_template_id, theme_color, logo_url,
-        custom_message, status, expires_at, created_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+        organization_id, name, type, data, target_url,
+        qr_image_url, short_url, settings, scan_count,
+        is_active, expires_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       RETURNING *
     `;
 
     const values = [
       qrCode.organizationId,
       qrCode.name,
-      slug,
-      qrCode.objective,
-      qrCode.targetType,
-      qrCode.targetValue,
-      qrCode.collectionMethod || null,
-      qrCode.formFields ? JSON.stringify(qrCode.formFields) : null,
-      qrCode.rewardEnabled || false,
-      qrCode.rewardType || null,
-      qrCode.rewardValue ? JSON.stringify(qrCode.rewardValue) : null,
-      qrCode.rewardExpiryDays || null,
-      qrCode.communicationChannels || ['whatsapp'],
-      qrCode.autoMessageEnabled || false,
-      qrCode.autoMessageTemplateId || null,
-      qrCode.themeColor || '#000000',
-      qrCode.logoUrl || null,
-      qrCode.customMessage || null,
-      qrCode.status || 'draft',
-      qrCode.expiresAt || null,
-      qrCode.createdBy || null
+      qrCode.objective, // Use objective as type
+      qrCode.targetValue, // Store target value in data field
+      qrUrl, // Use generated URL as target_url
+      `https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=${encodeURIComponent(qrUrl)}`, // QR image URL
+      qrUrl, // Use same URL as short_url
+      JSON.stringify(settings), // Store all new data in settings
+      0, // scan_count
+      qrCode.status !== 'inactive', // is_active based on status
+      qrCode.expiresAt || null
     ];
 
     const result = await pool.query(query, values);
-    
-    // Generate QR code image URL
     const qr = result.rows[0];
-    const qrUrl = `${runtimeEnv.appUrl}/q/${qr.slug}`;
     
-    // Update with QR image URL (you can integrate with QR generation library)
-    await pool.query(
-      'UPDATE app.qr_codes SET qr_image_url = $1 WHERE id = $2',
-      [`https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=${encodeURIComponent(qrUrl)}`, qr.id]
-    );
-
-    return { ...qr, qr_image_url: `https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=${encodeURIComponent(qrUrl)}` };
+    // Add the unique ID to the response
+    return { 
+      ...qr, 
+      slug: uniqueId,
+      qr_image_url: `https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=${encodeURIComponent(qrUrl)}`,
+      settings: JSON.parse(qr.settings)
+    };
   }
 
   /**
-   * Get all QR codes for an organization
+   * Get all QR codes for an organization (compatible with existing table structure)
    */
   static async getQRCodes(organizationId: string, filters?: any): Promise<any[]> {
     let query = `
@@ -140,18 +145,25 @@ export class MagicQrService {
         END as conversion_rate
       FROM app.qr_codes qc
       LEFT JOIN app.qr_scans qs ON qc.id = qs.qr_code_id
-      WHERE qc.organization_id = $1
+      WHERE qc.organization_id = $1 AND qc.deleted_at IS NULL
     `;
 
     const values: any[] = [organizationId];
 
     if (filters?.status) {
-      query += ` AND qc.status = $${values.length + 1}`;
-      values.push(filters.status);
+      if (filters.status === 'active') {
+        query += ` AND qc.is_active = true`;
+      } else if (filters.status === 'inactive') {
+        query += ` AND qc.is_active = false`;
+      } else {
+        // Check in settings JSONB field
+        query += ` AND qc.settings->>'status' = $${values.length + 1}`;
+        values.push(filters.status);
+      }
     }
 
     if (filters?.objective) {
-      query += ` AND qc.objective = $${values.length + 1}`;
+      query += ` AND qc.type = $${values.length + 1}`;
       values.push(filters.objective);
     }
 
@@ -166,7 +178,33 @@ export class MagicQrService {
     }
 
     const result = await pool.query(query, values);
-    return result.rows;
+    
+    // Transform the results to include the new structure
+    return result.rows.map(row => {
+      const settings = row.settings ? JSON.parse(row.settings) : {};
+      return {
+        ...row,
+        slug: row.short_url ? row.short_url.split('/').pop() : row.id.substring(0, 8),
+        objective: row.type || settings.objective,
+        targetType: settings.targetType || 'url',
+        targetValue: row.data || row.target_url,
+        collectionMethod: settings.collectionMethod,
+        formFields: settings.formFields,
+        rewardEnabled: settings.rewardEnabled || false,
+        rewardType: settings.rewardType,
+        rewardValue: settings.rewardValue,
+        rewardExpiryDays: settings.rewardExpiryDays,
+        communicationChannels: settings.communicationChannels || ['whatsapp'],
+        autoMessageEnabled: settings.autoMessageEnabled || false,
+        autoMessageTemplateId: settings.autoMessageTemplateId,
+        themeColor: settings.themeColor || '#000000',
+        customMessage: settings.customMessage,
+        status: row.is_active ? (settings.status || 'active') : 'inactive',
+        unique_scan_count: row.unique_scans || 0,
+        conversion_count: row.conversions || 0,
+        settings: settings
+      };
+    });
   }
 
   /**
