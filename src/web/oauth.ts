@@ -53,48 +53,37 @@ router.get('/google', async (req, res) => {
     // Generate state for CSRF protection
     const state = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 
-    // Store OAuth state in database for reliable state management
-    const oauthStateId = crypto.randomUUID();
-    
-    console.log('[OAuth] Attempting to store OAuth state in database:', {
-      stateId: oauthStateId,
+    // Store OAuth state in session for reliable state management
+    console.log('[OAuth] Storing OAuth state in session:', {
       state: state.slice(0, 8) + '...',
       context: context || 'login',
-      poolAvailable: !!pool
+      sessionId: req.sessionID
     });
     
-    try {
-      const result = await pool.query(`
-        INSERT INTO app.oauth_states (id, state, code_verifier, nonce, context, next_url, created_at, expires_at)
-        VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW() + INTERVAL '10 minutes')
-      `, [
-        oauthStateId,
+    // Store state in session
+    if (req.session) {
+      (req.session as any).oauthState = {
         state,
-        pkce.codeVerifier,
+        codeVerifier: pkce.codeVerifier,
         nonce,
-        context || 'login',
-        next || null
-      ]);
-      
-      console.log('[OAuth] OAuth state stored in database successfully:', {
-        stateId: oauthStateId,
-        state: state.slice(0, 8) + '...',
         context: context || 'login',
-        rowsAffected: result.rowCount
+        next: next || null,
+        createdAt: Date.now()
+      };
+      
+      // Save session explicitly
+      req.session.save((err) => {
+        if (err) {
+          console.error('[OAuth] Failed to save session:', err);
+        } else {
+          console.log('[OAuth] Session saved successfully');
+        }
       });
-    } catch (dbError) {
-      console.error('[OAuth] Failed to store OAuth state in database:', dbError);
-      console.error('[OAuth] Database error details:', {
-        message: dbError instanceof Error ? dbError.message : String(dbError),
-        code: (dbError as any).code,
-        detail: (dbError as any).detail,
-        hint: (dbError as any).hint
-      });
-      console.error('[OAuth] OAuth initiation will be aborted due to database error');
+    } else {
+      console.error('[OAuth] No session available');
       return res.status(500).json({ 
-        error: 'database_error', 
-        message: 'Failed to store OAuth state',
-        details: dbError instanceof Error ? dbError.message : String(dbError)
+        error: 'session_error', 
+        message: 'No session available'
       });
     }
 
@@ -115,7 +104,7 @@ router.get('/google', async (req, res) => {
       state: state.slice(0, 8) + '...',
       codeChallenge: pkce.codeChallenge.slice(0, 8) + '...',
       nonce: nonce.slice(0, 8) + '...',
-      stateId: oauthStateId
+      sessionId: req.sessionID
     });
 
     return res.redirect(authUrl.toString());
@@ -194,59 +183,59 @@ router.get('/google/callback', async (req, res) => {
       }
     }
 
-    // Look up OAuth state in database
+    // Look up OAuth state in session
     let oauthStateData;
     try {
-      const stateResult = await pool.query(`
-        SELECT id, state, code_verifier, nonce, context, next_url, created_at, expires_at, used_at
-        FROM app.oauth_states 
-        WHERE state = $1 AND expires_at > NOW() AND used_at IS NULL
-      `, [state]);
-      
-      if (stateResult.rows.length === 0) {
-        console.error(`[OAuth] State not found or expired [${correlationId}]`, {
-          receivedState: state,
-          sessionId: req.sessionID,
+      if (!req.session || !(req.session as any).oauthState) {
+        console.error(`[OAuth] No OAuth state in session [${correlationId}]`, {
           hasSession: !!req.session,
           sessionKeys: req.session ? Object.keys(req.session) : [],
-          cookies: req.headers.cookie
+          receivedState: state?.slice(0, 8) + '...',
+          sessionId: req.sessionID
         });
         
-        // Log structured error
-        await pool.query(`
-          INSERT INTO app.oauth_errors (correlation_id, error_timestamp, error_type, error_message, request_path, request_method, user_agent, ip_address, additional_data)
-          VALUES ($1, NOW(), 'state_not_found', 'OAuth state not found or expired', $2, 'GET', $3, $4, $5)
-        `, [correlationId, req.path, req.get('User-Agent'), req.ip, JSON.stringify({
-          provider: 'google',
-          receivedState: state,
-          sessionId: req.sessionID,
-          cookies: req.headers.cookie
-        })]);
-        
-        return res.redirect(`${runtimeEnv.errorRedirect}?error=state_not_found&error_description=OAuth state not found or expired&correlation_id=${correlationId}`);
+        return res.redirect(`${runtimeEnv.errorRedirect}?error=state_not_found&error_description=OAuth state not found in session&correlation_id=${correlationId}`);
       }
       
-      oauthStateData = stateResult.rows[0];
-      console.log(`[OAuth] OAuth state found in database [${correlationId}]`, {
-        stateId: oauthStateData.id,
+      oauthStateData = (req.session as any).oauthState;
+      
+      // Check if state matches
+      if (oauthStateData.state !== state) {
+        console.error(`[OAuth] State mismatch [${correlationId}]`, {
+          expectedState: oauthStateData.state.slice(0, 8) + '...',
+          receivedState: state?.slice(0, 8) + '...',
+          sessionId: req.sessionID
+        });
+        
+        return res.redirect(`${runtimeEnv.errorRedirect}?error=state_mismatch&error_description=OAuth state mismatch&correlation_id=${correlationId}`);
+      }
+      
+      // Check if state is not too old (10 minutes)
+      const stateAge = Date.now() - oauthStateData.createdAt;
+      if (stateAge > 10 * 60 * 1000) {
+        console.error(`[OAuth] State expired [${correlationId}]`, {
+          stateAge: Math.round(stateAge / 1000) + 's',
+          sessionId: req.sessionID
+        });
+        
+        return res.redirect(`${runtimeEnv.errorRedirect}?error=state_expired&error_description=OAuth state expired&correlation_id=${correlationId}`);
+      }
+      
+      console.log(`[OAuth] OAuth state validated in session [${correlationId}]`, {
         context: oauthStateData.context,
-        createdAt: oauthStateData.created_at
+        stateAge: Math.round(stateAge / 1000) + 's'
       });
       
-      // Mark state as used
-      await pool.query(`
-        UPDATE app.oauth_states 
-        SET used_at = NOW() 
-        WHERE id = $1
-      `, [oauthStateData.id]);
+      // Clear OAuth state from session
+      delete (req.session as any).oauthState;
       
-    } catch (dbError) {
-      console.error(`[OAuth] Database error during state lookup [${correlationId}]:`, dbError);
-      return res.redirect(`${runtimeEnv.errorRedirect}?error=database_error&error_description=Database error during state validation&correlation_id=${correlationId}`);
+    } catch (error) {
+      console.error(`[OAuth] Error during state validation [${correlationId}]:`, error);
+      return res.redirect(`${runtimeEnv.errorRedirect}?error=state_validation_error&error_description=Error validating OAuth state&correlation_id=${correlationId}`);
     }
 
-    // Get PKCE code verifier from database
-    const codeVerifier = oauthStateData.code_verifier;
+    // Get PKCE code verifier from session
+    const codeVerifier = oauthStateData.codeVerifier;
     const nonce = oauthStateData.nonce;
 
     if (!codeVerifier) {

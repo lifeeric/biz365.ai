@@ -4,8 +4,18 @@ import { GoogleBusinessService } from '../services/googleBusinessService';
 import { GoogleReviewsService } from '../services/googleReviewsService';
 import { pubsubService } from '../services/pubsubService';
 // import { getWebSocketService } from '../services/websocketService';
+import stripeWebhook from './webhooks/stripe';
+import whatsappWebhook from './webhooks/whatsappBusiness';
+import twilioWebhook from './webhooks/twilio';
+import sendgridWebhook from './webhooks/sendgrid';
 
 const router = Router();
+
+// Register webhook handlers
+router.use('/stripe', stripeWebhook);
+router.use('/whatsapp', whatsappWebhook);
+router.use('/twilio', twilioWebhook);
+router.use('/sendgrid', sendgridWebhook);
 
 /**
  * Google Business Profile Pub/Sub Webhook Endpoint
