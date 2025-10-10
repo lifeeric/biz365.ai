@@ -1,0 +1,500 @@
+/**
+ * Magic QR Service
+ * Handles smart QR codes for customer acquisition, campaigns, and tracking
+ */
+
+import { pool } from '../db/pg';
+import { runtimeEnv } from '../config/runtimeEnv';
+import crypto from 'crypto';
+
+interface QRCode {
+  id?: string;
+  organizationId: string;
+  name: string;
+  slug?: string;
+  objective: string;
+  targetType: string;
+  targetValue: string;
+  collectionMethod?: string;
+  formFields?: any;
+  rewardEnabled?: boolean;
+  rewardType?: string;
+  rewardValue?: any;
+  rewardExpiryDays?: number;
+  communicationChannels?: string[];
+  autoMessageEnabled?: boolean;
+  autoMessageTemplateId?: string;
+  themeColor?: string;
+  logoUrl?: string;
+  customMessage?: string;
+  status?: string;
+  expiresAt?: Date;
+  createdBy?: string;
+}
+
+interface QRScan {
+  organizationId: string;
+  qrCodeId: string;
+  customerId?: string;
+  ipAddress?: string;
+  userAgent?: string;
+  deviceType?: string;
+  browser?: string;
+  os?: string;
+  country?: string;
+  city?: string;
+  latitude?: number;
+  longitude?: number;
+  sessionId: string;
+  referrer?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+}
+
+export class MagicQrService {
+  /**
+   * Generate unique slug for QR code
+   */
+  private static generateSlug(name: string): string {
+    const baseSlug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    
+    const randomSuffix = crypto.randomBytes(4).toString('hex');
+    return `${baseSlug}-${randomSuffix}`;
+  }
+
+  /**
+   * Create a new QR code
+   */
+  static async createQRCode(qrCode: QRCode): Promise<any> {
+    const slug = qrCode.slug || this.generateSlug(qrCode.name);
+
+    const query = `
+      INSERT INTO app.qr_codes (
+        organization_id, name, slug, objective, target_type,
+        target_value, collection_method, form_fields, reward_enabled,
+        reward_type, reward_value, reward_expiry_days,
+        communication_channels, auto_message_enabled,
+        auto_message_template_id, theme_color, logo_url,
+        custom_message, status, expires_at, created_by
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+      RETURNING *
+    `;
+
+    const values = [
+      qrCode.organizationId,
+      qrCode.name,
+      slug,
+      qrCode.objective,
+      qrCode.targetType,
+      qrCode.targetValue,
+      qrCode.collectionMethod || null,
+      qrCode.formFields ? JSON.stringify(qrCode.formFields) : null,
+      qrCode.rewardEnabled || false,
+      qrCode.rewardType || null,
+      qrCode.rewardValue ? JSON.stringify(qrCode.rewardValue) : null,
+      qrCode.rewardExpiryDays || null,
+      qrCode.communicationChannels || ['whatsapp'],
+      qrCode.autoMessageEnabled || false,
+      qrCode.autoMessageTemplateId || null,
+      qrCode.themeColor || '#000000',
+      qrCode.logoUrl || null,
+      qrCode.customMessage || null,
+      qrCode.status || 'draft',
+      qrCode.expiresAt || null,
+      qrCode.createdBy || null
+    ];
+
+    const result = await pool.query(query, values);
+    
+    // Generate QR code image URL
+    const qr = result.rows[0];
+    const qrUrl = `${runtimeEnv.appUrl}/q/${qr.slug}`;
+    
+    // Update with QR image URL (you can integrate with QR generation library)
+    await pool.query(
+      'UPDATE app.qr_codes SET qr_image_url = $1 WHERE id = $2',
+      [`https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=${encodeURIComponent(qrUrl)}`, qr.id]
+    );
+
+    return { ...qr, qr_image_url: `https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=${encodeURIComponent(qrUrl)}` };
+  }
+
+  /**
+   * Get all QR codes for an organization
+   */
+  static async getQRCodes(organizationId: string, filters?: any): Promise<any[]> {
+    let query = `
+      SELECT 
+        qc.*,
+        COUNT(DISTINCT qs.id) as total_scans,
+        COUNT(DISTINCT qs.session_id) as unique_scans,
+        COUNT(DISTINCT CASE WHEN qs.converted = true THEN qs.id END) as conversions,
+        CASE 
+          WHEN COUNT(DISTINCT qs.session_id) > 0 
+          THEN ROUND(COUNT(DISTINCT CASE WHEN qs.converted = true THEN qs.id END)::DECIMAL / COUNT(DISTINCT qs.session_id) * 100, 2)
+          ELSE 0 
+        END as conversion_rate
+      FROM app.qr_codes qc
+      LEFT JOIN app.qr_scans qs ON qc.id = qs.qr_code_id
+      WHERE qc.organization_id = $1
+    `;
+
+    const values: any[] = [organizationId];
+
+    if (filters?.status) {
+      query += ` AND qc.status = $${values.length + 1}`;
+      values.push(filters.status);
+    }
+
+    if (filters?.objective) {
+      query += ` AND qc.objective = $${values.length + 1}`;
+      values.push(filters.objective);
+    }
+
+    query += `
+      GROUP BY qc.id
+      ORDER BY qc.created_at DESC
+    `;
+
+    if (filters?.limit) {
+      query += ` LIMIT $${values.length + 1}`;
+      values.push(filters.limit);
+    }
+
+    const result = await pool.query(query, values);
+    return result.rows;
+  }
+
+  /**
+   * Get QR code by ID or slug
+   */
+  static async getQRCode(identifier: string, organizationId: string): Promise<any> {
+    const query = `
+      SELECT 
+        qc.*,
+        COUNT(DISTINCT qs.id) as total_scans,
+        COUNT(DISTINCT qs.session_id) as unique_scans,
+        COUNT(DISTINCT CASE WHEN qs.converted = true THEN qs.id END) as conversions
+      FROM app.qr_codes qc
+      LEFT JOIN app.qr_scans qs ON qc.id = qs.qr_code_id
+      WHERE (qc.id = $1 OR qc.slug = $1) AND qc.organization_id = $2
+      GROUP BY qc.id
+    `;
+
+    const result = await pool.query(query, [identifier, organizationId]);
+    return result.rows[0];
+  }
+
+  /**
+   * Get QR code by slug (public access for scanning)
+   */
+  static async getQRCodeBySlug(slug: string): Promise<any> {
+    const result = await pool.query(
+      'SELECT * FROM app.qr_codes WHERE slug = $1 AND status = $2',
+      [slug, 'active']
+    );
+    return result.rows[0];
+  }
+
+  /**
+   * Update QR code
+   */
+  static async updateQRCode(
+    qrCodeId: string,
+    organizationId: string,
+    updates: Partial<QRCode>
+  ): Promise<any> {
+    const allowedFields = [
+      'name', 'target_value', 'collection_method', 'form_fields',
+      'reward_enabled', 'reward_type', 'reward_value', 'reward_expiry_days',
+      'communication_channels', 'auto_message_enabled', 'auto_message_template_id',
+      'theme_color', 'logo_url', 'custom_message', 'status', 'expires_at'
+    ];
+
+    const setClause: string[] = [];
+    const values: any[] = [];
+    let paramCount = 1;
+
+    Object.entries(updates).forEach(([key, value]) => {
+      const snakeKey = key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
+      if (allowedFields.includes(snakeKey)) {
+        if (['form_fields', 'reward_value'].includes(snakeKey) && value) {
+          setClause.push(`${snakeKey} = $${paramCount}`);
+          values.push(JSON.stringify(value));
+        } else {
+          setClause.push(`${snakeKey} = $${paramCount}`);
+          values.push(value);
+        }
+        paramCount++;
+      }
+    });
+
+    if (setClause.length === 0) {
+      throw new Error('No valid fields to update');
+    }
+
+    values.push(qrCodeId, organizationId);
+
+    const query = `
+      UPDATE app.qr_codes
+      SET ${setClause.join(', ')}, updated_at = NOW()
+      WHERE id = $${paramCount} AND organization_id = $${paramCount + 1}
+      RETURNING *
+    `;
+
+    const result = await pool.query(query, values);
+    return result.rows[0];
+  }
+
+  /**
+   * Activate QR code
+   */
+  static async activateQRCode(qrCodeId: string, organizationId: string): Promise<any> {
+    const query = `
+      UPDATE app.qr_codes
+      SET status = 'active', activated_at = NOW(), updated_at = NOW()
+      WHERE id = $1 AND organization_id = $2
+      RETURNING *
+    `;
+
+    const result = await pool.query(query, [qrCodeId, organizationId]);
+    return result.rows[0];
+  }
+
+  /**
+   * Delete QR code
+   */
+  static async deleteQRCode(qrCodeId: string, organizationId: string): Promise<void> {
+    await pool.query(
+      'DELETE FROM app.qr_codes WHERE id = $1 AND organization_id = $2',
+      [qrCodeId, organizationId]
+    );
+  }
+
+  /**
+   * Record a QR scan
+   */
+  static async recordScan(scan: QRScan): Promise<any> {
+    const query = `
+      INSERT INTO app.qr_scans (
+        organization_id, qr_code_id, customer_id, ip_address,
+        user_agent, device_type, browser, os, country, city,
+        latitude, longitude, session_id, referrer, utm_source,
+        utm_medium, utm_campaign
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+      RETURNING *
+    `;
+
+    const values = [
+      scan.organizationId,
+      scan.qrCodeId,
+      scan.customerId || null,
+      scan.ipAddress || null,
+      scan.userAgent || null,
+      scan.deviceType || null,
+      scan.browser || null,
+      scan.os || null,
+      scan.country || null,
+      scan.city || null,
+      scan.latitude || null,
+      scan.longitude || null,
+      scan.sessionId,
+      scan.referrer || null,
+      scan.utmSource || null,
+      scan.utmMedium || null,
+      scan.utmCampaign || null
+    ];
+
+    const result = await pool.query(query, values);
+    return result.rows[0];
+  }
+
+  /**
+   * Mark scan as converted
+   */
+  static async markScanConverted(
+    scanId: string,
+    customerId: string,
+    conversionValue?: number
+  ): Promise<any> {
+    const query = `
+      UPDATE app.qr_scans
+      SET converted = true,
+          converted_at = NOW(),
+          customer_id = $2,
+          conversion_value = $3
+      WHERE id = $1
+      RETURNING *
+    `;
+
+    const result = await pool.query(query, [scanId, customerId, conversionValue || null]);
+    return result.rows[0];
+  }
+
+  /**
+   * Get scans for a QR code
+   */
+  static async getScans(qrCodeId: string, organizationId: string, filters?: any): Promise<any[]> {
+    let query = `
+      SELECT 
+        qs.*,
+        c.first_name,
+        c.last_name,
+        c.email,
+        c.phone
+      FROM app.qr_scans qs
+      LEFT JOIN app.customers c ON qs.customer_id = c.id
+      WHERE qs.qr_code_id = $1 AND qs.organization_id = $2
+    `;
+
+    const values: any[] = [qrCodeId, organizationId];
+
+    if (filters?.converted !== undefined) {
+      query += ` AND qs.converted = $${values.length + 1}`;
+      values.push(filters.converted);
+    }
+
+    if (filters?.dateFrom) {
+      query += ` AND qs.scanned_at >= $${values.length + 1}`;
+      values.push(filters.dateFrom);
+    }
+
+    if (filters?.dateTo) {
+      query += ` AND qs.scanned_at <= $${values.length + 1}`;
+      values.push(filters.dateTo);
+    }
+
+    query += ` ORDER BY qs.scanned_at DESC`;
+
+    if (filters?.limit) {
+      query += ` LIMIT $${values.length + 1}`;
+      values.push(filters.limit);
+    }
+
+    const result = await pool.query(query, values);
+    return result.rows;
+  }
+
+  /**
+   * Get QR analytics
+   */
+  static async getAnalytics(organizationId: string, filters?: any): Promise<any> {
+    let query = `
+      SELECT 
+        COUNT(DISTINCT qc.id) as total_qr_codes,
+        COUNT(DISTINCT CASE WHEN qc.status = 'active' THEN qc.id END) as active_qr_codes,
+        COUNT(DISTINCT qs.id) as total_scans,
+        COUNT(DISTINCT qs.session_id) as unique_visitors,
+        COUNT(DISTINCT CASE WHEN qs.converted = true THEN qs.customer_id END) as customers_acquired,
+        CASE 
+          WHEN COUNT(DISTINCT qs.session_id) > 0 
+          THEN ROUND(COUNT(DISTINCT CASE WHEN qs.converted = true THEN qs.customer_id END)::DECIMAL / COUNT(DISTINCT qs.session_id) * 100, 2)
+          ELSE 0 
+        END as avg_conversion_rate,
+        COALESCE(SUM(qs.conversion_value), 0) as total_revenue
+      FROM app.qr_codes qc
+      LEFT JOIN app.qr_scans qs ON qc.id = qs.qr_code_id
+      WHERE qc.organization_id = $1
+    `;
+
+    const values: any[] = [organizationId];
+
+    if (filters?.dateFrom) {
+      query += ` AND qs.scanned_at >= $${values.length + 1}`;
+      values.push(filters.dateFrom);
+    }
+
+    if (filters?.dateTo) {
+      query += ` AND qs.scanned_at <= $${values.length + 1}`;
+      values.push(filters.dateTo);
+    }
+
+    const result = await pool.query(query, values);
+    return result.rows[0];
+  }
+
+  /**
+   * Get analytics by QR code
+   */
+  static async getQRCodeAnalytics(qrCodeId: string, organizationId: string, period: 'day' | 'week' | 'month' = 'day'): Promise<any[]> {
+    const dateFormat = period === 'day' ? 'YYYY-MM-DD' : period === 'week' ? 'IYYY-IW' : 'YYYY-MM';
+    
+    const query = `
+      SELECT 
+        TO_CHAR(scanned_at, $1) as period,
+        COUNT(*) as total_scans,
+        COUNT(DISTINCT session_id) as unique_scans,
+        COUNT(CASE WHEN converted = true THEN 1 END) as conversions,
+        COUNT(DISTINCT device_type) as device_types,
+        COUNT(DISTINCT CASE WHEN device_type = 'mobile' THEN session_id END) as mobile_scans,
+        COUNT(DISTINCT CASE WHEN device_type = 'desktop' THEN session_id END) as desktop_scans,
+        COUNT(DISTINCT CASE WHEN device_type = 'tablet' THEN session_id END) as tablet_scans
+      FROM app.qr_scans
+      WHERE qr_code_id = $2 AND organization_id = $3
+      GROUP BY period
+      ORDER BY period DESC
+      LIMIT 30
+    `;
+
+    const result = await pool.query(query, [dateFormat, qrCodeId, organizationId]);
+    return result.rows;
+  }
+
+  /**
+   * Get top performing QR codes
+   */
+  static async getTopPerformers(organizationId: string, limit = 10): Promise<any[]> {
+    const query = `
+      SELECT 
+        qc.id,
+        qc.name,
+        qc.objective,
+        qc.status,
+        COUNT(DISTINCT qs.id) as total_scans,
+        COUNT(DISTINCT qs.session_id) as unique_scans,
+        COUNT(DISTINCT CASE WHEN qs.converted = true THEN qs.id END) as conversions,
+        CASE 
+          WHEN COUNT(DISTINCT qs.session_id) > 0 
+          THEN ROUND(COUNT(DISTINCT CASE WHEN qs.converted = true THEN qs.id END)::DECIMAL / COUNT(DISTINCT qs.session_id) * 100, 2)
+          ELSE 0 
+        END as conversion_rate
+      FROM app.qr_codes qc
+      LEFT JOIN app.qr_scans qs ON qc.id = qs.qr_code_id
+      WHERE qc.organization_id = $1 AND qc.status = 'active'
+      GROUP BY qc.id
+      ORDER BY total_scans DESC, conversion_rate DESC
+      LIMIT $2
+    `;
+
+    const result = await pool.query(query, [organizationId, limit]);
+    return result.rows;
+  }
+
+  /**
+   * Export QR code data
+   */
+  static async exportQRData(qrCodeId: string, organizationId: string): Promise<any> {
+    const qrCode = await this.getQRCode(qrCodeId, organizationId);
+    const scans = await this.getScans(qrCodeId, organizationId, { limit: 10000 });
+    
+    return {
+      qr_code: qrCode,
+      scans: scans,
+      summary: {
+        total_scans: scans.length,
+        unique_scans: new Set(scans.map(s => s.session_id)).size,
+        conversions: scans.filter(s => s.converted).length,
+        conversion_rate: scans.length > 0 
+          ? ((scans.filter(s => s.converted).length / scans.length) * 100).toFixed(2) + '%'
+          : '0%'
+      }
+    };
+  }
+}
+
+export default MagicQrService;
+
