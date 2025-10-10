@@ -24,7 +24,7 @@ if (!runtimeEnv.googleClientId || !runtimeEnv.googleClientSecret) {
 export const router = Router();
 
 // --- Google OAuth initiation ---
-router.get('/google', (req, res) => {
+router.get('/google', async (req, res) => {
   // Check if OAuth is properly configured
   if (!runtimeEnv.googleClientId || !runtimeEnv.googleClientSecret) {
     console.error('[OAuth] Google OAuth not configured properly');
@@ -85,16 +85,16 @@ router.get('/google', (req, res) => {
     } catch (dbError) {
       console.error('[OAuth] Failed to store OAuth state in database:', dbError);
       console.error('[OAuth] Database error details:', {
-        message: dbError.message,
-        code: dbError.code,
-        detail: dbError.detail,
-        hint: dbError.hint
+        message: dbError instanceof Error ? dbError.message : String(dbError),
+        code: (dbError as any).code,
+        detail: (dbError as any).detail,
+        hint: (dbError as any).hint
       });
       console.error('[OAuth] OAuth initiation will be aborted due to database error');
       return res.status(500).json({ 
         error: 'database_error', 
         message: 'Failed to store OAuth state',
-        details: dbError.message 
+        details: dbError instanceof Error ? dbError.message : String(dbError)
       });
     }
 

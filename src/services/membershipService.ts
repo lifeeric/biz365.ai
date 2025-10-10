@@ -339,7 +339,7 @@ export class MembershipService {
   }
 
   /**
-   * Redeem a benefit
+   * Redeem a benefit (enhanced integration with campaign performance)
    */
   static async redeemBenefit(
     membershipId: string,
@@ -351,39 +351,238 @@ export class MembershipService {
       orderId?: string;
       location?: string;
       redeemedBy?: string;
+      campaignId?: string;
+      qrCodeId?: string;
+      trackCampaignPerformance?: boolean;
     }
   ): Promise<any> {
+    const client = await pool.connect();
+    
+    try {
+      await client.query('BEGIN');
+
+      // Create redemption record
+      const redemptionQuery = `
+        INSERT INTO app.membership_redemptions (
+          organization_id, membership_id, benefit_type,
+          benefit_description, discount_amount, order_id,
+          location, redeemed_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING *
+      `;
+
+      const redemptionResult = await client.query(redemptionQuery, [
+        organizationId,
+        membershipId,
+        benefitData.benefitType,
+        benefitData.benefitDescription,
+        benefitData.discountAmount || null,
+        benefitData.orderId || null,
+        benefitData.location || null,
+        benefitData.redeemedBy || null
+      ]);
+
+      // Update membership total_savings
+      if (benefitData.discountAmount) {
+        await client.query(`
+          UPDATE app.memberships
+          SET total_savings = total_savings + $1,
+              updated_at = NOW()
+          WHERE id = $2
+        `, [benefitData.discountAmount, membershipId]);
+      }
+
+      // Track campaign performance if enabled
+      if (benefitData.trackCampaignPerformance && benefitData.campaignId) {
+        await this.trackCampaignPerformance(
+          benefitData.campaignId,
+          organizationId,
+          benefitData.discountAmount || 0,
+          benefitData.qrCodeId
+        );
+      }
+
+      await client.query('COMMIT');
+      return redemptionResult.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Track campaign performance for membership rewards
+   */
+  static async trackCampaignPerformance(
+    campaignId: string,
+    organizationId: string,
+    conversionValue: number,
+    qrCodeId?: string
+  ): Promise<any> {
+    const client = await pool.connect();
+    
+    try {
+      await client.query('BEGIN');
+
+      // Get or create campaign performance record for today
+      const today = new Date().toISOString().split('T')[0];
+      
+      const existingPerformance = await client.query(`
+        SELECT id FROM app.campaign_performance
+        WHERE campaign_id = $1 AND performance_date = $2
+      `, [campaignId, today]);
+
+      if (existingPerformance.rows.length > 0) {
+        // Update existing performance record
+        await client.query(`
+          UPDATE app.campaign_performance
+          SET converted_count = converted_count + 1
+          WHERE campaign_id = $1 AND performance_date = $2
+        `, [campaignId, today]);
+      } else {
+        // Create new performance record
+        await client.query(`
+          INSERT INTO app.campaign_performance (
+            campaign_id, performance_date, channel,
+            sent_count, delivered_count, opened_count, 
+            clicked_count, converted_count
+          ) VALUES ($1, $2, 'membership', 0, 0, 0, 0, 1)
+        `, [campaignId, today]);
+      }
+
+      // Track campaign analytics event
+      await client.query(`
+        INSERT INTO app.campaign_analytics (
+          campaign_id, event_type, event_data, organization_id
+        ) VALUES ($1, $2, $3, $4)
+      `, [
+        campaignId,
+        'membership_redemption',
+        JSON.stringify({
+          conversionValue,
+          qrCodeId,
+          timestamp: new Date(),
+          type: 'membership_reward_redemption'
+        }),
+        organizationId
+      ]);
+
+      await client.query('COMMIT');
+      return { success: true, message: 'Campaign performance tracked' };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Get membership analytics with campaign performance
+   */
+  static async getMembershipAnalyticsWithCampaigns(organizationId: string, dateRange?: { start: Date; end: Date }): Promise<any> {
     const query = `
-      INSERT INTO app.membership_redemptions (
-        organization_id, membership_id, benefit_type,
-        benefit_description, discount_amount, order_id,
-        location, redeemed_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      RETURNING *
+      SELECT 
+        -- Membership analytics
+        COUNT(DISTINCT m.id) as total_members,
+        COUNT(DISTINCT CASE WHEN m.status = 'active' THEN m.id END) as active_members,
+        COUNT(DISTINCT mp.id) as total_plans,
+        COALESCE(SUM(m.amount_paid), 0) as total_revenue,
+        COALESCE(AVG(m.amount_paid), 0) as avg_lifetime_value,
+        COALESCE(SUM(m.total_savings), 0) as total_savings_provided,
+        COUNT(DISTINCT mr.id) as total_redemptions,
+        
+        -- Campaign performance integration
+        COUNT(DISTINCT cp.campaign_id) as campaigns_with_membership_tracking,
+        COALESCE(SUM(cp.converted_count), 0) as campaign_conversions,
+        COALESCE(AVG(cp.converted_count), 0) as avg_conversions_per_campaign,
+        
+        -- QR code integration
+        COUNT(DISTINCT qr.id) as qr_codes_with_membership,
+        COUNT(DISTINCT qs.id) as qr_scans_from_members,
+        
+        -- Renewal rate calculation
+        ROUND(
+          COUNT(DISTINCT CASE WHEN m.status = 'active' AND m.end_date < NOW() + INTERVAL '14 days' THEN m.id END)::DECIMAL /
+          NULLIF(COUNT(DISTINCT CASE WHEN m.status = 'active' THEN m.id END), 0) * 100,
+          2
+        ) as renewal_rate
+      FROM app.membership_plans mp
+      LEFT JOIN app.memberships m ON mp.id = m.plan_id
+      LEFT JOIN app.membership_redemptions mr ON m.id = mr.membership_id
+      LEFT JOIN app.campaign_performance cp ON cp.campaign_id IN (
+        SELECT id FROM app.campaigns WHERE organization_id = $1
+      )
+      LEFT JOIN app.qr_codes qr ON qr.organization_id = $1 
+        AND qr.settings->'membershipIntegration'->>'enabled' = 'true'
+      LEFT JOIN app.qr_scans qs ON qr.id = qs.qr_code_id
+      WHERE mp.organization_id = $1
     `;
 
-    const result = await pool.query(query, [
-      organizationId,
-      membershipId,
-      benefitData.benefitType,
-      benefitData.benefitDescription,
-      benefitData.discountAmount || null,
-      benefitData.orderId || null,
-      benefitData.location || null,
-      benefitData.redeemedBy || null
-    ]);
-
-    // Update membership total_savings
-    if (benefitData.discountAmount) {
-      await pool.query(`
-        UPDATE app.memberships
-        SET total_savings = total_savings + $1,
-            updated_at = NOW()
-        WHERE id = $2
-      `, [benefitData.discountAmount, membershipId]);
-    }
-
+    const result = await pool.query(query, [organizationId]);
     return result.rows[0];
+  }
+
+  /**
+   * Create membership plan with campaign integration
+   */
+  static async createPlanWithCampaign(plan: MembershipPlan & { campaignId?: string; qrCodeId?: string }): Promise<any> {
+    const client = await pool.connect();
+    
+    try {
+      await client.query('BEGIN');
+
+      // Create the membership plan
+      const planResult = await this.createPlan(plan);
+
+      // Link to campaign if provided
+      if (plan.campaignId) {
+        await client.query(`
+          INSERT INTO app.campaign_analytics (
+            campaign_id, event_type, event_data, organization_id
+          ) VALUES ($1, $2, $3, $4)
+        `, [
+          plan.campaignId,
+          'membership_plan_created',
+          JSON.stringify({
+            planId: planResult.id,
+            planName: plan.name,
+            planType: plan.type,
+            price: plan.price,
+            qrCodeId: plan.qrCodeId,
+            timestamp: new Date()
+          }),
+          plan.organizationId
+        ]);
+      }
+
+      // Link to QR code if provided
+      if (plan.qrCodeId) {
+        await client.query(`
+          UPDATE app.qr_codes
+          SET settings = jsonb_set(
+            COALESCE(settings, '{}'::jsonb),
+            '{membershipIntegration,enabled}',
+            'true'::jsonb
+          ) || jsonb_build_object(
+            'membershipIntegration',
+            COALESCE(settings->'membershipIntegration', '{}'::jsonb) || 
+            jsonb_build_object('membershipPlanId', $1, 'enabled', true)
+          )
+          WHERE id = $2 AND organization_id = $3
+        `, [planResult.id, plan.qrCodeId, plan.organizationId]);
+      }
+
+      await client.query('COMMIT');
+      return planResult;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /**

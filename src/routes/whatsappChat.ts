@@ -122,10 +122,11 @@ router.post('/threads/:threadId/messages', async (req: any, res: any) => {
     res.status(201).json({ success: true, data: message });
   } catch (error) {
     console.error('Error sending message:', error);
-    if (error.message.includes('not opted in')) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    if (errorMessage.includes('not opted in')) {
       return res.status(400).json({ error: 'Customer has not opted in for WhatsApp messages' });
     }
-    if (error.message.includes('session expired')) {
+    if (errorMessage.includes('session expired')) {
       return res.status(400).json({ error: '24-hour session expired. Please use an approved template.' });
     }
     res.status(500).json({ error: 'Failed to send message' });

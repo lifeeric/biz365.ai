@@ -1,642 +1,689 @@
-import LoyaltyProgram, { 
-  LoyaltyProgramAttributes, 
-  LoyaltyProgramCreationAttributes, 
-  LoyaltyProgramType, 
-  LoyaltyProgramStatus 
-} from '../models/LoyaltyProgram';
-import { sendSMS } from './smsService';
-import emailService from './emailService';
-import { sendWhatsApp } from './whatsappService';
+/**
+ * Loyalty Engine Service
+ * POS-Driven, Mobile-Number Keyed Loyalty System
+ */
 
-export interface CreateLoyaltyProgramData {
+import { pool } from '../db/pg';
+import { normalizeToE164, isValidE164 } from '../utils/phoneUtils';
+import crypto from 'crypto';
+
+interface LoyaltyRule {
+  id?: string;
   organizationId: string;
-  name: string;
-  subtitle?: string;
-  type: LoyaltyProgramType;
-  subtype: string;
-  theme: any;
-  rewards: any[];
-  settings: any;
-  bonus: any;
-  reminders: any;
-  communication: any;
-  templates: any;
-  status?: LoyaltyProgramStatus;
+  vendorId?: string;
+  ruleType?: string;
+  ratioSpend: number;
+  ratioPoints: number;
+  currency?: string;
+  activeFrom?: Date;
+  activeUntil?: Date;
+  version?: number;
+  description?: string;
+  createdBy?: string;
 }
 
-export interface UpdateLoyaltyProgramData extends Partial<CreateLoyaltyProgramData> {
-  status?: LoyaltyProgramStatus;
-  isActive?: boolean;
-  metrics?: any;
-}
-
-export interface LoyaltyProgramFilters {
+interface POSSale {
   organizationId: string;
-  status?: LoyaltyProgramStatus;
-  type?: LoyaltyProgramType;
-  isActive?: boolean;
-  search?: string;
-  limit?: number;
-  offset?: number;
-}
-
-export interface LoyaltyAnalytics {
-  totalPrograms: number;
-  activePrograms: number;
-  totalCustomers: number;
-  totalTransactions: number;
-  totalRewardsGiven: number;
-  totalCashbackGiven: number;
-  averageOrderValue: number;
-  customerRetentionRate: number;
-  topPerformingPrograms: any[];
-  monthlyGrowth: any[];
-}
-
-export interface CustomerLoyaltyStatus {
-  customerId: string;
-  programId: string;
-  currentTier: string;
-  totalSpent: number;
-  totalVisits: number;
-  totalPoints: number;
-  availableCashback: number;
-  tierProgress: {
-    currentTier: any;
-    nextTier: any | null;
-    progress: number;
-  };
-  lastTransaction: Date | null;
-  joinDate: Date;
-}
-
-export interface LoyaltyTransaction {
-  id: string;
-  customerId: string;
-  programId: string;
-  organizationId: string;
-  type: 'earn' | 'redeem' | 'expire' | 'bonus';
+  vendorId?: string;
+  receiptId: string;
+  customerMobile: string;
   amount: number;
+  currency: string;
+  posVendor?: string;
+  posTimestamp?: Date;
+  metadata?: any;
+}
+
+interface LedgerEntry {
+  organizationId: string;
+  vendorId?: string;
+  customerId: string;
+  customerMobile: string;
+  transactionType: string;
   points: number;
-  cashback: number;
-  description: string;
-  transactionData: any;
-  createdAt: Date;
+  source: string;
+  receiptId?: string;
+  posVendor?: string;
+  amount?: number;
+  currency?: string;
+  ruleId?: string;
+  ruleVersion?: number;
+  ruleSnapshot?: any;
+  notes?: string;
+  relatedTransactionId?: string;
+  metadata?: any;
+  transactionDate?: Date;
 }
 
 export class LoyaltyService {
+  
   /**
-   * Create a new loyalty program
+   * Process POS sale and award loyalty points
+   * Core POS → Loyalty pipeline
    */
-  static async createLoyaltyProgram(data: CreateLoyaltyProgramData): Promise<LoyaltyProgramAttributes> {
-    // Validate loyalty program data
-    await this.validateLoyaltyProgramData(data);
+  static async processPOSSale(saleData: POSSale): Promise<any> {
+    const client = await pool.connect();
     
-    // Set default values
-    const programData: LoyaltyProgramCreationAttributes = {
-      ...data,
-      status: data.status || LoyaltyProgramStatus.DRAFT,
-      isActive: false,
-    };
-    
-    const program = await LoyaltyProgram.create(programData);
-    return program;
+    try {
+      await client.query('BEGIN');
+
+      console.log('[Loyalty] Processing POS sale:', {
+        receiptId: saleData.receiptId,
+        mobile: saleData.customerMobile.substring(0, 6) + '...',
+        amount: saleData.amount
+      });
+
+      // 1. Normalize mobile number to E.164
+      const e164Mobile = normalizeToE164(saleData.customerMobile);
+      if (!e164Mobile) {
+        throw new Error(`Invalid mobile number format: ${saleData.customerMobile}`);
+      }
+
+      // 2. Check idempotency - has this receipt already been processed?
+      const existingEntry = await client.query(`
+        SELECT id FROM app.loyalty_ledger
+        WHERE organization_id = $1 AND receipt_id = $2 AND vendor_id = $3
+      `, [saleData.organizationId, saleData.receiptId, saleData.vendorId || null]);
+
+      if (existingEntry.rows.length > 0) {
+        console.log('[Loyalty] Receipt already processed (idempotent):', saleData.receiptId);
+        await client.query('COMMIT');
+        return {
+          success: true,
+          message: 'Receipt already processed',
+          duplicate: true,
+          ledgerEntryId: existingEntry.rows[0].id
+        };
+      }
+
+      // 3. Match mobile to customer
+      const customerResult = await client.query(`
+        SELECT id, firstname, lastname, organization_id
+        FROM app.customers
+        WHERE organization_id = $1 
+        AND (phone = $2 OR whatsapp_number = $2)
+        AND deleted_at IS NULL
+        LIMIT 1
+      `, [saleData.organizationId, e164Mobile]);
+
+      let customerId: string;
+      
+      if (customerResult.rows.length === 0) {
+        // Unknown customer - create stub or queue for manual matching
+        console.warn('[Loyalty] Unknown customer mobile:', e164Mobile);
+        
+        // Queue for manual matching
+        await client.query(`
+          INSERT INTO app.loyalty_pos_queue (
+            organization_id, vendor_id, receipt_id, customer_mobile,
+            amount, currency, pos_vendor, pos_timestamp, status, raw_data
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'unknown_customer', $9)
+        `, [
+          saleData.organizationId,
+          saleData.vendorId || null,
+          saleData.receiptId,
+          e164Mobile,
+          saleData.amount,
+          saleData.currency,
+          saleData.posVendor || 'unknown',
+          saleData.posTimestamp || new Date(),
+          JSON.stringify(saleData)
+        ]);
+
+        await client.query('COMMIT');
+        return {
+          success: false,
+          message: 'Customer not found - queued for manual matching',
+          queued: true,
+          mobile: e164Mobile
+        };
+      }
+
+      customerId = customerResult.rows[0].id;
+      console.log('[Loyalty] Customer matched:', { customerId, mobile: e164Mobile });
+
+      // 4. Get active earning rule
+      const rule = await this.getActiveRule(saleData.organizationId, saleData.vendorId);
+      if (!rule) {
+        throw new Error('No active loyalty rule found');
+      }
+
+      // 5. Compute points
+      const points = this.computePoints(saleData.amount, rule);
+      console.log('[Loyalty] Points computed:', { amount: saleData.amount, points, rule: rule.description });
+
+      // 6. Create ledger entry
+      const ledgerEntry: LedgerEntry = {
+        organizationId: saleData.organizationId,
+        vendorId: saleData.vendorId,
+        customerId,
+        customerMobile: e164Mobile,
+        transactionType: 'earn',
+        points,
+        source: 'pos',
+        receiptId: saleData.receiptId,
+        posVendor: saleData.posVendor,
+        amount: saleData.amount,
+        currency: saleData.currency,
+        ruleId: rule.id,
+        ruleVersion: rule.version,
+        ruleSnapshot: {
+          ratioSpend: rule.ratio_spend,
+          ratioPoints: rule.ratio_points,
+          currency: rule.currency,
+          description: rule.description
+        },
+        transactionDate: saleData.posTimestamp || new Date(),
+        metadata: saleData.metadata
+      };
+
+      const ledgerResult = await this.createLedgerEntry(ledgerEntry);
+
+      // 7. Update customer balance
+      await this.updateBalance(
+        customerId,
+        saleData.organizationId,
+        saleData.vendorId,
+        e164Mobile,
+        points,
+        'earn'
+      );
+
+      // 8. Mark POS queue entry as completed (if exists)
+      await client.query(`
+        UPDATE app.loyalty_pos_queue
+        SET status = 'completed', processed_at = NOW()
+        WHERE organization_id = $1 AND receipt_id = $2
+      `, [saleData.organizationId, saleData.receiptId]);
+
+      await client.query('COMMIT');
+
+      console.log('[Loyalty] POS sale processed successfully:', {
+        receiptId: saleData.receiptId,
+        customerId,
+        points,
+        ledgerEntryId: ledgerResult.id
+      });
+
+      return {
+        success: true,
+        message: 'Loyalty points awarded',
+        ledgerEntryId: ledgerResult.id,
+        customerId,
+        points,
+        balance: await this.getBalance(customerId, saleData.organizationId, saleData.vendorId)
+      };
+
+    } catch (error) {
+      await client.query('ROLLBACK');
+      console.error('[Loyalty] Error processing POS sale:', error);
+      
+      // Queue for retry
+      try {
+        await client.query(`
+          INSERT INTO app.loyalty_pos_queue (
+            organization_id, vendor_id, receipt_id, customer_mobile,
+            amount, currency, pos_vendor, pos_timestamp, status, last_error, raw_data
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'failed', $9, $10)
+          ON CONFLICT (organization_id, receipt_id, vendor_id) 
+          DO UPDATE SET 
+            status = 'failed',
+            last_error = $9,
+            retry_count = app.loyalty_pos_queue.retry_count + 1
+        `, [
+          saleData.organizationId,
+          saleData.vendorId || null,
+          saleData.receiptId,
+          saleData.customerMobile,
+          saleData.amount,
+          saleData.currency,
+          saleData.posVendor || 'unknown',
+          saleData.posTimestamp || new Date(),
+          error instanceof Error ? error.message : String(error),
+          JSON.stringify(saleData)
+        ]);
+      } catch (queueError) {
+        console.error('[Loyalty] Failed to queue error:', queueError);
+      }
+
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /**
-   * Update an existing loyalty program
+   * Get active loyalty rule for organization/vendor
    */
-  static async updateLoyaltyProgram(id: string, organizationId: string, data: UpdateLoyaltyProgramData): Promise<LoyaltyProgramAttributes> {
-    const program = await LoyaltyProgram.findOne({ id, organizationId });
+  static async getActiveRule(organizationId: string, vendorId?: string): Promise<any> {
+    // First try vendor-specific rule, then fall back to organization default
+    const query = `
+      SELECT *
+      FROM app.loyalty_rules
+      WHERE organization_id = $1
+      AND (vendor_id = $2 OR (vendor_id IS NULL AND $2 IS NULL))
+      AND is_active = TRUE
+      AND active_from <= NOW()
+      AND (active_until IS NULL OR active_until > NOW())
+      ORDER BY vendor_id NULLS LAST, version DESC
+      LIMIT 1
+    `;
 
-    if (!program) {
-      throw new Error('Loyalty program not found');
-    }
-
-    if (!LoyaltyProgram.canBeEdited(program)) {
-      throw new Error('Loyalty program cannot be edited in current status');
-    }
-
-    // Validate data if provided
-    if (data.name || data.type || data.rewards) {
-      await this.validateLoyaltyProgramData(data as CreateLoyaltyProgramData);
-    }
-
-    const updatedProgram = await LoyaltyProgram.update(data, { id, organizationId });
+    const result = await pool.query(query, [organizationId, vendorId || null]);
     
-    if (!updatedProgram) {
-      throw new Error('Loyalty program not found');
+    if (result.rows.length === 0 && vendorId) {
+      // Fall back to global rule
+      return this.getActiveRule(organizationId, undefined);
     }
-    
-    return updatedProgram;
+
+    return result.rows[0] || null;
   }
 
   /**
-   * Get loyalty programs with filters
+   * Compute points based on amount and rule
    */
-  static async getLoyaltyPrograms(filters: LoyaltyProgramFilters): Promise<{ programs: LoyaltyProgramAttributes[]; total: number }> {
-    const programs = await LoyaltyProgram.findAll(filters, {
-      limit: filters.limit || 50,
-      offset: filters.offset || 0,
-      order: 'created_at DESC',
-    });
-
-    // Get total count
-    const countQuery = 'SELECT COUNT(*) FROM loyalty_programs WHERE 1=1';
-    const countValues: any[] = [];
-    let paramCount = 0;
-
-    if (filters.organizationId) {
-      paramCount++;
-      countValues.push(filters.organizationId);
-    }
-
-    if (filters.status) {
-      paramCount++;
-      countValues.push(filters.status);
-    }
-
-    if (filters.type) {
-      paramCount++;
-      countValues.push(filters.type);
-    }
-
-    if (filters.isActive !== undefined) {
-      paramCount++;
-      countValues.push(filters.isActive);
-    }
-
-    const countQueryWithParams = countQuery + (countValues.length > 0 ? 
-      countValues.map((_, i) => ` AND ${['organization_id', 'status', 'type', 'is_active'][i]} = $${i + 1}`).join('') : '');
-
-    const { pool } = await import('../db/database');
-    const countResult = await pool.query(countQueryWithParams, countValues);
-    const total = parseInt(countResult.rows[0].count);
-
-    return {
-      programs,
-      total,
-    };
+  static computePoints(amount: number, rule: any): number {
+    const pointsEarned = (amount / rule.ratio_spend) * rule.ratio_points;
+    return Math.floor(pointsEarned * 100) / 100; // Round to 2 decimals
   }
 
   /**
-   * Get loyalty program by ID
+   * Create ledger entry
    */
-  static async getLoyaltyProgramById(id: string, organizationId: string): Promise<LoyaltyProgramAttributes | null> {
-    return await LoyaltyProgram.findOne({ id, organizationId });
-  }
+  static async createLedgerEntry(entry: LedgerEntry): Promise<any> {
+    const query = `
+      INSERT INTO app.loyalty_ledger (
+        organization_id, vendor_id, customer_id, customer_mobile,
+        transaction_type, points, source, receipt_id, pos_vendor,
+        amount, currency, rule_id, rule_version, rule_snapshot,
+        notes, related_transaction_id, metadata, transaction_date
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+      RETURNING *
+    `;
 
-  /**
-   * Get loyalty program by organization
-   */
-  static async getLoyaltyProgramByOrganization(organizationId: string): Promise<LoyaltyProgramAttributes | null> {
-    return await LoyaltyProgram.findByOrganization(organizationId);
-  }
-
-  /**
-   * Delete loyalty program
-   */
-  static async deleteLoyaltyProgram(id: string, organizationId: string): Promise<boolean> {
-    const program = await LoyaltyProgram.findOne({ id, organizationId });
-
-    if (!program) {
-      throw new Error('Loyalty program not found');
-    }
-
-    if (!LoyaltyProgram.canBeDeleted(program)) {
-      throw new Error('Loyalty program cannot be deleted in current status');
-    }
-
-    const deleted = await LoyaltyProgram.destroy({ id, organizationId });
-    return deleted;
-  }
-
-  /**
-   * Activate loyalty program
-   */
-  static async activateLoyaltyProgram(id: string, organizationId: string): Promise<LoyaltyProgramAttributes> {
-    const program = await LoyaltyProgram.findOne({ id, organizationId });
-
-    if (!program) {
-      throw new Error('Loyalty program not found');
-    }
-
-    if (!LoyaltyProgram.canBeActivated(program)) {
-      throw new Error('Loyalty program cannot be activated in current status');
-    }
-
-    // Validate program configuration before activation
-    await this.validateProgramForActivation(program);
-
-    const activatedProgram = await LoyaltyProgram.activate({ id, organizationId });
-    
-    if (!activatedProgram) {
-      throw new Error('Loyalty program not found');
-    }
-    
-    return activatedProgram;
-  }
-
-  /**
-   * Deactivate loyalty program
-   */
-  static async deactivateLoyaltyProgram(id: string, organizationId: string): Promise<LoyaltyProgramAttributes> {
-    const program = await LoyaltyProgram.findOne({ id, organizationId });
-
-    if (!program) {
-      throw new Error('Loyalty program not found');
-    }
-
-    if (!LoyaltyProgram.canBeDeactivated(program)) {
-      throw new Error('Loyalty program cannot be deactivated in current status');
-    }
-
-    const deactivatedProgram = await LoyaltyProgram.deactivate({ id, organizationId });
-    
-    if (!deactivatedProgram) {
-      throw new Error('Loyalty program not found');
-    }
-    
-    return deactivatedProgram;
-  }
-
-  /**
-   * Get loyalty program analytics
-   */
-  static async getLoyaltyAnalytics(organizationId: string): Promise<LoyaltyAnalytics> {
-    const programs = await LoyaltyProgram.findAll({ organizationId });
-
-    const totalPrograms = programs.length;
-    const activePrograms = programs.filter(p => p.isActive).length;
-
-    // Calculate aggregated metrics
-    const totalCustomers = programs.reduce((sum, p) => sum + (p.metrics?.totalCustomers || 0), 0);
-    const totalTransactions = programs.reduce((sum, p) => sum + (p.metrics?.totalTransactions || 0), 0);
-    const totalRewardsGiven = programs.reduce((sum, p) => sum + (p.metrics?.totalRewardsGiven || 0), 0);
-    const totalCashbackGiven = programs.reduce((sum, p) => sum + (p.metrics?.totalCashbackGiven || 0), 0);
-    const averageOrderValue = programs.reduce((sum, p) => sum + (p.metrics?.averageOrderValue || 0), 0) / totalPrograms;
-    const customerRetentionRate = programs.reduce((sum, p) => sum + (p.metrics?.customerRetentionRate || 0), 0) / totalPrograms;
-
-    // Get top performing programs
-    const topPerformingPrograms = programs
-      .sort((a, b) => (b.metrics?.totalTransactions || 0) - (a.metrics?.totalTransactions || 0))
-      .slice(0, 5)
-      .map(program => ({
-        id: program.id,
-        name: program.name,
-        type: program.type,
-        totalTransactions: program.metrics?.totalTransactions || 0,
-        totalRewardsGiven: program.metrics?.totalRewardsGiven || 0,
-      }));
-
-    // Mock monthly growth data
-    const monthlyGrowth = [
-      { month: 'Jan', customers: 120, transactions: 450, rewards: 89 },
-      { month: 'Feb', customers: 145, transactions: 520, rewards: 102 },
-      { month: 'Mar', customers: 167, transactions: 580, rewards: 115 },
-      { month: 'Apr', customers: 189, transactions: 640, rewards: 128 },
-      { month: 'May', customers: 210, transactions: 700, rewards: 142 },
-      { month: 'Jun', customers: 235, transactions: 780, rewards: 158 },
+    const values = [
+      entry.organizationId,
+      entry.vendorId || null,
+      entry.customerId,
+      entry.customerMobile,
+      entry.transactionType,
+      entry.points,
+      entry.source,
+      entry.receiptId || null,
+      entry.posVendor || null,
+      entry.amount || null,
+      entry.currency || null,
+      entry.ruleId || null,
+      entry.ruleVersion || null,
+      entry.ruleSnapshot ? JSON.stringify(entry.ruleSnapshot) : null,
+      entry.notes || null,
+      entry.relatedTransactionId || null,
+      entry.metadata ? JSON.stringify(entry.metadata) : null,
+      entry.transactionDate || new Date()
     ];
 
-    return {
-      totalPrograms,
-      activePrograms,
-      totalCustomers,
-      totalTransactions,
-      totalRewardsGiven,
-      totalCashbackGiven,
-      averageOrderValue,
-      customerRetentionRate,
-      topPerformingPrograms,
-      monthlyGrowth,
-    };
+    const result = await pool.query(query, values);
+    return result.rows[0];
   }
 
   /**
-   * Get customer loyalty status
+   * Update customer balance
    */
-  static async getCustomerLoyaltyStatus(customerId: string, programId: string): Promise<CustomerLoyaltyStatus | null> {
-    // This would typically query the database for customer loyalty data
-    // For now, return mock data
-    const mockStatus: CustomerLoyaltyStatus = {
-      customerId,
-      programId,
-      currentTier: 'Silver',
-      totalSpent: 2500,
-      totalVisits: 15,
-      totalPoints: 375,
-      availableCashback: 75,
-      tierProgress: {
-        currentTier: { name: 'Silver', minSpent: 1000, cashback: 3 },
-        nextTier: { name: 'Gold', minSpent: 5000, cashback: 5 },
-        progress: 37.5, // (2500 - 1000) / (5000 - 1000) * 100
-      },
-      lastTransaction: new Date('2024-01-25'),
-      joinDate: new Date('2024-01-01'),
-    };
+  static async updateBalance(
+    customerId: string,
+    organizationId: string,
+    vendorId: string | undefined,
+    customerMobile: string,
+    points: number,
+    transactionType: 'earn' | 'redeem'
+  ): Promise<void> {
+    const client = await pool.connect();
+    
+    try {
+      // Ensure balance record exists
+      await client.query(`
+        INSERT INTO app.loyalty_balances (
+          organization_id, vendor_id, customer_id, customer_mobile,
+          current_points, lifetime_points_earned, lifetime_points_redeemed,
+          first_earn_at, last_earn_at
+        ) VALUES ($1, $2, $3, $4, 0, 0, 0, NOW(), NOW())
+        ON CONFLICT (organization_id, customer_id, vendor_id) DO NOTHING
+      `, [organizationId, vendorId || null, customerId, customerMobile]);
 
-    return mockStatus;
-  }
-
-  /**
-   * Process loyalty transaction
-   */
-  static async processLoyaltyTransaction(transactionData: {
-    customerId: string;
-    programId: string;
-    organizationId: string;
-    transactionType: 'purchase' | 'visit' | 'profile_completion';
-    amount?: number;
-    visitCount?: number;
-    profileFields?: string[];
-  }): Promise<LoyaltyTransaction> {
-    const program = await LoyaltyProgram.findOne({ id: transactionData.programId, organizationId: transactionData.organizationId });
-
-    if (!program) {
-      throw new Error('Loyalty program not found');
-    }
-
-    if (!program.isActive) {
-      throw new Error('Loyalty program is not active');
-    }
-
-    // Calculate rewards based on program type and transaction
-    let points = 0;
-    let cashback = 0;
-    let description = '';
-
-    switch (program.type) {
-      case LoyaltyProgramType.CASHBACK:
-        if (transactionData.amount && transactionData.transactionType === 'purchase') {
-          const tier = this.calculateCustomerTier(transactionData.amount, program.rewards);
-          cashback = (transactionData.amount * tier.cashback) / 100;
-          description = `Earned ${cashback.toFixed(2)} cashback (${tier.cashback}%)`;
-        }
-        break;
-
-      case LoyaltyProgramType.AMOUNT_SPENT:
-        if (transactionData.amount && transactionData.transactionType === 'purchase') {
-          const tier = this.calculateCustomerTier(transactionData.amount, program.rewards);
-          points = transactionData.amount * tier.pointsPerRs;
-          description = `Earned ${points} points (${tier.pointsPerRs} per ₹)`;
-        }
-        break;
-
-      case LoyaltyProgramType.VISIT_MADE:
-        if (transactionData.visitCount && transactionData.transactionType === 'visit') {
-          const tier = this.calculateCustomerTier(transactionData.visitCount, program.rewards);
-          points = tier.pointsPerVisit;
-          description = `Earned ${points} points for visit`;
-        }
-        break;
-    }
-
-    // Handle bonus rewards for profile completion
-    if (transactionData.transactionType === 'profile_completion' && program.bonus.enabled) {
-      const completedFields = transactionData.profileFields || [];
-      const requiredFields = program.bonus.profileFields || [];
-      const allFieldsCompleted = requiredFields.every(field => completedFields.includes(field));
-
-      if (allFieldsCompleted) {
-        cashback += program.bonus.amount;
-        description += ` + ${program.bonus.amount} bonus cashback for profile completion`;
+      // Update balance
+      if (transactionType === 'earn') {
+        await client.query(`
+          UPDATE app.loyalty_balances
+          SET 
+            current_points = current_points + $1,
+            lifetime_points_earned = lifetime_points_earned + $1,
+            last_earn_at = NOW(),
+            total_transactions = total_transactions + 1,
+            updated_at = NOW()
+          WHERE organization_id = $2 AND customer_id = $3 AND vendor_id = $4
+        `, [points, organizationId, customerId, vendorId || null]);
+      } else if (transactionType === 'redeem') {
+        await client.query(`
+          UPDATE app.loyalty_balances
+          SET 
+            current_points = current_points + $1,
+            lifetime_points_redeemed = lifetime_points_redeemed + ABS($1),
+            last_redeem_at = NOW(),
+            total_transactions = total_transactions + 1,
+            updated_at = NOW()
+          WHERE organization_id = $2 AND customer_id = $3 AND vendor_id = $4
+        `, [points, organizationId, customerId, vendorId || null]); // points will be negative for redeem
       }
+    } finally {
+      client.release();
     }
-
-    // Create loyalty transaction record
-    const loyaltyTransaction: LoyaltyTransaction = {
-      id: crypto.randomUUID(),
-      customerId: transactionData.customerId,
-      programId: transactionData.programId,
-      organizationId: transactionData.organizationId,
-      type: 'earn',
-      amount: transactionData.amount || 0,
-      points,
-      cashback,
-      description,
-      transactionData,
-      createdAt: new Date(),
-    };
-
-    // Update program metrics
-    await this.updateProgramMetrics(program.id, program.organizationId, {
-      totalTransactions: (program.metrics?.totalTransactions || 0) + 1,
-      totalRewardsGiven: (program.metrics?.totalRewardsGiven || 0) + 1,
-      totalCashbackGiven: (program.metrics?.totalCashbackGiven || 0) + cashback,
-      lastUpdated: new Date(),
-    });
-
-    return loyaltyTransaction;
   }
 
   /**
-   * Test loyalty message
+   * Get customer balance
    */
-  static async testLoyaltyMessage(testData: {
-    mobile?: string;
-    email?: string;
-    orderValue?: number;
-    templateType: string;
-    programId: string;
-    organizationId: string;
-  }): Promise<{ sent: number; failed: number }> {
-    const program = await LoyaltyProgram.findOne({ id: testData.programId, organizationId: testData.organizationId });
+  static async getBalance(
+    customerId: string,
+    organizationId: string,
+    vendorId?: string
+  ): Promise<any> {
+    const query = `
+      SELECT *
+      FROM app.loyalty_balances
+      WHERE organization_id = $1 AND customer_id = $2 AND vendor_id = $3
+    `;
 
-    if (!program) {
-      throw new Error('Loyalty program not found');
+    const result = await pool.query(query, [organizationId, customerId, vendorId || null]);
+    return result.rows[0] || null;
+  }
+
+  /**
+   * Get customer balance by mobile
+   */
+  static async getBalanceByMobile(
+    mobile: string,
+    organizationId: string,
+    vendorId?: string
+  ): Promise<any> {
+    const e164Mobile = normalizeToE164(mobile);
+    if (!e164Mobile) {
+      throw new Error('Invalid mobile number format');
     }
 
-    let sent = 0;
-    let failed = 0;
+    const query = `
+      SELECT lb.*, c.firstname, c.lastname, c.email
+      FROM app.loyalty_balances lb
+      JOIN app.customers c ON lb.customer_id = c.id
+      WHERE lb.organization_id = $1 
+      AND lb.customer_mobile = $2 
+      AND lb.vendor_id = $3
+    `;
 
-    // Get template content
-    const template = program.templates[testData.templateType as keyof typeof program.templates];
-    if (!template) {
-      throw new Error('Template not found');
+    const result = await pool.query(query, [organizationId, e164Mobile, vendorId || null]);
+    return result.rows[0] || null;
+  }
+
+  /**
+   * Get loyalty ledger for customer
+   */
+  static async getLedger(
+    customerId: string,
+    organizationId: string,
+    options?: {
+      vendorId?: string;
+      from?: Date;
+      to?: Date;
+      limit?: number;
+      offset?: number;
+    }
+  ): Promise<any[]> {
+    let query = `
+      SELECT *
+      FROM app.loyalty_ledger
+      WHERE organization_id = $1 AND customer_id = $2
+    `;
+
+    const values: any[] = [organizationId, customerId];
+    let paramIndex = 3;
+
+    if (options?.vendorId) {
+      query += ` AND vendor_id = $${paramIndex}`;
+      values.push(options.vendorId);
+      paramIndex++;
     }
 
-    // Personalize message content
-    const personalizedContent = this.personalizeTemplateContent(template, {
-      customerName: 'Test Customer',
-      businessName: 'Test Business',
-      orderValue: testData.orderValue || 100,
-      cashbackAmount: 5,
-    });
+    if (options?.from) {
+      query += ` AND transaction_date >= $${paramIndex}`;
+      values.push(options.from);
+      paramIndex++;
+    }
 
-    // Send messages through enabled channels
-    if (program.communication.sms && testData.mobile && personalizedContent.sms) {
-      try {
-        await sendSMS(testData.mobile, personalizedContent.sms);
-        sent++;
-      } catch (error) {
-        console.error('SMS send failed:', error);
-        failed++;
+    if (options?.to) {
+      query += ` AND transaction_date <= $${paramIndex}`;
+      values.push(options.to);
+      paramIndex++;
+    }
+
+    query += ` ORDER BY transaction_date DESC`;
+
+    if (options?.limit) {
+      query += ` LIMIT $${paramIndex}`;
+      values.push(options.limit);
+      paramIndex++;
+    }
+
+    if (options?.offset) {
+      query += ` OFFSET $${paramIndex}`;
+      values.push(options.offset);
+    }
+
+    const result = await pool.query(query, values);
+    return result.rows;
+  }
+
+  /**
+   * Create or update loyalty rule (Admin)
+   */
+  static async createOrUpdateRule(rule: LoyaltyRule): Promise<any> {
+    const client = await pool.connect();
+    
+    try {
+      await client.query('BEGIN');
+
+      // Deactivate old rules for this vendor/organization
+      await client.query(`
+        UPDATE app.loyalty_rules
+        SET is_active = FALSE, active_until = NOW()
+        WHERE organization_id = $1 
+        AND (vendor_id = $2 OR (vendor_id IS NULL AND $2 IS NULL))
+        AND is_active = TRUE
+      `, [rule.organizationId, rule.vendorId || null]);
+
+      // Get next version number
+      const versionResult = await client.query(`
+        SELECT COALESCE(MAX(version), 0) + 1 as next_version
+        FROM app.loyalty_rules
+        WHERE organization_id = $1 AND (vendor_id = $2 OR (vendor_id IS NULL AND $2 IS NULL))
+      `, [rule.organizationId, rule.vendorId || null]);
+
+      const version = versionResult.rows[0].next_version;
+
+      // Create new rule
+      const insertQuery = `
+        INSERT INTO app.loyalty_rules (
+          organization_id, vendor_id, rule_type, ratio_spend, ratio_points,
+          currency, active_from, version, description, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        RETURNING *
+      `;
+
+      const result = await client.query(insertQuery, [
+        rule.organizationId,
+        rule.vendorId || null,
+        rule.ruleType || 'spend_to_points',
+        rule.ratioSpend,
+        rule.ratioPoints,
+        rule.currency || 'USD',
+        rule.activeFrom || new Date(),
+        version,
+        rule.description || `$${rule.ratioSpend} = ${rule.ratioPoints} points`,
+        rule.createdBy || null
+      ]);
+
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Process refund - revoke points proportionally
+   */
+  static async processRefund(
+    organizationId: string,
+    originalReceiptId: string,
+    refundAmount: number,
+    refundReceiptId: string
+  ): Promise<any> {
+    const client = await pool.connect();
+    
+    try {
+      await client.query('BEGIN');
+
+      // Find original transaction
+      const originalTx = await client.query(`
+        SELECT * FROM app.loyalty_ledger
+        WHERE organization_id = $1 AND receipt_id = $2 AND transaction_type = 'earn'
+      `, [organizationId, originalReceiptId]);
+
+      if (originalTx.rows.length === 0) {
+        throw new Error('Original transaction not found');
       }
-    }
 
-    if (program.communication.email && testData.email && personalizedContent.email) {
-      try {
-        await emailService.sendEmail({
-          to: testData.email,
-          subject: 'Test Loyalty Message',
-          html: personalizedContent.email
-        });
-        sent++;
-      } catch (error) {
-        console.error('Email send failed:', error);
-        failed++;
-      }
-    }
+      const original = originalTx.rows[0];
+      
+      // Calculate points to revoke (proportional to refund amount)
+      const pointsToRevoke = (refundAmount / original.amount) * original.points;
 
-    if (program.communication.whatsapp && testData.mobile && personalizedContent.whatsapp) {
-      try {
-        await sendWhatsApp(testData.mobile, personalizedContent.whatsapp);
-        sent++;
-      } catch (error) {
-        console.error('WhatsApp send failed:', error);
-        failed++;
-      }
-    }
+      // Create refund ledger entry
+      const refundEntry: LedgerEntry = {
+        organizationId,
+        vendorId: original.vendor_id,
+        customerId: original.customer_id,
+        customerMobile: original.customer_mobile,
+        transactionType: 'refund',
+        points: -pointsToRevoke,
+        source: 'pos',
+        receiptId: refundReceiptId,
+        amount: refundAmount,
+        currency: original.currency,
+        relatedTransactionId: original.id,
+        notes: `Refund for receipt ${originalReceiptId}`
+      };
 
-    return { sent, failed };
-  }
+      const ledgerResult = await this.createLedgerEntry(refundEntry);
 
-  /**
-   * Validate loyalty program data
-   */
-  private static async validateLoyaltyProgramData(data: CreateLoyaltyProgramData): Promise<void> {
-    // Validate required fields
-    if (!data.name?.trim()) {
-      throw new Error('Program name is required');
-    }
+      // Update balance
+      await this.updateBalance(
+        original.customer_id,
+        organizationId,
+        original.vendor_id,
+        original.customer_mobile,
+        -pointsToRevoke,
+        'redeem'
+      );
 
-    if (!data.type) {
-      throw new Error('Program type is required');
-    }
+      await client.query('COMMIT');
 
-    if (!data.rewards || data.rewards.length === 0) {
-      throw new Error('At least one reward stage is required');
-    }
-
-    // Validate reward stages
-    data.rewards.forEach((reward, index) => {
-      if (!reward.name?.trim()) {
-        throw new Error(`Reward stage ${index + 1} name is required`);
-      }
-      if (reward.minSpent < 0) {
-        throw new Error(`Reward stage ${index + 1} minimum spent cannot be negative`);
-      }
-    });
-
-    // Validate communication channels
-    const hasChannel = data.communication?.sms || 
-                      data.communication?.email || 
-                      data.communication?.whatsapp;
-    if (!hasChannel) {
-      throw new Error('At least one communication channel must be enabled');
-    }
-
-    // Validate theme
-    if (!data.theme?.primaryColor) {
-      throw new Error('Primary color is required');
+      return {
+        success: true,
+        message: 'Points revoked for refund',
+        ledgerEntryId: ledgerResult.id,
+        pointsRevoked: pointsToRevoke
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
   }
 
   /**
-   * Validate program for activation
+   * Get loyalty analytics for organization/vendor
    */
-  private static async validateProgramForActivation(program: LoyaltyProgramAttributes): Promise<void> {
-    // Check if program has valid configuration
-    if (!program.rewards || program.rewards.length === 0) {
-      throw new Error('Program must have at least one reward stage');
+  static async getAnalytics(
+    organizationId: string,
+    vendorId?: string,
+    from?: Date,
+    to?: Date
+  ): Promise<any> {
+    let query = `
+      SELECT 
+        COUNT(DISTINCT customer_id) as unique_customers,
+        COUNT(*) as total_transactions,
+        SUM(CASE WHEN transaction_type = 'earn' THEN points ELSE 0 END) as total_points_issued,
+        SUM(CASE WHEN transaction_type = 'redeem' THEN ABS(points) ELSE 0 END) as total_points_redeemed,
+        SUM(CASE WHEN transaction_type = 'earn' THEN amount ELSE 0 END) as total_spend,
+        AVG(CASE WHEN transaction_type = 'earn' THEN points ELSE NULL END) as avg_points_per_transaction,
+        AVG(CASE WHEN transaction_type = 'earn' THEN amount ELSE NULL END) as avg_transaction_amount
+      FROM app.loyalty_ledger
+      WHERE organization_id = $1
+    `;
+
+    const values: any[] = [organizationId];
+    let paramIndex = 2;
+
+    if (vendorId) {
+      query += ` AND vendor_id = $${paramIndex}`;
+      values.push(vendorId);
+      paramIndex++;
     }
 
-    // Check if communication is properly configured
-    const hasChannel = program.communication?.sms || 
-                      program.communication?.email || 
-                      program.communication?.whatsapp;
-    if (!hasChannel) {
-      throw new Error('At least one communication channel must be enabled');
+    if (from) {
+      query += ` AND transaction_date >= $${paramIndex}`;
+      values.push(from);
+      paramIndex++;
     }
 
-    // Check if templates are configured for enabled channels
-    if (program.communication.sms && !program.templates?.welcome?.sms) {
-      throw new Error('SMS templates must be configured when SMS channel is enabled');
+    if (to) {
+      query += ` AND transaction_date <= $${paramIndex}`;
+      values.push(to);
     }
 
-    if (program.communication.email && !program.templates?.welcome?.email) {
-      throw new Error('Email templates must be configured when email channel is enabled');
-    }
-
-    if (program.communication.whatsapp && !program.templates?.welcome?.whatsapp) {
-      throw new Error('WhatsApp templates must be configured when WhatsApp channel is enabled');
-    }
+    const result = await pool.query(query, values);
+    return result.rows[0];
   }
 
   /**
-   * Calculate customer tier based on spending/visits
+   * Get top customers by points
    */
-  private static calculateCustomerTier(value: number, rewards: any[]): any {
-    const sortedRewards = [...rewards].sort((a, b) => a.minSpent - b.minSpent);
-    let currentTier = sortedRewards[0];
+  static async getTopCustomers(
+    organizationId: string,
+    vendorId?: string,
+    limit: number = 10
+  ): Promise<any[]> {
+    const query = `
+      SELECT 
+        lb.*,
+        c.firstname,
+        c.lastname,
+        c.email,
+        c.customer_tier
+      FROM app.loyalty_balances lb
+      JOIN app.customers c ON lb.customer_id = c.id
+      WHERE lb.organization_id = $1
+      AND (lb.vendor_id = $2 OR $2 IS NULL)
+      ORDER BY lb.lifetime_points_earned DESC
+      LIMIT $3
+    `;
 
-    for (const reward of sortedRewards) {
-      if (value >= reward.minSpent) {
-        currentTier = reward;
-      } else {
-        break;
-      }
-    }
-
-    return currentTier;
-  }
-
-  /**
-   * Update program metrics
-   */
-  private static async updateProgramMetrics(programId: string, organizationId: string, metricsUpdate: any): Promise<void> {
-    const program = await LoyaltyProgram.findOne({ id: programId, organizationId });
-    if (!program) return;
-
-    const updatedMetrics = {
-      ...program.metrics,
-      ...metricsUpdate,
-    };
-
-    await LoyaltyProgram.updateMetrics({ id: programId, organizationId }, updatedMetrics);
-  }
-
-  /**
-   * Personalize template content
-   */
-  private static personalizeTemplateContent(template: any, data: any): any {
-    const personalized = { ...template };
-
-    if (personalized.sms) {
-      personalized.sms = this.replacePlaceholders(personalized.sms, data);
-    }
-
-    if (personalized.email) {
-      personalized.email = this.replacePlaceholders(personalized.email, data);
-    }
-
-    if (personalized.whatsapp) {
-      personalized.whatsapp = this.replacePlaceholders(personalized.whatsapp, data);
-    }
-
-    return personalized;
-  }
-
-  /**
-   * Replace placeholders in template content
-   */
-  private static replacePlaceholders(content: string, data: any): string {
-    return content
-      .replace(/\{\{customer_name\}\}/g, data.customerName || 'Valued Customer')
-      .replace(/\{\{business_name\}\}/g, data.businessName || 'Our Business')
-      .replace(/\{\{order_value\}\}/g, data.orderValue?.toString() || '0')
-      .replace(/\{\{cashback_amount\}\}/g, data.cashbackAmount?.toString() || '0');
+    const result = await pool.query(query, [organizationId, vendorId || null, limit]);
+    return result.rows;
   }
 }
 

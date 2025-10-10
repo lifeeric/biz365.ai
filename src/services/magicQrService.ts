@@ -10,6 +10,7 @@ import crypto from 'crypto';
 interface QRCode {
   id?: string;
   organizationId: string;
+  storeId?: string;
   name: string;
   slug?: string;
   objective: string;
@@ -67,15 +68,16 @@ export class MagicQrService {
   }
 
   /**
-   * Create a new QR code (compatible with existing table structure)
+   * Create a new QR code (enhanced integration with existing table structure)
    */
   static async createQRCode(qrCode: QRCode): Promise<any> {
     // Generate a unique identifier for the QR code
     const uniqueId = crypto.randomUUID().substring(0, 8);
     const qrUrl = `${runtimeEnv.appUrl}/q/${uniqueId}`;
 
-    // Store additional data in the settings JSONB field
+    // Enhanced settings with campaign integration
     const settings = {
+      // Magic QR specific settings
       objective: qrCode.objective,
       targetType: qrCode.targetType,
       collectionMethod: qrCode.collectionMethod,
@@ -90,20 +92,46 @@ export class MagicQrService {
       themeColor: qrCode.themeColor || '#000000',
       customMessage: qrCode.customMessage,
       status: qrCode.status || 'draft',
-      createdBy: qrCode.createdBy
+      createdBy: qrCode.createdBy,
+      
+      // Campaign integration
+      campaignIntegration: {
+        enabled: false,
+        campaignId: null,
+        campaignLinkId: null,
+        autoCreateCampaignLink: true
+      },
+      
+      // Analytics integration
+      analyticsIntegration: {
+        trackScans: true,
+        trackConversions: true,
+        trackDeviceInfo: true,
+        trackLocation: true,
+        autoCreateAnalytics: true
+      },
+      
+      // Membership integration
+      membershipIntegration: {
+        enabled: false,
+        membershipPlanId: null,
+        autoEnroll: false,
+        rewardOnConversion: false
+      }
     };
 
     const query = `
       INSERT INTO app.qr_codes (
-        organization_id, name, type, data, target_url,
+        organization_id, store_id, name, type, data, target_url,
         qr_image_url, short_url, settings, scan_count,
         is_active, expires_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING *
     `;
 
     const values = [
       qrCode.organizationId,
+      qrCode.storeId || null, // Support for store-specific QR codes
       qrCode.name,
       qrCode.objective, // Use objective as type
       qrCode.targetValue, // Store target value in data field
@@ -119,12 +147,25 @@ export class MagicQrService {
     const result = await pool.query(query, values);
     const qr = result.rows[0];
     
-    // Add the unique ID to the response
+    // Auto-create campaign link if enabled
+    if (settings.campaignIntegration.autoCreateCampaignLink) {
+      await this.createCampaignLink(qr.id, qrCode.organizationId, qrUrl);
+    }
+
+    // Auto-create analytics entry if enabled
+    if (settings.analyticsIntegration.autoCreateAnalytics) {
+      await this.createAnalyticsEntry(qr.id, qrCode.organizationId);
+    }
+    
+    // Add the unique ID and enhanced data to the response
     return { 
       ...qr, 
       slug: uniqueId,
       qr_image_url: `https://api.qrserver.com/v1/create-qr-code/?size=512x512&data=${encodeURIComponent(qrUrl)}`,
-      settings: JSON.parse(qr.settings)
+      settings: JSON.parse(qr.settings),
+      campaignIntegration: settings.campaignIntegration,
+      analyticsIntegration: settings.analyticsIntegration,
+      membershipIntegration: settings.membershipIntegration
     };
   }
 
@@ -531,6 +572,144 @@ export class MagicQrService {
           : '0%'
       }
     };
+  }
+
+  /**
+   * Create campaign link for QR code integration
+   */
+  static async createCampaignLink(qrCodeId: string, organizationId: string, qrUrl: string): Promise<any> {
+    const linkCode = crypto.randomUUID().substring(0, 10);
+    
+    const query = `
+      INSERT INTO app.campaign_links (
+        campaign_id, link_code, full_url, qr_code_url
+      ) VALUES ($1, $2, $3, $4)
+      RETURNING *
+    `;
+
+    const result = await pool.query(query, [
+      null, // No specific campaign ID - QR code can be used across campaigns
+      linkCode,
+      qrUrl,
+      qrUrl
+    ]);
+
+    return result.rows[0];
+  }
+
+  /**
+   * Create analytics entry for QR code tracking
+   */
+  static async createAnalyticsEntry(qrCodeId: string, organizationId: string): Promise<any> {
+    const query = `
+      INSERT INTO app.qr_analytics (
+        organization_id, qr_code_id, date,
+        total_scans, unique_scans, conversions
+      ) VALUES ($1, $2, CURRENT_DATE, 0, 0, 0)
+      ON CONFLICT (organization_id, qr_code_id, date) 
+      DO NOTHING
+      RETURNING *
+    `;
+
+    const result = await pool.query(query, [organizationId, qrCodeId]);
+    return result.rows[0];
+  }
+
+  /**
+   * Link QR code to campaign
+   */
+  static async linkToCampaign(qrCodeId: string, campaignId: string, organizationId: string): Promise<any> {
+    const client = await pool.connect();
+    
+    try {
+      await client.query('BEGIN');
+
+      // Update QR code settings to include campaign integration
+      await client.query(`
+        UPDATE app.qr_codes
+        SET settings = jsonb_set(
+          COALESCE(settings, '{}'::jsonb),
+          '{campaignIntegration,enabled}',
+          'true'::jsonb
+        ) || jsonb_build_object(
+          'campaignIntegration',
+          COALESCE(settings->'campaignIntegration', '{}'::jsonb) || 
+          jsonb_build_object('campaignId', $1, 'enabled', true)
+        )
+        WHERE id = $2 AND organization_id = $3
+      `, [campaignId, qrCodeId, organizationId]);
+
+      // Create campaign link if not exists
+      const existingLink = await client.query(`
+        SELECT id FROM app.campaign_links 
+        WHERE full_url = (
+          SELECT target_url FROM app.qr_codes WHERE id = $1
+        )
+      `, [qrCodeId]);
+
+      if (existingLink.rows.length === 0) {
+        const qrCode = await client.query('SELECT target_url FROM app.qr_codes WHERE id = $1', [qrCodeId]);
+        const linkCode = crypto.randomUUID().substring(0, 10);
+        
+        await client.query(`
+          INSERT INTO app.campaign_links (
+            campaign_id, link_code, full_url, qr_code_url
+          ) VALUES ($1, $2, $3, $4)
+        `, [campaignId, linkCode, qrCode.rows[0].target_url, qrCode.rows[0].target_url]);
+      }
+
+      await client.query('COMMIT');
+      return { success: true, message: 'QR code linked to campaign successfully' };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Get QR codes with campaign integration
+   */
+  static async getQRCodesWithCampaigns(organizationId: string, filters?: any): Promise<any[]> {
+    const query = `
+      SELECT 
+        qc.*,
+        cl.campaign_id,
+        cl.link_code,
+        cl.click_count as campaign_clicks,
+        c.campaign_name,
+        c.campaign_title,
+        c.status as campaign_status,
+        COUNT(DISTINCT qs.id) as total_scans,
+        COUNT(DISTINCT qs.session_id) as unique_scans,
+        COUNT(DISTINCT CASE WHEN qs.converted = true THEN qs.id END) as conversions
+      FROM app.qr_codes qc
+      LEFT JOIN app.campaign_links cl ON qc.target_url = cl.full_url
+      LEFT JOIN app.campaigns c ON cl.campaign_id = c.id
+      LEFT JOIN app.qr_scans qs ON qc.id = qs.qr_code_id
+      WHERE qc.organization_id = $1 AND qc.deleted_at IS NULL
+      GROUP BY qc.id, cl.campaign_id, cl.link_code, cl.click_count, 
+               c.campaign_name, c.campaign_title, c.status
+      ORDER BY qc.created_at DESC
+    `;
+
+    const result = await pool.query(query, [organizationId]);
+    
+    return result.rows.map(row => {
+      const settings = row.settings ? JSON.parse(row.settings) : {};
+      return {
+        ...row,
+        slug: row.short_url ? row.short_url.split('/').pop() : row.id.substring(0, 8),
+        objective: row.type || settings.objective,
+        targetType: settings.targetType || 'url',
+        targetValue: row.data || row.target_url,
+        settings: settings,
+        campaignIntegration: settings.campaignIntegration || {},
+        analyticsIntegration: settings.analyticsIntegration || {},
+        membershipIntegration: settings.membershipIntegration || {}
+      };
+    });
   }
 }
 

@@ -36,13 +36,18 @@ interface ChatMessage {
 interface WhatsAppTemplate {
   id?: string;
   organizationId: string;
+  whatsappAccountId?: string;
   name: string;
   category: string;
   language?: string;
   content: string;
   variables?: string[];
+  headerText?: string;
+  footerText?: string;
+  buttons?: any[];
   status?: string;
   createdBy?: string;
+  autoCreateCampaignTemplate?: boolean;
 }
 
 export class WhatsAppChatService {
@@ -347,29 +352,130 @@ export class WhatsAppChatService {
   }
 
   /**
-   * Create WhatsApp template
+   * Create WhatsApp template (enhanced integration with campaign templates)
    */
   static async createTemplate(template: WhatsAppTemplate): Promise<any> {
     const query = `
       INSERT INTO app.whatsapp_templates (
-        organization_id, name, category, language, content,
-        variables, status, created_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        whatsapp_account_id, template_name, category, language, status, components
+      ) VALUES ($1, $2, $3, $4, $5, $6)
       RETURNING *
     `;
 
+    // Convert to your existing table structure
+    const components = {
+      header: template.headerText ? { text: template.headerText } : null,
+      body: { text: template.content },
+      footer: template.footerText ? { text: template.footerText } : null,
+      buttons: template.buttons || []
+    };
+
     const result = await pool.query(query, [
-      template.organizationId,
+      template.whatsappAccountId || null, // Link to WhatsApp account
       template.name,
       template.category,
       template.language || 'en',
-      template.content,
-      template.variables || [],
-      template.status || 'draft',
-      template.createdBy || null
+      template.status || 'pending',
+      JSON.stringify(components)
+    ]);
+
+    // Auto-create campaign template if integration is enabled
+    if (template.autoCreateCampaignTemplate) {
+      await this.createCampaignTemplate(result.rows[0].id, template.organizationId, template);
+    }
+
+    return result.rows[0];
+  }
+
+  /**
+   * Create campaign template for WhatsApp integration
+   */
+  static async createCampaignTemplate(whatsappTemplateId: string, organizationId: string, template: WhatsAppTemplate): Promise<any> {
+    const query = `
+      INSERT INTO app.campaign_templates (
+        organization_id, template_type, template_name, title, description,
+        whatsapp_content, is_active, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
+      RETURNING *
+    `;
+
+    const whatsappContent = {
+      templateId: whatsappTemplateId,
+      content: template.content,
+      variables: template.variables || [],
+      buttons: template.buttons || [],
+      header: template.headerText,
+      footer: template.footerText
+    };
+
+    const result = await pool.query(query, [
+      organizationId,
+      'whatsapp',
+      template.name,
+      template.name,
+      `WhatsApp template: ${template.content.substring(0, 100)}...`,
+      JSON.stringify(whatsappContent),
+      template.status === 'approved'
     ]);
 
     return result.rows[0];
+  }
+
+  /**
+   * Get templates with campaign integration
+   */
+  static async getTemplatesWithCampaigns(organizationId: string, filters?: any): Promise<any[]> {
+    let query = `
+      SELECT 
+        wt.*,
+        ct.id as campaign_template_id,
+        ct.template_name as campaign_name,
+        ct.title as campaign_title,
+        ct.is_active as campaign_active,
+        COUNT(DISTINCT cm.id) as usage_count
+      FROM app.whatsapp_templates wt
+      LEFT JOIN app.campaign_templates ct ON ct.whatsapp_content->>'templateId' = wt.id::text
+      LEFT JOIN app.chat_messages cm ON cm.template_id = wt.id
+      WHERE wt.whatsapp_account_id IN (
+        SELECT id FROM app.whatsapp_accounts WHERE organization_id = $1
+      )
+    `;
+
+    const values: any[] = [organizationId];
+
+    if (filters?.status) {
+      query += ` AND wt.status = $${values.length + 1}`;
+      values.push(filters.status);
+    }
+
+    if (filters?.category) {
+      query += ` AND wt.category = $${values.length + 1}`;
+      values.push(filters.category);
+    }
+
+    query += `
+      GROUP BY wt.id, ct.id, ct.template_name, ct.title, ct.is_active
+      ORDER BY wt.created_at DESC
+    `;
+
+    const result = await pool.query(query, values);
+    
+    return result.rows.map(row => {
+      const components = row.components ? JSON.parse(row.components) : {};
+      return {
+        ...row,
+        content: components.body?.text || '',
+        headerText: components.header?.text || null,
+        footerText: components.footer?.text || null,
+        buttons: components.buttons || [],
+        campaignIntegration: {
+          campaignTemplateId: row.campaign_template_id,
+          campaignName: row.campaign_name,
+          campaignTitle: row.campaign_title,
+          campaignActive: row.campaign_active
+        }
+      };
+    });
   }
 
   /**

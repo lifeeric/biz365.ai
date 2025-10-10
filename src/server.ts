@@ -48,6 +48,11 @@ import { oauthHealth } from './routes/oauthHealth';
 import refreshTokenRoutes from './routes/refreshToken';
 import { smartRedisService } from './services/smart-redis';
 import { rateLimiter } from './middleware/rateLimiter';
+import membershipRoutes from './routes/membership';
+import whatsappChatRoutes from './routes/whatsappChat';
+import magicQrRoutes from './routes/magicQr';
+import integratedServicesRoutes from './routes/integratedServices';
+import loyaltyRoutes from './routes/loyalty';
 import { sendMail, isMailEnabled } from './services/mailer';
 import { otpEmailTemplate } from './services/templates/otpEmail';
 // import { initializeWebSocket } from './services/websocketService';
@@ -119,11 +124,10 @@ app.get('/test-session', (req, res) => {
   console.log('Session exists:', !!req.session);
   console.log('Session data:', req.session);
   
-  if (!req.session) {
-    req.session = {};
+  // Session should already be initialized by express-session middleware
+  if (req.session) {
+    (req.session as any).testValue = 'session-working';
   }
-  
-  req.session.testValue = 'session-working';
   req.session.save((err) => {
     if (err) {
       console.error('Session save error:', err);
@@ -133,7 +137,7 @@ app.get('/test-session', (req, res) => {
     res.json({
       sessionId: req.sessionID,
       sessionExists: !!req.session,
-      testValue: req.session.testValue,
+      testValue: (req.session as any).testValue,
       cookies: req.headers.cookie
     });
   });
@@ -351,6 +355,11 @@ app.use('/api/real-time', realTimeDataRoutes); // Real-time data endpoints
 // app.use('/api/customer-segmentation', customerSegmentationRoutes); // Customer segmentation management
 app.use('/webhooks', webhookRoutes); // Webhook handlers
 app.use('/api/refresh-token', refreshTokenRoutes); // Refresh token management
+app.use('/api/membership', membershipRoutes); // Membership management
+app.use('/api/whatsapp-chat', whatsappChatRoutes); // WhatsApp Chat management
+app.use('/api/magic-qr', magicQrRoutes); // Magic QR management
+app.use('/api/integrated', integratedServicesRoutes); // Integrated services dashboard
+app.use('/api/loyalty', loyaltyRoutes); // POS-driven loyalty engine
 app.use('/', redirect); // /r/:uid lives here
 
 // IMPORTANT: avoid buggy wildcard routes that break path-to-regexp
