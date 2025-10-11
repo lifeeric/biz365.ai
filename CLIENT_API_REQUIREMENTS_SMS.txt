@@ -1,0 +1,106 @@
+📱 BIZ365 - REQUIRED API CREDENTIALS
+
+Hi! To complete your Biz365 platform integration, we need the following API credentials:
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+💳 1. STRIPE PAYMENT
+□ Secret Key (sk_live_...)
+□ Webhook Secret (whsec_...)
+
+📍 Get from: dashboard.stripe.com
+→ Developers → API Keys
+→ Webhooks → Add: https://api.biz365.ai/webhooks/stripe
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📱 2. WHATSAPP BUSINESS
+□ Phone Number ID
+□ Access Token
+□ App Secret
+□ Business Account ID
+
+📍 Get from: business.facebook.com
+→ WhatsApp → API Setup
+→ Webhook: https://api.biz365.ai/webhooks/whatsapp
+→ Verify Token: biz365_whatsapp_verify_token_2024
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📲 3. TWILIO SMS
+□ Account SID (AC...)
+□ Auth Token
+□ Phone Number (+...)
+
+📍 Get from: console.twilio.com
+→ Account Info
+→ Configure webhooks: https://api.biz365.ai/webhooks/twilio/sms
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🍎 4. APPLE SIGN IN
+□ Services ID (com....)
+□ Team ID (10 chars)
+□ Key ID (10 chars)
+□ Private Key (.p8 file)
+
+📍 Get from: developer.apple.com
+→ Certificates, IDs & Profiles
+→ Redirect URL: https://api.biz365.ai/oauth/apple/callback
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🏪 5. POS SYSTEM
+□ POS Name (Square/Clover/Toast/etc)
+□ API Credentials (varies by system)
+
+Please share:
+- POS system name
+- How you currently export sales data
+- If it supports API/webhooks
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📧 6. SENDGRID EMAIL
+□ API Key (SG....)
+□ Verified Sender Email
+
+📍 Get from: app.sendgrid.com
+→ Settings → API Keys
+→ Webhook: https://api.biz365.ai/webhooks/sendgrid
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🔐 IMPORTANT:
+✓ Send credentials SECURELY (encrypted email/file sharing)
+✗ DO NOT send via regular email or SMS
+✓ Use password manager or secure portal
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📤 SEND TO:
+Email: dev@biz365.ai
+(We'll provide secure upload link)
+
+⏱️ Setup Time: 2-4 hours after receiving
+
+❓ Need Help?
+We can guide you through getting these credentials.
+Schedule a screen-share session if needed.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🚀 WHAT YOU'LL GET:
+✓ Payment processing (Stripe)
+✓ WhatsApp & SMS messaging
+✓ Apple Sign In
+✓ POS-driven loyalty
+✓ Email campaign tracking
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📋 Full details: 
+Check email for detailed guide with step-by-step instructions for each service.
+
+Thank you!
+Biz365 Team 🚀

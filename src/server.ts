@@ -100,8 +100,19 @@ redisClient.connect().catch((err) => {
   console.error('❌ Redis connection failed:', err);
 });
 
-// Session configuration for OAuth - using memory store temporarily to fix OAuth
+// Session configuration for OAuth - using Redis store for production
+const sessionStore = env.nodeEnv === 'production' 
+  ? new (RedisStore as any)({
+      client: redisClient,
+      prefix: 'biz365:sess:',
+      ttl: 86400, // 24 hours in seconds
+      logErrors: true,
+      disableTouch: false
+    })
+  : undefined; // Use memory store in development
+
 app.use(session({
+  store: sessionStore,
   secret: env.jwtSecret,
   resave: false,
   saveUninitialized: true, // Allow uninitialized sessions for OAuth
@@ -111,7 +122,7 @@ app.use(session({
     httpOnly: true,
     maxAge: 24 * 60 * 60 * 1000, // 24 hours
     sameSite: env.nodeEnv === 'production' ? 'none' : 'lax', // Required for cross-domain OAuth
-    domain: env.nodeEnv === 'production' ? '.biz365.ai' : undefined, // Required for cross-subdomain sharing
+    domain: undefined, // Let browser handle domain automatically
     path: '/' // Ensure cookie is available for all paths
   },
   name: 'connect.sid' // Explicit session cookie name
@@ -123,10 +134,17 @@ app.get('/test-session', (req, res) => {
   console.log('Session ID:', req.sessionID);
   console.log('Session exists:', !!req.session);
   console.log('Session data:', req.session);
+  console.log('Cookies received:', req.cookies);
+  console.log('Headers:', {
+    'user-agent': req.get('User-Agent'),
+    'origin': req.get('Origin'),
+    'referer': req.get('Referer'),
+    'cookie': req.get('Cookie')
+  });
   
   // Session should already be initialized by express-session middleware
   if (req.session) {
-    (req.session as any).testValue = 'session-working';
+    (req.session as any).testValue = 'session-working-' + Date.now();
   }
   req.session.save((err) => {
     if (err) {
@@ -277,7 +295,7 @@ app.get('/health', async (_req, res) => {
     const redisHealth = await smartRedisService.healthCheck();
     res.json({ 
       ok: true, 
-      version: 'p3-oauth-session-fix', 
+      version: 'p4-session-cookie-fix', 
       time: new Date().toISOString(),
       database: 'healthy',
       redis: redisHealth
