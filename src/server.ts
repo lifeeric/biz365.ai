@@ -122,7 +122,7 @@ app.use(session({
     httpOnly: true,
     maxAge: 24 * 60 * 60 * 1000, // 24 hours
     sameSite: env.nodeEnv === 'production' ? 'none' : 'lax', // Required for cross-domain OAuth
-    domain: undefined, // Let browser handle domain automatically
+    domain: env.cookieDomain, // Use configured cookie domain for cross-subdomain sharing
     path: '/' // Ensure cookie is available for all paths
   },
   name: 'connect.sid' // Explicit session cookie name
@@ -159,6 +159,26 @@ app.get('/test-session', (req, res) => {
       cookies: req.headers.cookie
     });
   });
+});
+
+// Enhanced OAuth session debugging endpoint
+app.get('/oauth/debug-session', (req, res) => {
+  const sessionInfo = {
+    sessionId: req.sessionID,
+    hasSession: !!req.session,
+    sessionKeys: req.session ? Object.keys(req.session) : [],
+    oauthState: req.session ? (req.session as any).oauthState : null,
+    cookies: req.headers.cookie,
+    host: req.headers.host,
+    origin: req.headers.origin,
+    userAgent: req.get('User-Agent'),
+    cookieDomain: env.cookieDomain,
+    nodeEnv: env.nodeEnv,
+    timestamp: new Date().toISOString()
+  };
+  
+  console.log('[OAuth Debug] Session info:', sessionInfo);
+  res.json(sessionInfo);
 });
 
 // Initialize Passport
