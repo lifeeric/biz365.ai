@@ -129,6 +129,14 @@ const pubsubPushServiceAccount = process.env.PUBSUB_PUSH_SERVICE_ACCOUNT || '';
 // AI Configuration
 const openRouterApiKey = process.env.OPENROUTER_API_KEY || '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';
 
+// Stripe Payment Gateway Configuration
+const stripePublishableKey = process.env.STRIPE_PUBLISHABLE_KEY || '';
+const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
+const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
+const stripeApiVersion = process.env.STRIPE_API_VERSION || '2023-10-16';
+const stripeSuccessRedirectUrl = process.env.STRIPE_SUCCESS_REDIRECT_URL || `${appUrl}/payment/success`;
+const stripeCancelRedirectUrl = process.env.STRIPE_CANCEL_REDIRECT_URL || `${appUrl}/payment/cancel`;
+
 // Trust proxy configuration
 const trustProxy = getBoolean(process.env.TRUST_PROXY, isProd);
 
@@ -184,6 +192,14 @@ export const runtimeEnv = {
   // AI Configuration
   openRouterApiKey,
   
+  // Stripe Payment Gateway
+  stripePublishableKey,
+  stripeSecretKey,
+  stripeWebhookSecret,
+  stripeApiVersion,
+  stripeSuccessRedirectUrl,
+  stripeCancelRedirectUrl,
+  
   // Server
   trustProxy,
   
@@ -197,6 +213,15 @@ export const runtimeEnv = {
     
     if (isProd && !googleClientSecret) {
       errors.push('GOOGLE_CLIENT_SECRET is required in production');
+    }
+    
+    // Stripe validation
+    if (isProd && !stripeSecretKey) {
+      errors.push('STRIPE_SECRET_KEY is required in production');
+    }
+    
+    if (isProd && !stripePublishableKey) {
+      errors.push('STRIPE_PUBLISHABLE_KEY is required in production');
     }
     
     if (errors.length > 0) {
