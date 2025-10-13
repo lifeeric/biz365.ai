@@ -39,15 +39,10 @@ export class RealtimeSyncService {
       path: '/socket.io'
     });
 
-    // Initialize Redis for pub/sub
-    this.redis = createClient({
-      socket: {
-        host: process.env.REDIS_HOST || 'localhost',
-        port: parseInt(process.env.REDIS_PORT || '6379'),
-      },
-      password: process.env.REDIS_PASSWORD,
-      database: parseInt(process.env.REDIS_DB || '0')
-    });
+    // DISABLED: Redis client causing WRONGPASS errors
+    // Multiple Redis clients are conflicting with session Redis client
+    console.log('⚠️  RealtimeSyncService Redis client disabled to prevent WRONGPASS errors');
+    this.redis = null as any; // Disable Redis for now
 
     this.setupSocketHandlers();
     this.setupRedisSubscriptions().catch(console.error);

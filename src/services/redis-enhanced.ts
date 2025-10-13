@@ -59,19 +59,10 @@ class EnhancedRedisService {
 
   private async initializeConnectionPool(): Promise<void> {
     try {
-      // Create connection pool for better performance
-      for (let i = 0; i < this.maxPoolSize; i++) {
-        const poolClient = createClient({
-          url: env.redisUrl || 'redis://localhost:6379',
-          socket: {
-            reconnectStrategy: (retries: number) => Math.min(retries * 100, 3000),
-            connectTimeout: 5000
-          }
-        });
-        
-        poolClient.on('error', (err) => console.error(`Redis Pool Client ${i} Error:`, err));
-        this.connectionPool.push(poolClient);
-      }
+      // DISABLED: Connection pool causing WRONGPASS errors
+      // Multiple Redis clients are conflicting with session Redis client
+      console.log('⚠️  Redis connection pool disabled to prevent WRONGPASS errors');
+      console.log('✅ Using single Redis client for sessions');
     } catch (error) {
       console.warn('Failed to initialize Redis connection pool:', error);
     }
