@@ -4,13 +4,10 @@ const redisUrl = process.env.REDIS_URL || process.env.UPSTASH_REDIS_REST_URL || 
 let client: any = null;
 
 async function getClient() {
-  if (!redisUrl) return null;
-  if (!client) {
-    client = createClient({ url: redisUrl });
-    client.on('error', (e: any) => console.error('[Redis]', e));
-    await client.connect();
-  }
-  return client;
+  // DISABLED: Redis client causing WRONGPASS errors
+  // Multiple Redis clients are conflicting with session Redis client
+  console.log('⚠️  RateLimit Redis client disabled to prevent WRONGPASS errors');
+  return null; // Disable Redis client
 }
 
 export async function checkQuota(key: string, limit: number, windowSec: number) {

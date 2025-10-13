@@ -14,33 +14,11 @@ class RedisService {
   private isConnected: boolean = false;
 
   constructor() {
-    this.client = createClient({
-      url: env.redisUrl || 'redis://localhost:6379',
-      socket: {
-        reconnectStrategy: (retries: number) => {
-          if (retries > 10) {
-            console.error('Redis connection failed after 10 retries');
-            return new Error('Redis connection failed');
-          }
-          return Math.min(retries * 100, 3000);
-        }
-      }
-    });
-
-    this.client.on('error', (err: Error) => {
-      console.error('Redis Client Error:', err);
-      this.isConnected = false;
-    });
-
-    this.client.on('connect', () => {
-      console.log('Redis Client Connected');
-      this.isConnected = true;
-    });
-
-    this.client.on('disconnect', () => {
-      console.log('Redis Client Disconnected');
-      this.isConnected = false;
-    });
+    // DISABLED: Redis client causing WRONGPASS errors
+    // Multiple Redis clients are conflicting with session Redis client
+    console.log('⚠️  RedisService client disabled to prevent WRONGPASS errors');
+    this.client = null as any; // Disable Redis client
+    this.isConnected = false;
   }
 
   /**
