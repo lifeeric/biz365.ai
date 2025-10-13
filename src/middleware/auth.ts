@@ -46,9 +46,28 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
 
     // Validate user exists in database
     const userResult = await pool.query(`
-      SELECT id, email, first_name, last_name, organization_id, is_active, deleted_at
-      FROM app.users 
-      WHERE id = $1 AND deleted_at IS NULL
+      SELECT 
+        u.id,
+        u.email,
+        u.first_name,
+        u.last_name,
+        u.full_name,
+        COALESCE(u.organization_id, member_org.organization_id) AS organization_id,
+        u.is_active,
+        u.deleted_at,
+        u.email_verified_at,
+        u.created_at,
+        u.last_login_at
+      FROM app.users u
+      LEFT JOIN LATERAL (
+        SELECT om.organization_id
+        FROM app.organization_members om
+        WHERE om.user_id = u.id
+          AND om.status = 'active'
+        ORDER BY om.created_at DESC
+        LIMIT 1
+      ) member_org ON true
+      WHERE u.id = $1 AND u.deleted_at IS NULL
     `, [payload.userId]);
 
     if (userResult.rows.length === 0) {
@@ -74,8 +93,10 @@ export const authenticateToken = async (req: Request, res: Response, next: NextF
     }
 
     // Add user data to request with compatibility properties
+    const resolvedOrgId = user.organization_id ? String(user.organization_id) : payload.orgId;
     const authenticatedUser: AuthenticatedUser = {
       ...payload,
+      orgId: resolvedOrgId,
       dbUser: user as DatabaseUser, // Include fresh user data from DB
     };
     
@@ -110,15 +131,36 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
       const payload = JWTService.verifyToken(token);
       
       const userResult = await pool.query(`
-        SELECT id, email, first_name, last_name, is_active, deleted_at
-        FROM app.users 
-        WHERE id = $1 AND deleted_at IS NULL
+        SELECT 
+          u.id,
+          u.email,
+          u.first_name,
+          u.last_name,
+          u.full_name,
+          COALESCE(u.organization_id, member_org.organization_id) AS organization_id,
+          u.is_active,
+          u.deleted_at,
+          u.email_verified_at,
+          u.created_at,
+          u.last_login_at
+        FROM app.users u
+        LEFT JOIN LATERAL (
+          SELECT om.organization_id
+          FROM app.organization_members om
+          WHERE om.user_id = u.id
+            AND om.status = 'active'
+          ORDER BY om.created_at DESC
+          LIMIT 1
+        ) member_org ON true
+        WHERE u.id = $1 AND u.deleted_at IS NULL
       `, [payload.userId]);
 
       if (userResult.rows.length > 0 && userResult.rows[0].is_active) {
+        const user = userResult.rows[0];
         (req as AuthenticatedRequest).user = {
           ...payload,
-          dbUser: userResult.rows[0] as DatabaseUser
+          orgId: user.organization_id ? String(user.organization_id) : payload.orgId,
+          dbUser: user as DatabaseUser
         } as AuthenticatedUser;
       } else {
         (req as any).user = undefined;

@@ -17,6 +17,8 @@ export interface DatabaseUser {
   first_name: string;
   last_name: string;
   full_name: string;
+  organization_id?: string | null;
+  organization_name?: string | null;
   is_active: boolean;
   deleted_at: string | null;
   email_verified_at: string | null;

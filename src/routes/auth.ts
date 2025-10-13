@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { JWTService, AuthenticatedUser } from '../lib/jwt';
+import { JWTService } from '../lib/jwt';
 import { authenticateToken, checkAuth } from '../middleware/auth';
-import { setAuthCookie, clearAuthCookie } from '../utils/cookies';
+import { clearAuthCookie } from '../utils/cookies';
 import { PasswordService } from '../lib/password';
 import Database from '../lib/database';
 import * as bcrypt from 'bcryptjs';
@@ -18,6 +18,91 @@ const OTP_WINDOW_SEC = Number(process.env.OTP_WINDOW_SEC) || 900; // 15 minutes 
 const OTP_RESEND_WINDOW_SEC = Number(process.env.OTP_RESEND_WINDOW_SEC) || 30; // 30 seconds (reduced)
 const OTP_SEND_LIMIT = Number(process.env.OTP_SEND_LIMIT) || 10; // 10 sends per window (increased)
 const OTP_VERIFY_LIMIT = Number(process.env.OTP_VERIFY_LIMIT) || 5; // 5 verify attempts
+
+interface UserWithOrganization {
+  id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  mobile: string | null;
+  country_code: string | null;
+  email_verified_at: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  last_login_at: string | null;
+  organization_id: string | null;
+  organization_name: string | null;
+  role: string | null;
+}
+
+const USER_WITH_ORG_BASE_QUERY = `
+  SELECT 
+    u.id,
+    u.email,
+    u.first_name,
+    u.last_name,
+    u.mobile,
+    u.country_code,
+    u.email_verified_at,
+    u.created_at,
+    u.updated_at,
+    u.last_login_at,
+    u.role,
+    COALESCE(u.organization_id, member_org.organization_id) AS organization_id,
+    org.name AS organization_name
+  FROM app.users u
+  LEFT JOIN LATERAL (
+    SELECT om.organization_id
+    FROM app.organization_members om
+    WHERE om.user_id = u.id
+      AND om.status = 'active'
+    ORDER BY om.created_at DESC
+    LIMIT 1
+  ) member_org ON true
+  LEFT JOIN app.organizations org 
+    ON org.id = COALESCE(u.organization_id, member_org.organization_id)
+`;
+
+const toAuthUserResponse = (user: UserWithOrganization) => ({
+  id: user.id,
+  email: user.email,
+  firstName: user.first_name,
+  lastName: user.last_name,
+  mobile: user.mobile,
+  countryCode: user.country_code,
+  organizationId: user.organization_id,
+  organizationName: user.organization_name,
+  emailVerified: !!user.email_verified_at,
+  createdAt: user.created_at,
+  lastLoginAt: user.last_login_at,
+});
+
+const buildTokenPayload = (user: UserWithOrganization) => ({
+  userId: user.id.toString(),
+  email: user.email,
+  firstName: user.first_name || 'User',
+  lastName: user.last_name || undefined,
+  orgId: (user.organization_id || user.id).toString(),
+  role: user.role || 'user',
+});
+
+async function fetchUserWithOrganizationByEmail(email: string): Promise<UserWithOrganization | null> {
+  const result = await db.query(
+    `${USER_WITH_ORG_BASE_QUERY}
+     WHERE u.email = $1 AND u.deleted_at IS NULL`,
+    [email]
+  );
+  return result.rows[0] ? result.rows[0] as UserWithOrganization : null;
+}
+
+async function fetchUserWithOrganizationById(userId: string): Promise<UserWithOrganization | null> {
+  const result = await db.query(
+    `${USER_WITH_ORG_BASE_QUERY}
+     WHERE u.id = $1 AND u.deleted_at IS NULL`,
+    [userId]
+  );
+  return result.rows[0] ? result.rows[0] as UserWithOrganization : null;
+}
 
 // Helper function to check rate limits - Business-friendly for signup
 async function checkRateLimit(email: string, purpose: string, action: 'send' | 'verify'): Promise<{ allowed: boolean; secondsRemaining?: number }> {
@@ -214,69 +299,42 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
     
     // Handle user authentication based on purpose
     if (otpRecord.purpose === 'login') {
-      // Update user email verification
       await db.query(`
         UPDATE app.users 
-        SET email_verified_at = COALESCE(email_verified_at, NOW())
-        WHERE email = $1
-      `, [email]);
-      
-      // Get user data
-      const userResult = await db.query(`
-        SELECT id, email, first_name, last_name, mobile, country_code,
-               email_verified_at, created_at
-        FROM app.users 
+        SET email_verified_at = COALESCE(email_verified_at, NOW()),
+            last_login_at = NOW(),
+            updated_at = NOW()
         WHERE email = $1 AND deleted_at IS NULL
       `, [email]);
       
-      if (userResult.rows.length === 0) {
+      const user = await fetchUserWithOrganizationByEmail(email);
+      if (!user) {
         return res.status(404).json({ ok: false, error: 'User not found' });
       }
       
-      const user = userResult.rows[0];
-      console.log('✅ User found for login:', { id: user.id, email: user.email });
+      console.log('✅ User found for login:', { id: user.id, email: user.email, organizationId: user.organization_id });
       
-      // Generate JWT token
-      console.log('🔍 Generating JWT token for user:', { id: user.id, email: user.email });
       let token;
       try {
-        token = JWTService.generateToken({
-          userId: user.id.toString(),
-          email: user.email,
-          firstName: user.first_name || 'User',
-          orgId: user.id, // Use user.id as orgId since organization_id column doesn't exist
-          role: 'user'
-        });
+        token = JWTService.generateToken(buildTokenPayload(user));
         console.log('✅ JWT token generated successfully');
       } catch (jwtError) {
         console.error('❌ JWT generation failed:', jwtError);
         return res.status(500).json({ ok: false, error: 'Failed to generate authentication token' });
       }
       
-      // Set JWT cookie
-      console.log('🔍 Setting JWT cookie');
       JWTService.setTokenCookie(res, token);
       console.log('✅ JWT cookie set successfully');
       
       return res.json({
         ok: true,
         token,
-        user: {
-          id: user.id,
-          email: user.email,
-          firstName: user.first_name,
-          lastName: user.last_name,
-          mobile: user.mobile,
-          countryCode: user.country_code,
-          emailVerified: !!user.email_verified_at,
-          createdAt: user.created_at,
-        }
+        user: toAuthUserResponse(user)
       });
     }
     
     // For signup purpose, create the user account
     if (otpRecord.purpose === 'signup') {
-      // Validate password if provided
       if (password) {
         const passwordValidation = PasswordService.validatePassword(password);
         if (!passwordValidation.isValid) {
@@ -288,61 +346,115 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
         }
       }
       
-      // Hash password if provided
-      let passwordHash = null;
-      if (password) {
-        passwordHash = await PasswordService.hashPassword(password);
-      }
+      const passwordHash = password ? await PasswordService.hashPassword(password) : null;
+      const resolvedFirstName = (firstName || email.split('@')[0]).trim();
+      const resolvedLastName = (lastName || 'User').trim();
+      const organizationName = `${resolvedFirstName}'s Organization`;
       
-      // Create user account with provided data
-      const userResult = await db.query(`
-        INSERT INTO app.users (email, first_name, last_name, mobile, country_code, 
-                              password_hash, email_verified_at, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW(), NOW())
-        RETURNING id, email, first_name, last_name, mobile, country_code, 
-                  email_verified_at, created_at
-      `, [
-        email, 
-        firstName || email.split('@')[0], 
-        lastName || 'User',
-        mobile || null,
-        countryCode || '+1',
-        passwordHash
-      ]);
-      
-      if (userResult.rows.length === 0) {
+      const client = await db.getClient();
+      try {
+        await client.query('BEGIN');
+        
+        const organizationResult = await client.query(
+          `
+            INSERT INTO app.organizations (name)
+            VALUES ($1)
+            RETURNING id, name
+          `,
+          [organizationName]
+        );
+        
+        const organization = organizationResult.rows[0];
+        
+        const userResult = await client.query(
+          `
+            INSERT INTO app.users (
+              email,
+              first_name,
+              last_name,
+              full_name,
+              mobile,
+              country_code,
+              password_hash,
+              organization_id,
+              email_verified_at,
+              created_at,
+              updated_at,
+              last_login_at,
+              is_active,
+              role
+            )
+            VALUES (
+              $1,
+              $2,
+              $3,
+              $4,
+              $5,
+              $6,
+              $7,
+              $8,
+              NOW(),
+              NOW(),
+              NOW(),
+              NOW(),
+              true,
+              'owner'
+            )
+            RETURNING id, email, first_name, last_name, mobile, country_code,
+                      email_verified_at, created_at, last_login_at, organization_id, role
+          `,
+          [
+            email,
+            resolvedFirstName,
+            resolvedLastName,
+            `${resolvedFirstName} ${resolvedLastName}`.trim(),
+            mobile || null,
+            countryCode || '+1',
+            passwordHash,
+            organization.id
+          ]
+        );
+        
+        const createdUser = userResult.rows[0];
+        
+        await client.query(
+          `
+            INSERT INTO app.organization_members (
+              organization_id,
+              user_id,
+              role,
+              status,
+              created_at,
+              updated_at
+            )
+            VALUES ($1, $2, 'owner', 'active', NOW(), NOW())
+          `,
+          [organization.id, createdUser.id]
+        );
+        
+        await client.query('COMMIT');
+        
+        const user = await fetchUserWithOrganizationById(createdUser.id);
+        if (!user) {
+          return res.status(500).json({ ok: false, error: 'Failed to load user account' });
+        }
+        
+        const token = JWTService.generateToken(buildTokenPayload(user));
+        JWTService.setTokenCookie(res, token);
+        
+        return res.json({
+          ok: true,
+          token,
+          user: toAuthUserResponse(user),
+          redirectTo: '/onboarding/step1'
+        });
+      } catch (signupError) {
+        await client.query('ROLLBACK');
+        console.error('Signup account creation failed:', signupError);
         return res.status(500).json({ ok: false, error: 'Failed to create user account' });
+      } finally {
+        client.release();
       }
-      
-      const user = userResult.rows[0];
-
-      // Generate JWT token
-      const token = JWTService.generateToken({
-        userId: user.id.toString(),
-        email: user.email,
-        firstName: user.first_name || 'User',
-        orgId: user.id, // Use user.id as orgId since organization_id column doesn't exist
-        role: 'user'
-      });
-      
-      // Set JWT cookie
-      JWTService.setTokenCookie(res, token);
-
-      return res.json({
-        ok: true,
-        token,
-        user: {
-          id: user.id,
-          email: user.email,
-          firstName: user.first_name,
-          lastName: user.last_name,
-          mobile: user.mobile,
-          countryCode: user.country_code,
-          emailVerified: !!user.email_verified_at,
-          createdAt: user.created_at,
-        },
-        redirectTo: '/onboarding/step1' // Frontend should redirect new users to onboarding
-      });
     }
     
     // If purpose doesn't match, return error
@@ -379,58 +491,115 @@ router.post('/register', async (req: Request, res: Response) => {
       return res.status(409).json({ error: 'User with this email already exists' });
     }
 
-    // Hash password
     const passwordHash = await PasswordService.hashPassword(password);
+    const organizationLabel = (organizationName && String(organizationName).trim()) || `${firstName}'s Organization`;
+    const client = await db.getClient();
 
-    // Create user
-    const userResult = await db.query(`
-      INSERT INTO app.users (
-        email, first_name, last_name, name, password_hash, 
-        mobile, country_code, email_verified_at, created_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
-      RETURNING id, email, first_name, last_name, name, email_verified_at, created_at
-    `, [
-      email, 
-      firstName, 
-      lastName, 
-      `${firstName} ${lastName}`.trim(), 
-      passwordHash,
-      mobile || null,
-      countryCode || null
-    ]);
+    try {
+      await client.query('BEGIN');
 
-    if (userResult.rows.length === 0) {
-      return res.status(500).json({ error: 'Failed to create user account' });
-    }
+      const organizationResult = await client.query(
+        `
+          INSERT INTO app.organizations (name)
+          VALUES ($1)
+          RETURNING id, name
+        `,
+        [organizationLabel]
+      );
 
-    const user = userResult.rows[0];
+      const organization = organizationResult.rows[0];
+      const fullName = `${firstName} ${lastName}`.trim();
 
-    // Generate JWT token
-    const token = JWTService.generateToken({
-      userId: user.id.toString(),
-      email: user.email,
-      firstName: user.first_name || 'User',
-      orgId: user.id.toString(), // Use user ID as orgId since user = organization
-      role: 'user'
-    });
+      const createdUserResult = await client.query(
+        `
+          INSERT INTO app.users (
+            email,
+            first_name,
+            last_name,
+            name,
+            full_name,
+            password_hash,
+            mobile,
+            country_code,
+            organization_id,
+            email_verified_at,
+            created_at,
+            updated_at,
+            last_login_at,
+            is_active,
+            role
+          )
+          VALUES (
+            $1,
+            $2,
+            $3,
+            $4,
+            $5,
+            $6,
+            $7,
+            $8,
+            $9,
+            NOW(),
+            NOW(),
+            NOW(),
+            NOW(),
+            true,
+            'owner'
+          )
+          RETURNING id
+        `,
+        [
+          email,
+          firstName,
+          lastName,
+          fullName,
+          fullName,
+          passwordHash,
+          mobile || null,
+          countryCode || '+1',
+          organization.id
+        ]
+      );
 
-    // Set JWT cookie
-    JWTService.setTokenCookie(res, token);
+      const createdUser = createdUserResult.rows[0];
 
-    res.status(201).json({
-      message: 'Registration successful',
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'User',
-        emailVerified: !!user.email_verified_at,
-        createdAt: user.created_at,
-        lastLoginAt: null
+      await client.query(
+        `
+          INSERT INTO app.organization_members (
+            organization_id,
+            user_id,
+            role,
+            status,
+            created_at,
+            updated_at
+          )
+          VALUES ($1, $2, 'owner', 'active', NOW(), NOW())
+        `,
+        [organization.id, createdUser.id]
+      );
+
+      await client.query('COMMIT');
+
+      const user = await fetchUserWithOrganizationById(createdUser.id);
+      if (!user) {
+        return res.status(500).json({ error: 'Failed to load user account' });
       }
-    });
+
+      const token = JWTService.generateToken(buildTokenPayload(user));
+      JWTService.setTokenCookie(res, token);
+
+      res.status(201).json({
+        message: 'Registration successful',
+        token,
+        user: toAuthUserResponse(user)
+      });
+    } catch (registerError) {
+      await client.query('ROLLBACK');
+      console.error('Register transaction failed:', registerError);
+      res.status(500).json({ error: 'Failed to create user account' });
+    } finally {
+      client.release();
+    }
   } catch (error) {
     console.error('Register error:', error);
     res.status(500).json({ error: 'Failed to create user account' });
@@ -485,18 +654,18 @@ router.post('/login', async (req: Request, res: Response) => {
     await db.query(`
       UPDATE app.users 
       SET email_verified_at = COALESCE(email_verified_at, NOW()),
-          last_login_at = NOW()
+          last_login_at = NOW(),
+          updated_at = NOW()
       WHERE id = $1
     `, [user.id]);
 
+    const enrichedUser = await fetchUserWithOrganizationById(user.id);
+    if (!enrichedUser) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
     // Generate JWT token
-    const token = JWTService.generateToken({
-      userId: user.id.toString(),
-      email: user.email,
-      firstName: user.first_name || 'User',
-      orgId: user.id.toString(), // Use user ID as orgId since user = organization
-      role: 'user'
-    });
+    const token = JWTService.generateToken(buildTokenPayload(enrichedUser));
 
     // Set JWT cookie
     JWTService.setTokenCookie(res, token);
@@ -504,16 +673,7 @@ router.post('/login', async (req: Request, res: Response) => {
     res.json({
       message: 'Login successful',
       token,
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'User',
-        emailVerified: !!user.email_verified_at,
-        createdAt: user.created_at,
-        lastLoginAt: user.last_login_at
-      }
+      user: toAuthUserResponse(enrichedUser)
     });
   } catch (error) {
     console.error('Login error:', error);
@@ -570,44 +730,31 @@ router.post('/verify-login-otp', async (req: Request, res: Response) => {
       WHERE id = $1
     `, [otpRecord.id]);
 
-    // Update user
     const userResult = await db.query(`
       UPDATE app.users 
-      SET email_verified_at = COALESCE(email_verified_at, NOW())
-      WHERE email = $1
-      RETURNING id, email, first_name, last_name, name, email_verified_at, created_at
+      SET email_verified_at = COALESCE(email_verified_at, NOW()),
+          last_login_at = NOW(),
+          updated_at = NOW()
+      WHERE email = $1 AND deleted_at IS NULL
+      RETURNING id
     `, [email]);
 
     if (userResult.rows.length === 0) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const user = userResult.rows[0];
+    const user = await fetchUserWithOrganizationById(userResult.rows[0].id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
 
-    // Generate JWT
-    const token = JWTService.generateToken({
-      userId: user.id.toString(),
-      email: user.email,
-      firstName: user.first_name || 'User',
-      orgId: user.id.toString(), // Use user ID as orgId since user = organization
-      role: 'user'
-    });
-
+    const token = JWTService.generateToken(buildTokenPayload(user));
     JWTService.setTokenCookie(res, token);
 
     res.json({
       message: 'Login successful',
       token,
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'User',
-        emailVerified: !!user.email_verified_at,
-        createdAt: user.created_at,
-        lastLoginAt: user.last_login_at
-      }
+      user: toAuthUserResponse(user)
     });
   } catch (error) {
     console.error('Verify login OTP error:', error);
