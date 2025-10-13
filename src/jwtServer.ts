@@ -40,9 +40,12 @@ import emailRoutes from './routes/email';
 import userRoutes from './routes/users';
 import qrCodeRoutes from './routes/qr-codes';
 import unsplashRoutes from './routes/unsplash';
-import realTimeDataRoutes from './routes/realTimeData';
+import mybusinessRoutes from './routes/mybusiness';
+import loyaltyRoutes from './routes/loyalty';
+import RealtimeLoyaltySyncService from './services/realtimeLoyaltySyncService';
 import { router as jwtOAuth } from './web/jwtOAuth'; // NEW: JWT-based OAuth
 import { router as redirect } from './web/redirect';
+import { initializeRedis, disconnectRedis } from './lib/redis';
 import JWTOAuthStateManager from './middleware/jwtOAuthStateManager';
 
 const app = express();
@@ -99,6 +102,22 @@ app.use(pinoHttp({
 // Initialize JWT OAuth state manager
 JWTOAuthStateManager.ensureTableExists().catch(console.error);
 
+// Health check endpoint - must be registered before any middleware
+app.get('/health', async (req, res) => {
+  try {
+    await pingDb();
+    res.json({
+      ok: true,
+      version: 'jwt-stateless-auth',
+      time: new Date().toISOString(),
+      database: 'healthy',
+      redis: 'disabled'
+    });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: String(e) });
+  }
+});
+
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/profile', profileRoutes);
@@ -132,27 +151,12 @@ app.use('/api/email', emailRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/qr-codes', qrCodeRoutes);
 app.use('/api/unsplash', unsplashRoutes);
-app.use('/api/real-time-data', realTimeDataRoutes);
+app.use('/api/mybusiness', mybusinessRoutes);
+app.use('/api/loyalty', loyaltyRoutes);
 
 // Web Routes
 app.use('/oauth', jwtOAuth); // NEW: JWT-based OAuth instead of Redis sessions
 app.use('/redirect', redirect);
-
-// Health check endpoint
-app.get('/health', async (req, res) => {
-  try { 
-    await pingDb(); 
-    res.json({ 
-      ok: true, 
-      version: 'jwt-stateless-auth', 
-      time: new Date().toISOString(),
-      database: 'healthy',
-      auth: 'jwt-stateless',
-      redis: 'disabled'
-    }); 
-  }
-  catch (e) { res.status(500).json({ ok: false, error: String(e) }); }
-});
 
 // Debug endpoint for CORS troubleshooting
 app.get('/debug/cors', (req, res) => {
@@ -179,17 +183,30 @@ app.use((req, res) => {
 
 // Start server
 const PORT = env.port || 3000;
-server.listen(PORT, () => {
+server.listen(PORT, async () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`📊 Environment: ${env.nodeEnv}`);
   console.log(`🔐 Auth Method: JWT Stateless (httpOnly cookies)`);
   console.log(`🌐 CORS Origins: ${runtimeEnv.allowedOrigins.join(', ')}`);
   console.log(`🍪 Cookie Domain: ${runtimeEnv.cookieDomain}`);
+  
+  // Initialize Redis
+  await initializeRedis();
+  
+  // Start real-time loyalty sync service
+  RealtimeLoyaltySyncService.start();
 });
 
 // Graceful shutdown
 process.on('SIGTERM', async () => {
   console.log('SIGTERM received, shutting down gracefully');
+  
+  // Stop loyalty sync service
+  RealtimeLoyaltySyncService.stop();
+  
+  // Disconnect Redis
+  await disconnectRedis();
+  
   server.close(() => {
     console.log('Server closed');
     process.exit(0);
@@ -198,6 +215,13 @@ process.on('SIGTERM', async () => {
 
 process.on('SIGINT', async () => {
   console.log('SIGINT received, shutting down gracefully');
+  
+  // Stop loyalty sync service
+  RealtimeLoyaltySyncService.stop();
+  
+  // Disconnect Redis
+  await disconnectRedis();
+  
   server.close(() => {
     console.log('Server closed');
     process.exit(0);

@@ -1,558 +1,449 @@
 /**
- * Loyalty Engine API Routes
- * POS-Driven, Mobile-Number Keyed System
+ * Loyalty API Routes
+ * Handles loyalty tracking, mobile number search, and real-time updates
  */
 
 import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth';
 import LoyaltyService from '../services/loyaltyService';
-import { pool } from '../db/pg';
+import { pool } from '../db/database';
+import { body, query, param, validationResult } from 'express-validator';
 
 const router = Router();
 
-// =============================================
-// POS WEBHOOK ENDPOINTS (No auth for POS systems)
-// =============================================
-
 /**
- * POST /api/loyalty/pos/sale - Process POS sale and award points
- * Webhook endpoint for POS systems
+ * GET /api/loyalty/search/:mobileNumber
+ * Search customers by mobile number for loyalty tracking
  */
-router.post('/pos/sale', async (req: Request, res: Response) => {
+router.get('/search/:mobileNumber', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const {
-      organizationId,
-      vendorId,
-      receiptId,
-      customerMobile,
-      amount,
-      currency,
-      posVendor,
-      posTimestamp,
-      apiKey, // POS authentication
-      metadata
-    } = req.body;
-
-    // Basic validation
-    if (!organizationId || !receiptId || !customerMobile || !amount || !currency) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required fields: organizationId, receiptId, customerMobile, amount, currency'
-      });
-    }
-
-    // TODO: Verify API key for POS authentication
-    // For now, trust the organizationId from request
-
-    // Process the sale
-    const result = await LoyaltyService.processPOSSale({
-      organizationId,
-      vendorId,
-      receiptId,
-      customerMobile,
-      amount: parseFloat(amount),
-      currency,
-      posVendor,
-      posTimestamp: posTimestamp ? new Date(posTimestamp) : new Date(),
-      metadata
-    });
-
-    res.json({
-      success: result.success,
-      message: result.message,
-      data: result
-    });
-
-  } catch (error) {
-    console.error('Error in POST /api/loyalty/pos/sale:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to process POS sale',
-      details: error instanceof Error ? error.message : String(error)
-    });
-  }
-});
-
-/**
- * POST /api/loyalty/pos/refund - Process POS refund and revoke points
- */
-router.post('/pos/refund', async (req: Request, res: Response) => {
-  try {
-    const {
-      organizationId,
-      originalReceiptId,
-      refundAmount,
-      refundReceiptId,
-      apiKey
-    } = req.body;
-
-    if (!organizationId || !originalReceiptId || !refundAmount || !refundReceiptId) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required fields: organizationId, originalReceiptId, refundAmount, refundReceiptId'
-      });
-    }
-
-    // Process the refund
-    const result = await LoyaltyService.processRefund(
-      organizationId,
-      originalReceiptId,
-      parseFloat(refundAmount),
-      refundReceiptId
-    );
-
+    const { organizationId } = (req as any).user;
+    const { mobileNumber } = req.params;
+    
+    const customers = await LoyaltyService.searchCustomersByMobile(organizationId, mobileNumber);
+    
     res.json({
       success: true,
-      message: result.message,
-      data: result
+      customers,
+      total: customers.length
     });
-
   } catch (error) {
-    console.error('Error in POST /api/loyalty/pos/refund:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to process refund',
-      details: error instanceof Error ? error.message : String(error)
+    console.error('Error searching customers by mobile:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to search customers by mobile number' 
     });
   }
 });
 
-// =============================================
-// VENDOR/USER ENDPOINTS (Authenticated)
-// =============================================
-
-// Apply authentication to vendor endpoints
-router.use(authenticateToken);
-
 /**
- * GET /api/loyalty/balance - Get customer loyalty balance by mobile
+ * GET /api/loyalty/balance/:customerId
+ * Get customer loyalty balance
  */
-router.get('/balance', async (req: Request, res: Response) => {
+router.get('/balance/:customerId', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.orgId;
-    const { mobile, vendorId } = req.query;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID required'
+    const { organizationId } = (req as any).user;
+    const { customerId } = req.params;
+    const { mobileNumber } = req.query;
+    
+    if (!mobileNumber) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Mobile number is required' 
       });
     }
-
-    if (!mobile) {
-      return res.status(400).json({
-        success: false,
-        error: 'Customer mobile number required'
-      });
-    }
-
-    const balance = await LoyaltyService.getBalanceByMobile(
-      mobile as string,
-      organizationId,
-      vendorId as string
+    
+    const loyaltyBalance = await LoyaltyService.getCustomerLoyaltyBalance(
+      organizationId, 
+      customerId, 
+      mobileNumber as string
     );
-
-    if (!balance) {
-      return res.status(404).json({
-        success: false,
-        error: 'Customer not found or no loyalty activity'
-      });
-    }
-
+    
     res.json({
       success: true,
-      data: balance
+      loyaltyBalance
     });
-
   } catch (error) {
-    console.error('Error in GET /api/loyalty/balance:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get loyalty balance',
-      details: error instanceof Error ? error.message : String(error)
+    console.error('Error getting loyalty balance:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get loyalty balance' 
     });
   }
 });
 
 /**
- * GET /api/loyalty/ledger - Get customer loyalty transaction history
+ * GET /api/loyalty/history/:mobileNumber
+ * Get customer loyalty transaction history
  */
-router.get('/ledger', async (req: Request, res: Response) => {
+router.get('/history/:mobileNumber', authenticateToken, [
+  query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
+  query('offset').optional().isInt({ min: 0 }).withMessage('Offset must be non-negative')
+], async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.orgId;
-    const { customerId, vendorId, from, to, limit = 50, offset = 0 } = req.query;
-
-    if (!organizationId || !customerId) {
-      return res.status(400).json({
-        success: false,
-        error: 'Organization ID and customer ID required'
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Validation failed', 
+        details: errors.array() 
       });
     }
-
-    const ledger = await LoyaltyService.getLedger(
-      customerId as string,
-      organizationId,
-      {
-        vendorId: vendorId as string,
-        from: from ? new Date(from as string) : undefined,
-        to: to ? new Date(to as string) : undefined,
-        limit: parseInt(limit as string),
-        offset: parseInt(offset as string)
+    
+    const { organizationId } = (req as any).user;
+    const { mobileNumber } = req.params;
+    const limit = parseInt(req.query.limit as string) || 50;
+    const offset = parseInt(req.query.offset as string) || 0;
+    
+    const transactions = await LoyaltyService.getCustomerLoyaltyHistory(
+      organizationId, 
+      mobileNumber, 
+      limit, 
+      offset
+    );
+    
+    res.json({
+      success: true,
+      transactions,
+      pagination: {
+        limit,
+        offset,
+        total: transactions.length
       }
-    );
-
-    res.json({
-      success: true,
-      data: ledger,
-      total: ledger.length
     });
-
   } catch (error) {
-    console.error('Error in GET /api/loyalty/ledger:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get loyalty ledger',
-      details: error instanceof Error ? error.message : String(error)
+    console.error('Error getting loyalty history:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get loyalty history' 
     });
   }
 });
 
 /**
- * GET /api/loyalty/analytics - Get loyalty analytics for organization
+ * POST /api/loyalty/award-points
+ * Award loyalty points for a purchase or activity
  */
-router.get('/analytics', async (req: Request, res: Response) => {
+router.post('/award-points', authenticateToken, [
+  body('customerId').isUUID().withMessage('Customer ID must be a valid UUID'),
+  body('mobileNumber').isString().notEmpty().withMessage('Mobile number is required'),
+  body('purchaseAmountUsd').isFloat({ min: 0 }).withMessage('Purchase amount must be a positive number'),
+  body('transactionSource').optional().isString().withMessage('Transaction source must be a string'),
+  body('referenceId').optional().isString().withMessage('Reference ID must be a string'),
+  body('referenceType').optional().isString().withMessage('Reference type must be a string'),
+  body('description').optional().isString().withMessage('Description must be a string')
+], async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.orgId;
-    const { vendorId, from, to } = req.query;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID required'
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Validation failed', 
+        details: errors.array() 
       });
     }
-
-    const analytics = await LoyaltyService.getAnalytics(
-      organizationId,
-      vendorId as string,
-      from ? new Date(from as string) : undefined,
-      to ? new Date(to as string) : undefined
-    );
-
-    res.json({
-      success: true,
-      data: analytics
-    });
-
-  } catch (error) {
-    console.error('Error in GET /api/loyalty/analytics:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get loyalty analytics',
-      details: error instanceof Error ? error.message : String(error)
-    });
-  }
-});
-
-/**
- * GET /api/loyalty/top-customers - Get top customers by loyalty points
- */
-router.get('/top-customers', async (req: Request, res: Response) => {
-  try {
-    const organizationId = req.user?.orgId;
-    const { vendorId, limit = 10 } = req.query;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID required'
-      });
-    }
-
-    const topCustomers = await LoyaltyService.getTopCustomers(
-      organizationId,
-      vendorId as string,
-      parseInt(limit as string)
-    );
-
-    res.json({
-      success: true,
-      data: topCustomers
-    });
-
-  } catch (error) {
-    console.error('Error in GET /api/loyalty/top-customers:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get top customers',
-      details: error instanceof Error ? error.message : String(error)
-    });
-  }
-});
-
-// =============================================
-// ADMIN ENDPOINTS
-// =============================================
-
-/**
- * PUT /api/loyalty/admin/rules - Create or update loyalty earning rule
- */
-router.put('/admin/rules', async (req: Request, res: Response) => {
-  try {
-    const organizationId = req.user?.orgId;
-    const userId = req.user?.userId;
-    const userRole = req.user?.role;
-
-    if (!organizationId || !userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Authentication required'
-      });
-    }
-
-    // Check if user has admin privileges
-    if (userRole !== 'owner' && userRole !== 'admin') {
-      return res.status(403).json({
-        success: false,
-        error: 'Admin privileges required to manage loyalty rules'
-      });
-    }
-
+    
+    const { organizationId } = (req as any).user;
     const {
-      vendorId,
-      ratioSpend,
-      ratioPoints,
-      currency,
+      customerId,
+      mobileNumber,
+      purchaseAmountUsd,
+      transactionSource = 'manual',
+      referenceId,
+      referenceType,
       description
     } = req.body;
-
-    if (!ratioSpend || !ratioPoints) {
-      return res.status(400).json({
-        success: false,
-        error: 'ratioSpend and ratioPoints are required'
-      });
-    }
-
-    const rule = await LoyaltyService.createOrUpdateRule({
+    
+    const transaction = await LoyaltyService.awardLoyaltyPoints(
       organizationId,
-      vendorId,
-      ratioSpend: parseFloat(ratioSpend),
-      ratioPoints: parseFloat(ratioPoints),
-      currency: currency || 'USD',
-      description,
-      createdBy: userId
-    });
-
+      customerId,
+      mobileNumber,
+      purchaseAmountUsd,
+      transactionSource,
+      referenceId,
+      referenceType,
+      description
+    );
+    
     res.json({
       success: true,
-      message: 'Loyalty rule created successfully',
-      data: rule
+      transaction,
+      message: `Awarded ${transaction.pointsAmount} loyalty points`
     });
-
   } catch (error) {
-    console.error('Error in PUT /api/loyalty/admin/rules:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to create loyalty rule',
-      details: error instanceof Error ? error.message : String(error)
+    console.error('Error awarding loyalty points:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Failed to award loyalty points' 
     });
   }
 });
 
 /**
- * GET /api/loyalty/admin/rules - Get all loyalty rules
+ * POST /api/loyalty/calculate-points
+ * Calculate loyalty points for a purchase without awarding them
  */
-router.get('/admin/rules', async (req: Request, res: Response) => {
+router.post('/calculate-points', authenticateToken, [
+  body('customerId').isUUID().withMessage('Customer ID must be a valid UUID'),
+  body('mobileNumber').isString().notEmpty().withMessage('Mobile number is required'),
+  body('purchaseAmountUsd').isFloat({ min: 0 }).withMessage('Purchase amount must be a positive number'),
+  body('transactionSource').optional().isString().withMessage('Transaction source must be a string'),
+  body('referenceId').optional().isString().withMessage('Reference ID must be a string'),
+  body('referenceType').optional().isString().withMessage('Reference type must be a string')
+], async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.orgId;
-    const { vendorId, includeInactive = false } = req.query;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID required'
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Validation failed', 
+        details: errors.array() 
       });
     }
+    
+    const { organizationId } = (req as any).user;
+    const {
+      customerId,
+      mobileNumber,
+      purchaseAmountUsd,
+      transactionSource = 'manual',
+      referenceId,
+      referenceType
+    } = req.body;
+    
+    const calculation = await LoyaltyService.calculateLoyaltyPoints(
+      organizationId,
+      customerId,
+      mobileNumber,
+      purchaseAmountUsd,
+      transactionSource,
+      referenceId,
+      referenceType
+    );
+    
+    res.json({
+      success: true,
+      calculation
+    });
+  } catch (error) {
+    console.error('Error calculating loyalty points:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Failed to calculate loyalty points' 
+    });
+  }
+});
 
-    let query = `
-      SELECT *
-      FROM app.loyalty_rules
-      WHERE organization_id = $1
-    `;
+/**
+ * GET /api/loyalty/program
+ * Get loyalty program configuration
+ */
+router.get('/program', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const { organizationId } = (req as any).user;
+    
+    const loyaltyProgram = await LoyaltyService.getLoyaltyProgram(organizationId);
+    
+    res.json({
+      success: true,
+      loyaltyProgram
+    });
+  } catch (error) {
+    console.error('Error getting loyalty program:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get loyalty program' 
+    });
+  }
+});
 
-    const values: any[] = [organizationId];
+/**
+ * GET /api/loyalty/statistics
+ * Get loyalty statistics for the organization
+ */
+router.get('/statistics', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const { organizationId } = (req as any).user;
+    
+    const statistics = await LoyaltyService.getLoyaltyStatistics(organizationId);
+    
+    res.json({
+      success: true,
+      statistics
+    });
+  } catch (error) {
+    console.error('Error getting loyalty statistics:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get loyalty statistics' 
+    });
+  }
+});
+
+/**
+ * GET /api/loyalty/customers
+ * Get all customers with loyalty balances
+ */
+router.get('/customers', authenticateToken, [
+  query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
+  query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
+  query('sortBy').optional().isIn(['current_points', 'lifetime_points_earned', 'lifetime_spend_usd', 'last_purchase_at', 'created_at']).withMessage('Invalid sort field'),
+  query('sortOrder').optional().isIn(['ASC', 'DESC']).withMessage('Sort order must be ASC or DESC'),
+  query('minPoints').optional().isInt({ min: 0 }).withMessage('Minimum points must be non-negative'),
+  query('tierId').optional().isUUID().withMessage('Tier ID must be a valid UUID')
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Validation failed', 
+        details: errors.array() 
+      });
+    }
+    
+    const { organizationId } = (req as any).user;
+    const {
+      page = '1',
+      limit = '50',
+      sortBy = 'current_points',
+      sortOrder = 'DESC',
+      minPoints,
+      tierId
+    } = req.query;
+    
+    const offset = (parseInt(page as string) - 1) * parseInt(limit as string);
+    
+    // Build WHERE clause
+    const conditions: string[] = ['clb.organization_id = $1'];
+    const params: any[] = [organizationId];
     let paramIndex = 2;
-
-    if (vendorId) {
-      query += ` AND vendor_id = $${paramIndex}`;
-      values.push(vendorId);
+    
+    if (minPoints) {
+      conditions.push(`clb.current_points >= $${paramIndex}`);
+      params.push(minPoints);
       paramIndex++;
     }
-
-    if (includeInactive === 'false') {
-      query += ` AND is_active = TRUE`;
+    
+    if (tierId) {
+      conditions.push(`clb.current_tier_id = $${paramIndex}`);
+      params.push(tierId);
+      paramIndex++;
     }
-
-    query += ` ORDER BY version DESC, created_at DESC`;
-
-    const result = await pool.query(query, values);
-
+    
+    const whereClause = conditions.join(' AND ');
+    
+    // Get total count
+    const countQuery = `
+      SELECT COUNT(*) as total
+      FROM app.customer_loyalty_balances clb
+      WHERE ${whereClause}
+    `;
+    
+    const countResult = await pool.query(countQuery, params);
+    const total = parseInt(countResult.rows[0].total);
+    
+    // Get customers with loyalty balances
+    const query = `
+      SELECT 
+        clb.*,
+        c.firstname,
+        c.lastname,
+        c.email,
+        c.mobile_number,
+        lt.tier_name,
+        lt.tier_color,
+        lt.bonus_multiplier
+      FROM app.customer_loyalty_balances clb
+      JOIN app.customers c ON clb.customer_id = c.id
+      LEFT JOIN app.loyalty_tiers lt ON clb.current_tier_id = lt.id
+      WHERE ${whereClause}
+      ORDER BY clb.${sortBy} ${sortOrder}
+      LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
+    `;
+    
+    params.push(parseInt(limit as string), offset);
+    
+    const result = await pool.query(query, params);
+    
     res.json({
       success: true,
-      data: result.rows
-    });
-
-  } catch (error) {
-    console.error('Error in GET /api/loyalty/admin/rules:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get loyalty rules',
-      details: error instanceof Error ? error.message : String(error)
-    });
-  }
-});
-
-/**
- * GET /api/loyalty/admin/usage - Get loyalty usage statistics
- */
-router.get('/admin/usage', async (req: Request, res: Response) => {
-  try {
-    const organizationId = req.user?.orgId;
-    const { vendorId, from, to } = req.query;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID required'
-      });
-    }
-
-    const analytics = await LoyaltyService.getAnalytics(
-      organizationId,
-      vendorId as string,
-      from ? new Date(from as string) : undefined,
-      to ? new Date(to as string) : undefined
-    );
-
-    const topCustomers = await LoyaltyService.getTopCustomers(
-      organizationId,
-      vendorId as string,
-      10
-    );
-
-    res.json({
-      success: true,
-      data: {
-        analytics,
-        topCustomers
+      customers: result.rows,
+      pagination: {
+        page: parseInt(page as string),
+        limit: parseInt(limit as string),
+        total,
+        totalPages: Math.ceil(total / parseInt(limit as string))
       }
     });
-
+    
   } catch (error) {
-    console.error('Error in GET /api/loyalty/admin/usage:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get loyalty usage statistics',
-      details: error instanceof Error ? error.message : String(error)
+    console.error('Error getting customers with loyalty balances:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get customers with loyalty balances' 
     });
   }
 });
 
 /**
- * GET /api/loyalty/admin/queue - Get POS processing queue status
+ * POST /api/loyalty/sync-pos-transaction
+ * Sync POS transaction and award loyalty points
  */
-router.get('/admin/queue', async (req: Request, res: Response) => {
+router.post('/sync-pos-transaction', authenticateToken, [
+  body('customerId').isUUID().withMessage('Customer ID must be a valid UUID'),
+  body('mobileNumber').isString().notEmpty().withMessage('Mobile number is required'),
+  body('transactionId').isString().notEmpty().withMessage('Transaction ID is required'),
+  body('purchaseAmountUsd').isFloat({ min: 0 }).withMessage('Purchase amount must be a positive number'),
+  body('transactionDate').isISO8601().withMessage('Transaction date must be a valid ISO date'),
+  body('items').optional().isArray().withMessage('Items must be an array'),
+  body('storeLocation').optional().isString().withMessage('Store location must be a string'),
+  body('cashierName').optional().isString().withMessage('Cashier name must be a string')
+], async (req: Request, res: Response) => {
   try {
-    const organizationId = req.user?.orgId;
-    const { status = 'pending' } = req.query;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID required'
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Validation failed', 
+        details: errors.array() 
       });
     }
-
-    const queueResult = await pool.query(`
-      SELECT *
-      FROM app.loyalty_pos_queue
-      WHERE organization_id = $1
-      AND status = $2
-      ORDER BY created_at DESC
-      LIMIT 100
-    `, [organizationId, status]);
-
+    
+    const { organizationId } = (req as any).user;
+    const {
+      customerId,
+      mobileNumber,
+      transactionId,
+      purchaseAmountUsd,
+      transactionDate,
+      items = [],
+      storeLocation,
+      cashierName
+    } = req.body;
+    
+    // Award loyalty points
+    const transaction = await LoyaltyService.awardLoyaltyPoints(
+      organizationId,
+      customerId,
+      mobileNumber,
+      purchaseAmountUsd,
+      'pos_purchase',
+      transactionId,
+      'pos_transaction',
+      `POS purchase at ${storeLocation || 'store'}`
+    );
+    
     res.json({
       success: true,
-      data: queueResult.rows,
-      total: queueResult.rows.length
+      transaction,
+      message: `Synced POS transaction and awarded ${transaction.pointsAmount} loyalty points`
     });
-
   } catch (error) {
-    console.error('Error in GET /api/loyalty/admin/queue:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get POS queue',
-      details: error instanceof Error ? error.message : String(error)
-    });
-  }
-});
-
-/**
- * POST /api/loyalty/admin/retry-queue - Retry failed POS transactions
- */
-router.post('/admin/retry-queue/:queueId', async (req: Request, res: Response) => {
-  try {
-    const organizationId = req.user?.orgId;
-    const { queueId } = req.params;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Organization ID required'
-      });
-    }
-
-    // Get queued transaction
-    const queuedTx = await pool.query(`
-      SELECT * FROM app.loyalty_pos_queue
-      WHERE id = $1 AND organization_id = $2
-    `, [queueId, organizationId]);
-
-    if (queuedTx.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'Queued transaction not found'
-      });
-    }
-
-    const tx = queuedTx.rows[0];
-
-    // Retry processing
-    const result = await LoyaltyService.processPOSSale({
-      organizationId: tx.organization_id,
-      vendorId: tx.vendor_id,
-      receiptId: tx.receipt_id,
-      customerMobile: tx.customer_mobile,
-      amount: tx.amount,
-      currency: tx.currency,
-      posVendor: tx.pos_vendor,
-      posTimestamp: tx.pos_timestamp,
-      metadata: tx.raw_data
-    });
-
-    res.json({
-      success: true,
-      message: 'Transaction retry completed',
-      data: result
-    });
-
-  } catch (error) {
-    console.error('Error in POST /api/loyalty/admin/retry-queue:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to retry transaction',
-      details: error instanceof Error ? error.message : String(error)
+    console.error('Error syncing POS transaction:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Failed to sync POS transaction' 
     });
   }
 });

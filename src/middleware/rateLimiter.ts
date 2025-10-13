@@ -4,7 +4,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { smartRedisService } from '../services/smart-redis';
+import { isRedisReady, getRedis } from '../lib/redis';
 
 interface RateLimitConfig {
   windowMs: number;
@@ -96,48 +96,83 @@ function getRateLimitConfig(path: string): RateLimitConfig {
 }
 
 /**
+ * Simple rate limiting check using Redis
+ */
+async function checkRateLimit(key: string, maxRequests: number, windowMs: number): Promise<{ allowed: boolean; remaining: number; resetTime: number }> {
+  const redis = getRedis();
+  if (!redis) {
+    return { allowed: true, remaining: maxRequests, resetTime: Date.now() + windowMs };
+  }
+
+  try {
+    const now = Date.now();
+    const window = Math.floor(now / windowMs);
+    const redisKey = `rate_limit:${key}:${window}`;
+    
+    const current = await redis.incr(redisKey);
+    await redis.expire(redisKey, Math.ceil(windowMs / 1000));
+    
+    const remaining = Math.max(0, maxRequests - current);
+    const resetTime = (window + 1) * windowMs;
+    
+    return {
+      allowed: current <= maxRequests,
+      remaining,
+      resetTime
+    };
+  } catch (error) {
+    console.error('Rate limit check error:', error);
+    return { allowed: true, remaining: maxRequests, resetTime: Date.now() + windowMs };
+  }
+}
+
+/**
  * Rate limiting middleware
  */
 export function rateLimiter(req: Request, res: Response, next: NextFunction): void {
-  const clientIP = getClientIP(req);
-  const path = req.path;
-  const config = getRateLimitConfig(path);
+  // Check if rate limiting is enabled
+  const enableRateLimit = process.env.ENABLE_RATE_LIMIT !== 'false';
   
-  // Skip rate limiting if Redis is not available
-  if (!smartRedisService.isRedisConnected()) {
-    console.warn('Redis not connected, skipping rate limiting');
+  if (!enableRateLimit || !isRedisReady()) {
     return next();
   }
-  
-  // Check rate limit
-  smartRedisService.checkRateLimit(clientIP, config.maxRequests, config.windowMs)
-    .then(({ allowed, remaining, resetTime }: { allowed: boolean; remaining: number; resetTime: number }) => {
-      // Set rate limit headers
-      res.set({
-        'X-RateLimit-Limit': config.maxRequests.toString(),
-        'X-RateLimit-Remaining': remaining.toString(),
-        'X-RateLimit-Reset': new Date(resetTime).toISOString(),
-        'X-RateLimit-Window': config.windowMs.toString()
-      });
-      
-      if (!allowed) {
-        // Rate limit exceeded
-        res.status(429).json({
-          error: 'Rate limit exceeded',
-          message: config.message,
-          retryAfter: Math.ceil((resetTime - Date.now()) / 1000)
+
+  try {
+    const clientIP = getClientIP(req);
+    const path = req.path;
+    const config = getRateLimitConfig(path);
+    
+    checkRateLimit(clientIP, config.maxRequests, config.windowMs)
+      .then(({ allowed, remaining, resetTime }) => {
+        // Set rate limit headers
+        res.set({
+          'X-RateLimit-Limit': config.maxRequests.toString(),
+          'X-RateLimit-Remaining': remaining.toString(),
+          'X-RateLimit-Reset': new Date(resetTime).toISOString(),
+          'X-RateLimit-Window': config.windowMs.toString()
         });
-        return;
-      }
-      
-      // Rate limit OK, continue
-      next();
-    })
-    .catch((error: any) => {
-      console.error('Rate limiting error:', error);
-      // On error, allow the request but log the issue
-      next();
-    });
+        
+        if (!allowed) {
+          // Rate limit exceeded
+          res.status(429).json({
+            error: 'Rate limit exceeded',
+            message: config.message,
+            retryAfter: Math.ceil((resetTime - Date.now()) / 1000)
+          });
+          return;
+        }
+        
+        // Rate limit OK, continue
+        next();
+      })
+      .catch(() => {
+        // On error, allow the request
+        next();
+      });
+  } catch (error) {
+    // On any error, allow the request
+    next();
+  }
 }
 
 /**
@@ -145,35 +180,40 @@ export function rateLimiter(req: Request, res: Response, next: NextFunction): vo
  */
 export function strictRateLimiter(maxRequests: number = 5, windowMs: number = 15 * 60 * 1000) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    const clientIP = getClientIP(req);
+    const enableRateLimit = process.env.ENABLE_RATE_LIMIT !== 'false';
     
-    if (!smartRedisService.isRedisConnected()) {
+    if (!enableRateLimit || !isRedisReady()) {
       return next();
     }
-    
-    smartRedisService.checkRateLimit(clientIP, maxRequests, windowMs)
-      .then(({ allowed, remaining, resetTime }: { allowed: boolean; remaining: number; resetTime: number }) => {
-        res.set({
-          'X-RateLimit-Limit': maxRequests.toString(),
-          'X-RateLimit-Remaining': remaining.toString(),
-          'X-RateLimit-Reset': new Date(resetTime).toISOString()
-        });
-        
-        if (!allowed) {
-          res.status(429).json({
-            error: 'Rate limit exceeded',
-            message: 'Too many requests. Please try again later.',
-            retryAfter: Math.ceil((resetTime - Date.now()) / 1000)
+
+    try {
+      const clientIP = getClientIP(req);
+      
+      checkRateLimit(clientIP, maxRequests, windowMs)
+        .then(({ allowed, remaining, resetTime }) => {
+          res.set({
+            'X-RateLimit-Limit': maxRequests.toString(),
+            'X-RateLimit-Remaining': remaining.toString(),
+            'X-RateLimit-Reset': new Date(resetTime).toISOString()
           });
-          return;
-        }
-        
-        next();
-      })
-      .catch((error: any) => {
-        console.error('Strict rate limiting error:', error);
-        next();
-      });
+          
+          if (!allowed) {
+            res.status(429).json({
+              error: 'Rate limit exceeded',
+              message: 'Too many requests. Please try again later.',
+              retryAfter: Math.ceil((resetTime - Date.now()) / 1000)
+            });
+            return;
+          }
+          
+          next();
+        })
+        .catch(() => {
+          next();
+        });
+    } catch (error) {
+      next();
+    }
   };
 }
 
@@ -182,36 +222,41 @@ export function strictRateLimiter(maxRequests: number = 5, windowMs: number = 15
  */
 export function ipRateLimiter(keyPrefix: string, maxRequests: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    const clientIP = getClientIP(req);
-    const key = `${keyPrefix}:${clientIP}`;
+    const enableRateLimit = process.env.ENABLE_RATE_LIMIT !== 'false';
     
-    if (!smartRedisService.isRedisConnected()) {
+    if (!enableRateLimit || !isRedisReady()) {
       return next();
     }
-    
-    smartRedisService.checkRateLimit(key, maxRequests, windowMs)
-      .then(({ allowed, remaining, resetTime }: { allowed: boolean; remaining: number; resetTime: number }) => {
-        res.set({
-          'X-RateLimit-Limit': maxRequests.toString(),
-          'X-RateLimit-Remaining': remaining.toString(),
-          'X-RateLimit-Reset': new Date(resetTime).toISOString()
-        });
-        
-        if (!allowed) {
-          res.status(429).json({
-            error: 'Rate limit exceeded',
-            message: 'Too many requests. Please try again later.',
-            retryAfter: Math.ceil((resetTime - Date.now()) / 1000)
+
+    try {
+      const clientIP = getClientIP(req);
+      const key = `${keyPrefix}:${clientIP}`;
+      
+      checkRateLimit(key, maxRequests, windowMs)
+        .then(({ allowed, remaining, resetTime }) => {
+          res.set({
+            'X-RateLimit-Limit': maxRequests.toString(),
+            'X-RateLimit-Remaining': remaining.toString(),
+            'X-RateLimit-Reset': new Date(resetTime).toISOString()
           });
-          return;
-        }
-        
-        next();
-      })
-      .catch((error: any) => {
-        console.error('IP rate limiting error:', error);
-        next();
-      });
+          
+          if (!allowed) {
+            res.status(429).json({
+              error: 'Rate limit exceeded',
+              message: 'Too many requests. Please try again later.',
+              retryAfter: Math.ceil((resetTime - Date.now()) / 1000)
+            });
+            return;
+          }
+          
+          next();
+        })
+        .catch(() => {
+          next();
+        });
+    } catch (error) {
+      next();
+    }
   };
 }
 
@@ -220,41 +265,46 @@ export function ipRateLimiter(keyPrefix: string, maxRequests: number, windowMs: 
  */
 export function userRateLimiter(maxRequests: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    const user = (req as any).user;
+    const enableRateLimit = process.env.ENABLE_RATE_LIMIT !== 'false';
     
-    if (!user || !user.id) {
+    if (!enableRateLimit || !isRedisReady()) {
       return next();
     }
-    
-    const key = `user:${user.id}`;
-    
-    if (!smartRedisService.isRedisConnected()) {
-      return next();
-    }
-    
-    smartRedisService.checkRateLimit(key, maxRequests, windowMs)
-      .then(({ allowed, remaining, resetTime }: { allowed: boolean; remaining: number; resetTime: number }) => {
-        res.set({
-          'X-RateLimit-Limit': maxRequests.toString(),
-          'X-RateLimit-Remaining': remaining.toString(),
-          'X-RateLimit-Reset': new Date(resetTime).toISOString()
-        });
-        
-        if (!allowed) {
-          res.status(429).json({
-            error: 'Rate limit exceeded',
-            message: 'Too many requests. Please try again later.',
-            retryAfter: Math.ceil((resetTime - Date.now()) / 1000)
+
+    try {
+      const user = (req as any).user;
+      
+      if (!user || !user.id) {
+        return next();
+      }
+      
+      const key = `user:${user.id}`;
+      
+      checkRateLimit(key, maxRequests, windowMs)
+        .then(({ allowed, remaining, resetTime }) => {
+          res.set({
+            'X-RateLimit-Limit': maxRequests.toString(),
+            'X-RateLimit-Remaining': remaining.toString(),
+            'X-RateLimit-Reset': new Date(resetTime).toISOString()
           });
-          return;
-        }
-        
-        next();
-      })
-      .catch((error: any) => {
-        console.error('User rate limiting error:', error);
-        next();
-      });
+          
+          if (!allowed) {
+            res.status(429).json({
+              error: 'Rate limit exceeded',
+              message: 'Too many requests. Please try again later.',
+              retryAfter: Math.ceil((resetTime - Date.now()) / 1000)
+            });
+            return;
+          }
+          
+          next();
+        })
+        .catch(() => {
+          next();
+        });
+    } catch (error) {
+      next();
+    }
   };
 }
 

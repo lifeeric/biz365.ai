@@ -168,7 +168,7 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
     const countResult = await pool.query(countQuery, params);
     const total = parseInt(countResult.rows[0].total);
     
-    // Get customers
+    // Get customers with loyalty data
     const query = `
       SELECT 
         c.id,
@@ -193,8 +193,19 @@ router.get('/', authenticateToken, async (req: Request, res: Response) => {
         c.aov,
         c.is_blocked,
         c.created_at,
-        c.updated_at
+        c.updated_at,
+        -- Loyalty data
+        clb.current_points as loyalty_points,
+        clb.lifetime_points_earned,
+        clb.lifetime_spend_usd,
+        clb.total_transactions as loyalty_transactions,
+        clb.last_purchase_at as loyalty_last_purchase,
+        lt.tier_name as loyalty_tier,
+        lt.tier_color as loyalty_tier_color,
+        lt.bonus_multiplier as loyalty_multiplier
       FROM app.customers c
+      LEFT JOIN app.customer_loyalty_balances clb ON c.id = clb.customer_id AND clb.organization_id = c.organization_id
+      LEFT JOIN app.loyalty_tiers lt ON clb.current_tier_id = lt.id
       WHERE ${whereClause}
       ORDER BY c.${sortColumn} ${order}
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}

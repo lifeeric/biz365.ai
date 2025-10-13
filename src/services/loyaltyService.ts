@@ -1,689 +1,779 @@
 /**
- * Loyalty Engine Service
- * POS-Driven, Mobile-Number Keyed Loyalty System
+ * Loyalty Service - Comprehensive loyalty tracking and management
+ * Handles loyalty point calculations, mobile number tracking, and real-time updates
  */
 
-import { pool } from '../db/pg';
-import { normalizeToE164, isValidE164 } from '../utils/phoneUtils';
-import crypto from 'crypto';
+import { Pool } from 'pg';
+import { pool } from '../db/database';
 
-interface LoyaltyRule {
-  id?: string;
+export interface LoyaltyProgram {
+  id: string;
   organizationId: string;
-  vendorId?: string;
-  ruleType?: string;
-  ratioSpend: number;
-  ratioPoints: number;
-  currency?: string;
-  activeFrom?: Date;
-  activeUntil?: Date;
-  version?: number;
-  description?: string;
-  createdBy?: string;
+  programName: string;
+  programDescription: string;
+  isActive: boolean;
+  pointsPerDollar: number;
+  dollarPerPoint: number;
+  minPurchaseAmount: number;
+  maxPointsPerTransaction: number;
+  minPointsToRedeem: number;
+  pointsExpireDays: number;
+  autoExpireEnabled: boolean;
+  enableTiers: boolean;
+  tierCalculationMethod: 'points' | 'spend' | 'frequency';
+  createdAt: Date;
+  updatedAt: Date;
 }
 
-interface POSSale {
-  organizationId: string;
-  vendorId?: string;
-  receiptId: string;
-  customerMobile: string;
-  amount: number;
-  currency: string;
-  posVendor?: string;
-  posTimestamp?: Date;
-  metadata?: any;
+export interface LoyaltyTier {
+  id: string;
+  loyaltyProgramId: string;
+  tierName: string;
+  tierLevel: number;
+  tierColor: string;
+  minPoints: number;
+  minSpend: number;
+  minTransactions: number;
+  bonusMultiplier: number;
+  specialBenefits: string[];
+  createdAt: Date;
+  updatedAt: Date;
 }
 
-interface LedgerEntry {
+export interface CustomerLoyaltyBalance {
+  id: string;
   organizationId: string;
-  vendorId?: string;
   customerId: string;
+  loyaltyProgramId: string;
   customerMobile: string;
-  transactionType: string;
-  points: number;
-  source: string;
-  receiptId?: string;
-  posVendor?: string;
-  amount?: number;
-  currency?: string;
-  ruleId?: string;
-  ruleVersion?: number;
-  ruleSnapshot?: any;
-  notes?: string;
-  relatedTransactionId?: string;
-  metadata?: any;
-  transactionDate?: Date;
+  currentPoints: number;
+  lifetimePointsEarned: number;
+  lifetimePointsRedeemed: number;
+  pendingPoints: number;
+  expiredPoints: number;
+  lifetimeSpendUsd: number;
+  lastPurchaseAmountUsd: number;
+  averagePurchaseUsd: number;
+  totalTransactions: number;
+  firstPurchaseAt: Date | null;
+  lastPurchaseAt: Date | null;
+  lastPointsEarnedAt: Date | null;
+  lastPointsRedeemedAt: Date | null;
+  currentTierId: string | null;
+  tierQualifiedAt: Date | null;
+  nextTierPointsNeeded: number;
+  isActive: boolean;
+  isBlocked: boolean;
+  blockReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface LoyaltyTransaction {
+  id: string;
+  organizationId: string;
+  customerId: string;
+  loyaltyBalanceId: string;
+  transactionType: 'earn' | 'redeem' | 'expire' | 'adjust' | 'bonus' | 'refund';
+  transactionSource: string;
+  pointsAmount: number;
+  pointsBefore: number;
+  pointsAfter: number;
+  purchaseAmountUsd: number;
+  conversionRate: number;
+  referenceId: string | null;
+  referenceType: string | null;
+  description: string | null;
+  metadata: any;
+  expiresAt: Date | null;
+  status: 'pending' | 'completed' | 'cancelled' | 'failed';
+  transactionDate: Date;
+  createdAt: Date;
+}
+
+export interface LoyaltyRule {
+  id: string;
+  organizationId: string;
+  loyaltyProgramId: string;
+  ruleName: string;
+  ruleDescription: string | null;
+  ruleType: 'purchase' | 'feedback' | 'campaign' | 'referral' | 'birthday' | 'anniversary';
+  minPurchaseAmount: number;
+  minPointsRequired: number;
+  categoryFilter: string[] | null;
+  pointsMultiplier: number;
+  bonusPoints: number;
+  maxBonusPerTransaction: number;
+  isActive: boolean;
+  validFrom: Date;
+  validUntil: Date | null;
+  maxUsesPerCustomer: number;
+  maxUsesTotal: number;
+  currentUses: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface LoyaltyCalculationResult {
+  basePoints: number;
+  bonusPoints: number;
+  totalPoints: number;
+  multiplier: number;
+  appliedRules: string[];
+  tierBonus: number;
 }
 
 export class LoyaltyService {
-  
+  private static readonly DEFAULT_POINTS_PER_DOLLAR = 1.0;
+  private static readonly DEFAULT_DOLLAR_PER_POINT = 0.01;
+  private static readonly DEFAULT_MIN_PURCHASE = 1.0;
+  private static readonly DEFAULT_MAX_POINTS_PER_TRANSACTION = 1000;
+
   /**
-   * Process POS sale and award loyalty points
-   * Core POS → Loyalty pipeline
+   * Get or create loyalty program for organization
    */
-  static async processPOSSale(saleData: POSSale): Promise<any> {
-    const client = await pool.connect();
-    
+  static async getLoyaltyProgram(organizationId: string): Promise<LoyaltyProgram> {
     try {
-      await client.query('BEGIN');
-
-      console.log('[Loyalty] Processing POS sale:', {
-        receiptId: saleData.receiptId,
-        mobile: saleData.customerMobile.substring(0, 6) + '...',
-        amount: saleData.amount
-      });
-
-      // 1. Normalize mobile number to E.164
-      const e164Mobile = normalizeToE164(saleData.customerMobile);
-      if (!e164Mobile) {
-        throw new Error(`Invalid mobile number format: ${saleData.customerMobile}`);
-      }
-
-      // 2. Check idempotency - has this receipt already been processed?
-      const existingEntry = await client.query(`
-        SELECT id FROM app.loyalty_ledger
-        WHERE organization_id = $1 AND receipt_id = $2 AND vendor_id = $3
-      `, [saleData.organizationId, saleData.receiptId, saleData.vendorId || null]);
-
-      if (existingEntry.rows.length > 0) {
-        console.log('[Loyalty] Receipt already processed (idempotent):', saleData.receiptId);
-        await client.query('COMMIT');
-        return {
-          success: true,
-          message: 'Receipt already processed',
-          duplicate: true,
-          ledgerEntryId: existingEntry.rows[0].id
-        };
-      }
-
-      // 3. Match mobile to customer
-      const customerResult = await client.query(`
-        SELECT id, firstname, lastname, organization_id
-        FROM app.customers
-        WHERE organization_id = $1 
-        AND (phone = $2 OR whatsapp_number = $2)
-        AND deleted_at IS NULL
+      const query = `
+        SELECT * FROM app.loyalty_programs
+        WHERE organization_id = $1 AND is_active = true
+        ORDER BY created_at ASC
         LIMIT 1
-      `, [saleData.organizationId, e164Mobile]);
-
-      let customerId: string;
+      `;
       
-      if (customerResult.rows.length === 0) {
-        // Unknown customer - create stub or queue for manual matching
-        console.warn('[Loyalty] Unknown customer mobile:', e164Mobile);
-        
-        // Queue for manual matching
-        await client.query(`
-          INSERT INTO app.loyalty_pos_queue (
-            organization_id, vendor_id, receipt_id, customer_mobile,
-            amount, currency, pos_vendor, pos_timestamp, status, raw_data
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'unknown_customer', $9)
-        `, [
-          saleData.organizationId,
-          saleData.vendorId || null,
-          saleData.receiptId,
-          e164Mobile,
-          saleData.amount,
-          saleData.currency,
-          saleData.posVendor || 'unknown',
-          saleData.posTimestamp || new Date(),
-          JSON.stringify(saleData)
-        ]);
-
-        await client.query('COMMIT');
-    return {
-          success: false,
-          message: 'Customer not found - queued for manual matching',
-          queued: true,
-          mobile: e164Mobile
-        };
+      const result = await pool.query(query, [organizationId]);
+      
+      if (result.rows.length > 0) {
+        return result.rows[0];
       }
-
-      customerId = customerResult.rows[0].id;
-      console.log('[Loyalty] Customer matched:', { customerId, mobile: e164Mobile });
-
-      // 4. Get active earning rule
-      const rule = await this.getActiveRule(saleData.organizationId, saleData.vendorId);
-      if (!rule) {
-        throw new Error('No active loyalty rule found');
-      }
-
-      // 5. Compute points
-      const points = this.computePoints(saleData.amount, rule);
-      console.log('[Loyalty] Points computed:', { amount: saleData.amount, points, rule: rule.description });
-
-      // 6. Create ledger entry
-      const ledgerEntry: LedgerEntry = {
-        organizationId: saleData.organizationId,
-        vendorId: saleData.vendorId,
-        customerId,
-        customerMobile: e164Mobile,
-        transactionType: 'earn',
-        points,
-        source: 'pos',
-        receiptId: saleData.receiptId,
-        posVendor: saleData.posVendor,
-        amount: saleData.amount,
-        currency: saleData.currency,
-        ruleId: rule.id,
-        ruleVersion: rule.version,
-        ruleSnapshot: {
-          ratioSpend: rule.ratio_spend,
-          ratioPoints: rule.ratio_points,
-          currency: rule.currency,
-          description: rule.description
-        },
-        transactionDate: saleData.posTimestamp || new Date(),
-        metadata: saleData.metadata
-      };
-
-      const ledgerResult = await this.createLedgerEntry(ledgerEntry);
-
-      // 7. Update customer balance
-      await this.updateBalance(
-        customerId,
-        saleData.organizationId,
-        saleData.vendorId,
-        e164Mobile,
-        points,
-        'earn'
-      );
-
-      // 8. Mark POS queue entry as completed (if exists)
-      await client.query(`
-        UPDATE app.loyalty_pos_queue
-        SET status = 'completed', processed_at = NOW()
-        WHERE organization_id = $1 AND receipt_id = $2
-      `, [saleData.organizationId, saleData.receiptId]);
-
-      await client.query('COMMIT');
-
-      console.log('[Loyalty] POS sale processed successfully:', {
-        receiptId: saleData.receiptId,
-        customerId,
-        points,
-        ledgerEntryId: ledgerResult.id
-      });
-
-      return {
-        success: true,
-        message: 'Loyalty points awarded',
-        ledgerEntryId: ledgerResult.id,
-        customerId,
-        points,
-        balance: await this.getBalance(customerId, saleData.organizationId, saleData.vendorId)
-      };
-
+      
+      // Create default loyalty program if none exists
+      return await this.createDefaultLoyaltyProgram(organizationId);
     } catch (error) {
-      await client.query('ROLLBACK');
-      console.error('[Loyalty] Error processing POS sale:', error);
-      
-      // Queue for retry
-      try {
-        await client.query(`
-          INSERT INTO app.loyalty_pos_queue (
-            organization_id, vendor_id, receipt_id, customer_mobile,
-            amount, currency, pos_vendor, pos_timestamp, status, last_error, raw_data
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'failed', $9, $10)
-          ON CONFLICT (organization_id, receipt_id, vendor_id) 
-          DO UPDATE SET 
-            status = 'failed',
-            last_error = $9,
-            retry_count = app.loyalty_pos_queue.retry_count + 1
-        `, [
-          saleData.organizationId,
-          saleData.vendorId || null,
-          saleData.receiptId,
-          saleData.customerMobile,
-          saleData.amount,
-          saleData.currency,
-          saleData.posVendor || 'unknown',
-          saleData.posTimestamp || new Date(),
-          error instanceof Error ? error.message : String(error),
-          JSON.stringify(saleData)
-        ]);
-      } catch (queueError) {
-        console.error('[Loyalty] Failed to queue error:', queueError);
-      }
-
-      throw error;
-    } finally {
-      client.release();
+      console.error('Error getting loyalty program:', error);
+      throw new Error('Failed to get loyalty program');
     }
   }
 
   /**
-   * Get active loyalty rule for organization/vendor
+   * Create default loyalty program for organization
    */
-  static async getActiveRule(organizationId: string, vendorId?: string): Promise<any> {
-    // First try vendor-specific rule, then fall back to organization default
-    const query = `
-      SELECT *
-      FROM app.loyalty_rules
-      WHERE organization_id = $1
-      AND (vendor_id = $2 OR (vendor_id IS NULL AND $2 IS NULL))
-      AND is_active = TRUE
-      AND active_from <= NOW()
-      AND (active_until IS NULL OR active_until > NOW())
-      ORDER BY vendor_id NULLS LAST, version DESC
-      LIMIT 1
-    `;
-
-    const result = await pool.query(query, [organizationId, vendorId || null]);
-    
-    if (result.rows.length === 0 && vendorId) {
-      // Fall back to global rule
-      return this.getActiveRule(organizationId, undefined);
-    }
-
-    return result.rows[0] || null;
-  }
-
-  /**
-   * Compute points based on amount and rule
-   */
-  static computePoints(amount: number, rule: any): number {
-    const pointsEarned = (amount / rule.ratio_spend) * rule.ratio_points;
-    return Math.floor(pointsEarned * 100) / 100; // Round to 2 decimals
-  }
-
-  /**
-   * Create ledger entry
-   */
-  static async createLedgerEntry(entry: LedgerEntry): Promise<any> {
-    const query = `
-      INSERT INTO app.loyalty_ledger (
-        organization_id, vendor_id, customer_id, customer_mobile,
-        transaction_type, points, source, receipt_id, pos_vendor,
-        amount, currency, rule_id, rule_version, rule_snapshot,
-        notes, related_transaction_id, metadata, transaction_date
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-      RETURNING *
-    `;
-
-    const values = [
-      entry.organizationId,
-      entry.vendorId || null,
-      entry.customerId,
-      entry.customerMobile,
-      entry.transactionType,
-      entry.points,
-      entry.source,
-      entry.receiptId || null,
-      entry.posVendor || null,
-      entry.amount || null,
-      entry.currency || null,
-      entry.ruleId || null,
-      entry.ruleVersion || null,
-      entry.ruleSnapshot ? JSON.stringify(entry.ruleSnapshot) : null,
-      entry.notes || null,
-      entry.relatedTransactionId || null,
-      entry.metadata ? JSON.stringify(entry.metadata) : null,
-      entry.transactionDate || new Date()
-    ];
-
-    const result = await pool.query(query, values);
-    return result.rows[0];
-  }
-
-  /**
-   * Update customer balance
-   */
-  static async updateBalance(
-    customerId: string,
-    organizationId: string,
-    vendorId: string | undefined,
-    customerMobile: string,
-    points: number,
-    transactionType: 'earn' | 'redeem'
-  ): Promise<void> {
-    const client = await pool.connect();
-    
+  private static async createDefaultLoyaltyProgram(organizationId: string): Promise<LoyaltyProgram> {
     try {
-      // Ensure balance record exists
-      await client.query(`
-        INSERT INTO app.loyalty_balances (
-          organization_id, vendor_id, customer_id, customer_mobile,
-          current_points, lifetime_points_earned, lifetime_points_redeemed,
-          first_earn_at, last_earn_at
-        ) VALUES ($1, $2, $3, $4, 0, 0, 0, NOW(), NOW())
-        ON CONFLICT (organization_id, customer_id, vendor_id) DO NOTHING
-      `, [organizationId, vendorId || null, customerId, customerMobile]);
-
-      // Update balance
-      if (transactionType === 'earn') {
-        await client.query(`
-          UPDATE app.loyalty_balances
-          SET 
-            current_points = current_points + $1,
-            lifetime_points_earned = lifetime_points_earned + $1,
-            last_earn_at = NOW(),
-            total_transactions = total_transactions + 1,
-            updated_at = NOW()
-          WHERE organization_id = $2 AND customer_id = $3 AND vendor_id = $4
-        `, [points, organizationId, customerId, vendorId || null]);
-      } else if (transactionType === 'redeem') {
-        await client.query(`
-          UPDATE app.loyalty_balances
-          SET 
-            current_points = current_points + $1,
-            lifetime_points_redeemed = lifetime_points_redeemed + ABS($1),
-            last_redeem_at = NOW(),
-            total_transactions = total_transactions + 1,
-            updated_at = NOW()
-          WHERE organization_id = $2 AND customer_id = $3 AND vendor_id = $4
-        `, [points, organizationId, customerId, vendorId || null]); // points will be negative for redeem
-      }
-    } finally {
-      client.release();
-    }
-  }
-
-  /**
-   * Get customer balance
-   */
-  static async getBalance(
-    customerId: string,
-    organizationId: string,
-    vendorId?: string
-  ): Promise<any> {
-    const query = `
-      SELECT *
-      FROM app.loyalty_balances
-      WHERE organization_id = $1 AND customer_id = $2 AND vendor_id = $3
-    `;
-
-    const result = await pool.query(query, [organizationId, customerId, vendorId || null]);
-    return result.rows[0] || null;
-  }
-
-  /**
-   * Get customer balance by mobile
-   */
-  static async getBalanceByMobile(
-    mobile: string,
-    organizationId: string,
-    vendorId?: string
-  ): Promise<any> {
-    const e164Mobile = normalizeToE164(mobile);
-    if (!e164Mobile) {
-      throw new Error('Invalid mobile number format');
-    }
-
-    const query = `
-      SELECT lb.*, c.firstname, c.lastname, c.email
-      FROM app.loyalty_balances lb
-      JOIN app.customers c ON lb.customer_id = c.id
-      WHERE lb.organization_id = $1 
-      AND lb.customer_mobile = $2 
-      AND lb.vendor_id = $3
-    `;
-
-    const result = await pool.query(query, [organizationId, e164Mobile, vendorId || null]);
-    return result.rows[0] || null;
-  }
-
-  /**
-   * Get loyalty ledger for customer
-   */
-  static async getLedger(
-    customerId: string,
-    organizationId: string,
-    options?: {
-      vendorId?: string;
-      from?: Date;
-      to?: Date;
-      limit?: number;
-      offset?: number;
-    }
-  ): Promise<any[]> {
-    let query = `
-      SELECT *
-      FROM app.loyalty_ledger
-      WHERE organization_id = $1 AND customer_id = $2
-    `;
-
-    const values: any[] = [organizationId, customerId];
-    let paramIndex = 3;
-
-    if (options?.vendorId) {
-      query += ` AND vendor_id = $${paramIndex}`;
-      values.push(options.vendorId);
-      paramIndex++;
-    }
-
-    if (options?.from) {
-      query += ` AND transaction_date >= $${paramIndex}`;
-      values.push(options.from);
-      paramIndex++;
-    }
-
-    if (options?.to) {
-      query += ` AND transaction_date <= $${paramIndex}`;
-      values.push(options.to);
-      paramIndex++;
-    }
-
-    query += ` ORDER BY transaction_date DESC`;
-
-    if (options?.limit) {
-      query += ` LIMIT $${paramIndex}`;
-      values.push(options.limit);
-      paramIndex++;
-    }
-
-    if (options?.offset) {
-      query += ` OFFSET $${paramIndex}`;
-      values.push(options.offset);
-    }
-
-    const result = await pool.query(query, values);
-    return result.rows;
-  }
-
-  /**
-   * Create or update loyalty rule (Admin)
-   */
-  static async createOrUpdateRule(rule: LoyaltyRule): Promise<any> {
-    const client = await pool.connect();
-    
-    try {
-      await client.query('BEGIN');
-
-      // Deactivate old rules for this vendor/organization
-      await client.query(`
-        UPDATE app.loyalty_rules
-        SET is_active = FALSE, active_until = NOW()
-        WHERE organization_id = $1 
-        AND (vendor_id = $2 OR (vendor_id IS NULL AND $2 IS NULL))
-        AND is_active = TRUE
-      `, [rule.organizationId, rule.vendorId || null]);
-
-      // Get next version number
-      const versionResult = await client.query(`
-        SELECT COALESCE(MAX(version), 0) + 1 as next_version
-        FROM app.loyalty_rules
-        WHERE organization_id = $1 AND (vendor_id = $2 OR (vendor_id IS NULL AND $2 IS NULL))
-      `, [rule.organizationId, rule.vendorId || null]);
-
-      const version = versionResult.rows[0].next_version;
-
-      // Create new rule
-      const insertQuery = `
-        INSERT INTO app.loyalty_rules (
-          organization_id, vendor_id, rule_type, ratio_spend, ratio_points,
-          currency, active_from, version, description, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      const query = `
+        INSERT INTO app.loyalty_programs (
+          organization_id,
+          program_name,
+          program_description,
+          points_per_dollar,
+          dollar_per_point,
+          min_purchase_amount,
+          max_points_per_transaction,
+          min_points_to_redeem,
+          points_expire_days,
+          auto_expire_enabled,
+          enable_tiers,
+          tier_calculation_method
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+        )
         RETURNING *
       `;
-
-      const result = await client.query(insertQuery, [
-        rule.organizationId,
-        rule.vendorId || null,
-        rule.ruleType || 'spend_to_points',
-        rule.ratioSpend,
-        rule.ratioPoints,
-        rule.currency || 'USD',
-        rule.activeFrom || new Date(),
-        version,
-        rule.description || `$${rule.ratioSpend} = ${rule.ratioPoints} points`,
-        rule.createdBy || null
-      ]);
-
-      await client.query('COMMIT');
+      
+      const values = [
+        organizationId,
+        'Biz365 Loyalty Program',
+        'Default loyalty program for Biz365 customers',
+        this.DEFAULT_POINTS_PER_DOLLAR,
+        this.DEFAULT_DOLLAR_PER_POINT,
+        this.DEFAULT_MIN_PURCHASE,
+        this.DEFAULT_MAX_POINTS_PER_TRANSACTION,
+        100, // Min points to redeem
+        365, // Points expire after 1 year
+        true, // Auto expire enabled
+        true, // Enable tiers
+        'points' // Tier calculation method
+      ];
+      
+      const result = await pool.query(query, values);
+      
+      // Create default tiers
+      await this.createDefaultTiers(result.rows[0].id);
+      
       return result.rows[0];
     } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
+      console.error('Error creating default loyalty program:', error);
+      throw new Error('Failed to create loyalty program');
     }
   }
 
   /**
-   * Process refund - revoke points proportionally
+   * Create default loyalty tiers
    */
-  static async processRefund(
-    organizationId: string,
-    originalReceiptId: string,
-    refundAmount: number,
-    refundReceiptId: string
-  ): Promise<any> {
-    const client = await pool.connect();
-    
+  private static async createDefaultTiers(loyaltyProgramId: string): Promise<void> {
     try {
-      await client.query('BEGIN');
-
-      // Find original transaction
-      const originalTx = await client.query(`
-        SELECT * FROM app.loyalty_ledger
-        WHERE organization_id = $1 AND receipt_id = $2 AND transaction_type = 'earn'
-      `, [organizationId, originalReceiptId]);
-
-      if (originalTx.rows.length === 0) {
-        throw new Error('Original transaction not found');
-      }
-
-      const original = originalTx.rows[0];
+      const tiers = [
+        { name: 'Bronze', level: 1, color: '#CD7F32', minPoints: 0, multiplier: 1.0, benefits: ['Welcome bonus', 'Basic rewards'] },
+        { name: 'Silver', level: 2, color: '#C0C0C0', minPoints: 1000, multiplier: 1.2, benefits: ['20% bonus points', 'Priority support'] },
+        { name: 'Gold', level: 3, color: '#FFD700', minPoints: 5000, multiplier: 1.5, benefits: ['50% bonus points', 'Exclusive offers', 'Free shipping'] },
+        { name: 'VIP', level: 4, color: '#8B4513', minPoints: 15000, multiplier: 2.0, benefits: ['100% bonus points', 'Personal manager', 'Early access', 'Special events'] }
+      ];
       
-      // Calculate points to revoke (proportional to refund amount)
-      const pointsToRevoke = (refundAmount / original.amount) * original.points;
+      for (const tier of tiers) {
+        await pool.query(`
+          INSERT INTO app.loyalty_tiers (
+            loyalty_program_id, tier_name, tier_level, tier_color,
+            min_points, bonus_multiplier, special_benefits
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `, [
+          loyaltyProgramId,
+          tier.name,
+          tier.level,
+          tier.color,
+          tier.minPoints,
+          tier.multiplier,
+          tier.benefits
+        ]);
+      }
+    } catch (error) {
+      console.error('Error creating default tiers:', error);
+      throw new Error('Failed to create loyalty tiers');
+    }
+  }
 
-      // Create refund ledger entry
-      const refundEntry: LedgerEntry = {
+  /**
+   * Get or create customer loyalty balance
+   */
+  static async getCustomerLoyaltyBalance(
+    organizationId: string, 
+    customerId: string, 
+    customerMobile: string
+  ): Promise<CustomerLoyaltyBalance> {
+    try {
+      // First try to find existing balance
+      const query = `
+        SELECT * FROM app.customer_loyalty_balances
+        WHERE organization_id = $1 AND customer_mobile = $2
+        LIMIT 1
+      `;
+      
+      const result = await pool.query(query, [organizationId, customerMobile]);
+      
+      if (result.rows.length > 0) {
+        return result.rows[0];
+      }
+      
+      // Create new loyalty balance
+      const loyaltyProgram = await this.getLoyaltyProgram(organizationId);
+      
+      const insertQuery = `
+        INSERT INTO app.customer_loyalty_balances (
+          organization_id,
+          customer_id,
+          loyalty_program_id,
+          customer_mobile,
+          current_points,
+          lifetime_points_earned,
+          lifetime_points_redeemed,
+          pending_points,
+          expired_points,
+          lifetime_spend_usd,
+          last_purchase_amount_usd,
+          average_purchase_usd,
+          total_transactions,
+          is_active,
+          is_blocked
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+        )
+        RETURNING *
+      `;
+      
+      const values = [
         organizationId,
-        vendorId: original.vendor_id,
-        customerId: original.customer_id,
-        customerMobile: original.customer_mobile,
-        transactionType: 'refund',
-        points: -pointsToRevoke,
-        source: 'pos',
-        receiptId: refundReceiptId,
-        amount: refundAmount,
-        currency: original.currency,
-        relatedTransactionId: original.id,
-        notes: `Refund for receipt ${originalReceiptId}`
-      };
+        customerId,
+        loyaltyProgram.id,
+        customerMobile,
+        0, // current_points
+        0, // lifetime_points_earned
+        0, // lifetime_points_redeemed
+        0, // pending_points
+        0, // expired_points
+        0, // lifetime_spend_usd
+        0, // last_purchase_amount_usd
+        0, // average_purchase_usd
+        0, // total_transactions
+        true, // is_active
+        false // is_blocked
+      ];
+      
+      const insertResult = await pool.query(insertQuery, values);
+      return insertResult.rows[0];
+    } catch (error) {
+      console.error('Error getting customer loyalty balance:', error);
+      throw new Error('Failed to get customer loyalty balance');
+    }
+  }
 
-      const ledgerResult = await this.createLedgerEntry(refundEntry);
-
-      // Update balance
-      await this.updateBalance(
-        original.customer_id,
-        organizationId,
-        original.vendor_id,
-        original.customer_mobile,
-        -pointsToRevoke,
-        'redeem'
-      );
-
-      await client.query('COMMIT');
-
+  /**
+   * Calculate loyalty points for a purchase
+   */
+  static async calculateLoyaltyPoints(
+    organizationId: string,
+    customerId: string,
+    customerMobile: string,
+    purchaseAmountUsd: number,
+    transactionSource: string = 'pos_purchase',
+    referenceId?: string,
+    referenceType?: string
+  ): Promise<LoyaltyCalculationResult> {
+    try {
+      const loyaltyProgram = await this.getLoyaltyProgram(organizationId);
+      const loyaltyBalance = await this.getCustomerLoyaltyBalance(organizationId, customerId, customerMobile);
+      
+      // Check minimum purchase amount
+      if (purchaseAmountUsd < loyaltyProgram.minPurchaseAmount) {
+        return {
+          basePoints: 0,
+          bonusPoints: 0,
+          totalPoints: 0,
+          multiplier: 1.0,
+          appliedRules: [],
+          tierBonus: 0
+        };
+      }
+      
+      // Calculate base points
+      let basePoints = Math.floor(purchaseAmountUsd * loyaltyProgram.pointsPerDollar);
+      
+      // Apply maximum points per transaction limit
+      if (basePoints > loyaltyProgram.maxPointsPerTransaction) {
+        basePoints = loyaltyProgram.maxPointsPerTransaction;
+      }
+      
+      // Get applicable rules
+      const rules = await this.getApplicableRules(organizationId, loyaltyProgram.id, purchaseAmountUsd);
+      
+      // Calculate bonus points from rules
+      let bonusPoints = 0;
+      const appliedRules: string[] = [];
+      
+      for (const rule of rules) {
+        if (rule.bonusPoints > 0) {
+          bonusPoints += rule.bonusPoints;
+          appliedRules.push(rule.ruleName);
+        }
+        
+        if (rule.pointsMultiplier > 1.0) {
+          basePoints = Math.floor(basePoints * rule.pointsMultiplier);
+          appliedRules.push(`${rule.ruleName} (${rule.pointsMultiplier}x multiplier)`);
+        }
+      }
+      
+      // Get tier bonus
+      const tierBonus = await this.calculateTierBonus(loyaltyBalance, basePoints);
+      
+      const totalPoints = basePoints + bonusPoints + tierBonus;
+      
       return {
-        success: true,
-        message: 'Points revoked for refund',
-        ledgerEntryId: ledgerResult.id,
-        pointsRevoked: pointsToRevoke
+        basePoints,
+        bonusPoints,
+        totalPoints,
+        multiplier: loyaltyProgram.pointsPerDollar,
+        appliedRules,
+        tierBonus
       };
     } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
+      console.error('Error calculating loyalty points:', error);
+      throw new Error('Failed to calculate loyalty points');
     }
   }
 
   /**
-   * Get loyalty analytics for organization/vendor
+   * Award loyalty points to customer
    */
-  static async getAnalytics(
+  static async awardLoyaltyPoints(
     organizationId: string,
-    vendorId?: string,
-    from?: Date,
-    to?: Date
-  ): Promise<any> {
-    let query = `
-      SELECT 
-        COUNT(DISTINCT customer_id) as unique_customers,
-        COUNT(*) as total_transactions,
-        SUM(CASE WHEN transaction_type = 'earn' THEN points ELSE 0 END) as total_points_issued,
-        SUM(CASE WHEN transaction_type = 'redeem' THEN ABS(points) ELSE 0 END) as total_points_redeemed,
-        SUM(CASE WHEN transaction_type = 'earn' THEN amount ELSE 0 END) as total_spend,
-        AVG(CASE WHEN transaction_type = 'earn' THEN points ELSE NULL END) as avg_points_per_transaction,
-        AVG(CASE WHEN transaction_type = 'earn' THEN amount ELSE NULL END) as avg_transaction_amount
-      FROM app.loyalty_ledger
-      WHERE organization_id = $1
-    `;
-
-    const values: any[] = [organizationId];
-    let paramIndex = 2;
-
-    if (vendorId) {
-      query += ` AND vendor_id = $${paramIndex}`;
-      values.push(vendorId);
-      paramIndex++;
+    customerId: string,
+    customerMobile: string,
+    purchaseAmountUsd: number,
+    transactionSource: string = 'pos_purchase',
+    referenceId?: string,
+    referenceType?: string,
+    description?: string
+  ): Promise<LoyaltyTransaction> {
+    try {
+      const calculation = await this.calculateLoyaltyPoints(
+        organizationId,
+        customerId,
+        customerMobile,
+        purchaseAmountUsd,
+        transactionSource,
+        referenceId,
+        referenceType
+      );
+      
+      if (calculation.totalPoints === 0) {
+        throw new Error('No points to award for this transaction');
+      }
+      
+      const loyaltyBalance = await this.getCustomerLoyaltyBalance(organizationId, customerId, customerMobile);
+      const loyaltyProgram = await this.getLoyaltyProgram(organizationId);
+      
+      // Calculate expiration date
+      const expiresAt = loyaltyProgram.autoExpireEnabled 
+        ? new Date(Date.now() + (loyaltyProgram.pointsExpireDays * 24 * 60 * 60 * 1000))
+        : null;
+      
+      // Create loyalty transaction
+      const transactionQuery = `
+        INSERT INTO app.loyalty_transactions (
+          organization_id,
+          customer_id,
+          loyalty_balance_id,
+          transaction_type,
+          transaction_source,
+          points_amount,
+          points_before,
+          points_after,
+          purchase_amount_usd,
+          conversion_rate,
+          reference_id,
+          reference_type,
+          description,
+          expires_at,
+          status
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+        )
+        RETURNING *
+      `;
+      
+      const values = [
+        organizationId,
+        customerId,
+        loyaltyBalance.id,
+        'earn',
+        transactionSource,
+        calculation.totalPoints,
+        loyaltyBalance.currentPoints,
+        loyaltyBalance.currentPoints + calculation.totalPoints,
+        purchaseAmountUsd,
+        loyaltyProgram.pointsPerDollar,
+        referenceId || null,
+        referenceType || null,
+        description || `Earned ${calculation.totalPoints} points for $${purchaseAmountUsd} purchase`,
+        expiresAt,
+        'completed'
+      ];
+      
+      const transactionResult = await pool.query(transactionQuery, values);
+      
+      // Update loyalty balance
+      await pool.query(`
+        UPDATE app.customer_loyalty_balances
+        SET 
+          current_points = current_points + $1,
+          lifetime_points_earned = lifetime_points_earned + $1,
+          lifetime_spend_usd = lifetime_spend_usd + $2,
+          last_purchase_amount_usd = $2,
+          total_transactions = total_transactions + 1,
+          average_purchase_usd = (lifetime_spend_usd + $2) / (total_transactions + 1),
+          updated_at = NOW()
+        WHERE id = $3
+      `, [calculation.totalPoints, purchaseAmountUsd, loyaltyBalance.id]);
+      
+      // Update tier if needed
+      await this.updateCustomerTier(organizationId, customerId, customerMobile);
+      
+      return transactionResult.rows[0];
+    } catch (error) {
+      console.error('Error awarding loyalty points:', error);
+      throw new Error('Failed to award loyalty points');
     }
-
-    if (from) {
-      query += ` AND transaction_date >= $${paramIndex}`;
-      values.push(from);
-      paramIndex++;
-    }
-
-    if (to) {
-      query += ` AND transaction_date <= $${paramIndex}`;
-      values.push(to);
-    }
-
-    const result = await pool.query(query, values);
-    return result.rows[0];
   }
 
   /**
-   * Get top customers by points
+   * Get applicable loyalty rules
    */
-  static async getTopCustomers(
+  private static async getApplicableRules(
     organizationId: string,
-    vendorId?: string,
-    limit: number = 10
-  ): Promise<any[]> {
-    const query = `
-      SELECT 
-        lb.*,
-        c.firstname,
-        c.lastname,
-        c.email,
-        c.customer_tier
-      FROM app.loyalty_balances lb
-      JOIN app.customers c ON lb.customer_id = c.id
-      WHERE lb.organization_id = $1
-      AND (lb.vendor_id = $2 OR $2 IS NULL)
-      ORDER BY lb.lifetime_points_earned DESC
-      LIMIT $3
-    `;
+    loyaltyProgramId: string,
+    purchaseAmountUsd: number
+  ): Promise<LoyaltyRule[]> {
+    try {
+      const query = `
+        SELECT * FROM app.loyalty_rules
+        WHERE organization_id = $1 
+        AND loyalty_program_id = $2
+        AND is_active = true
+        AND min_purchase_amount <= $3
+        AND (valid_until IS NULL OR valid_until > NOW())
+        AND (max_uses_total = 0 OR current_uses < max_uses_total)
+        ORDER BY min_purchase_amount DESC, bonus_points DESC
+      `;
+      
+      const result = await pool.query(query, [organizationId, loyaltyProgramId, purchaseAmountUsd]);
+      return result.rows;
+    } catch (error) {
+      console.error('Error getting applicable rules:', error);
+      return [];
+    }
+  }
 
-    const result = await pool.query(query, [organizationId, vendorId || null, limit]);
-    return result.rows;
+  /**
+   * Calculate tier bonus
+   */
+  private static async calculateTierBonus(
+    loyaltyBalance: CustomerLoyaltyBalance,
+    basePoints: number
+  ): Promise<number> {
+    try {
+      if (!loyaltyBalance.currentTierId) {
+        return 0;
+      }
+      
+      const tierQuery = `
+        SELECT bonus_multiplier FROM app.loyalty_tiers
+        WHERE id = $1
+      `;
+      
+      const tierResult = await pool.query(tierQuery, [loyaltyBalance.currentTierId]);
+      
+      if (tierResult.rows.length === 0) {
+        return 0;
+      }
+      
+      const multiplier = tierResult.rows[0].bonus_multiplier;
+      if (multiplier <= 1.0) {
+        return 0;
+      }
+      
+      return Math.floor(basePoints * (multiplier - 1.0));
+    } catch (error) {
+      console.error('Error calculating tier bonus:', error);
+      return 0;
+    }
+  }
+
+  /**
+   * Update customer tier based on points/spend
+   */
+  public static async updateCustomerTier(
+    organizationId: string,
+    customerId: string,
+    customerMobile: string
+  ): Promise<void> {
+    try {
+      const loyaltyBalance = await this.getCustomerLoyaltyBalance(organizationId, customerId, customerMobile);
+      const loyaltyProgram = await this.getLoyaltyProgram(organizationId);
+      
+      if (!loyaltyProgram.enableTiers) {
+        return;
+      }
+      
+      // Get all tiers ordered by level
+      const tiersQuery = `
+        SELECT * FROM app.loyalty_tiers
+        WHERE loyalty_program_id = $1
+        ORDER BY tier_level ASC
+      `;
+      
+      const tiersResult = await pool.query(tiersQuery, [loyaltyProgram.id]);
+      const tiers = tiersResult.rows;
+      
+      // Find the highest tier the customer qualifies for
+      let newTierId = null;
+      let nextTierPointsNeeded = 0;
+      
+      for (let i = tiers.length - 1; i >= 0; i--) {
+        const tier = tiers[i];
+        
+        let qualifies = false;
+        
+        switch (loyaltyProgram.tierCalculationMethod) {
+          case 'points':
+            qualifies = loyaltyBalance.lifetimePointsEarned >= tier.minPoints;
+            break;
+          case 'spend':
+            qualifies = loyaltyBalance.lifetimeSpendUsd >= tier.minSpend;
+            break;
+          case 'frequency':
+            qualifies = loyaltyBalance.totalTransactions >= tier.minTransactions;
+            break;
+        }
+        
+        if (qualifies) {
+          newTierId = tier.id;
+          break;
+        }
+      }
+      
+      // Calculate next tier points needed
+      if (newTierId && tiers.length > 0) {
+        const currentTierIndex = tiers.findIndex(t => t.id === newTierId);
+        if (currentTierIndex < tiers.length - 1) {
+          const nextTier = tiers[currentTierIndex + 1];
+          switch (loyaltyProgram.tierCalculationMethod) {
+            case 'points':
+              nextTierPointsNeeded = nextTier.minPoints - loyaltyBalance.lifetimePointsEarned;
+              break;
+            case 'spend':
+              nextTierPointsNeeded = Math.ceil((nextTier.minSpend - loyaltyBalance.lifetimeSpendUsd) * loyaltyProgram.pointsPerDollar);
+              break;
+            case 'frequency':
+              nextTierPointsNeeded = Math.ceil((nextTier.minTransactions - loyaltyBalance.totalTransactions) * loyaltyProgram.pointsPerDollar);
+              break;
+          }
+        }
+      }
+      
+      // Update tier if changed
+      if (newTierId !== loyaltyBalance.currentTierId) {
+        await pool.query(`
+          UPDATE app.customer_loyalty_balances
+          SET 
+            current_tier_id = $1,
+            tier_qualified_at = NOW(),
+            next_tier_points_needed = $2,
+            updated_at = NOW()
+          WHERE id = $3
+        `, [newTierId, nextTierPointsNeeded, loyaltyBalance.id]);
+      } else {
+        await pool.query(`
+          UPDATE app.customer_loyalty_balances
+          SET 
+            next_tier_points_needed = $1,
+            updated_at = NOW()
+          WHERE id = $2
+        `, [nextTierPointsNeeded, loyaltyBalance.id]);
+      }
+    } catch (error) {
+      console.error('Error updating customer tier:', error);
+    }
+  }
+
+  /**
+   * Search customers by mobile number
+   */
+  static async searchCustomersByMobile(
+    organizationId: string,
+    mobileNumber: string
+  ): Promise<CustomerLoyaltyBalance[]> {
+    try {
+      // Format mobile number to US format
+      const formattedMobile = this.formatUSPhone(mobileNumber);
+      
+      const query = `
+        SELECT 
+          clb.*,
+          c.firstname,
+          c.lastname,
+          c.email,
+          lt.tier_name,
+          lt.tier_color,
+          lt.bonus_multiplier
+        FROM app.customer_loyalty_balances clb
+        JOIN app.customers c ON clb.customer_id = c.id
+        LEFT JOIN app.loyalty_tiers lt ON clb.current_tier_id = lt.id
+        WHERE clb.organization_id = $1 
+        AND clb.customer_mobile = $2
+        AND clb.is_active = true
+        ORDER BY clb.updated_at DESC
+      `;
+      
+      const result = await pool.query(query, [organizationId, formattedMobile]);
+      return result.rows;
+    } catch (error) {
+      console.error('Error searching customers by mobile:', error);
+      throw new Error('Failed to search customers by mobile');
+    }
+  }
+
+  /**
+   * Get customer loyalty history
+   */
+  static async getCustomerLoyaltyHistory(
+    organizationId: string,
+    customerMobile: string,
+    limit: number = 50,
+    offset: number = 0
+  ): Promise<LoyaltyTransaction[]> {
+    try {
+      const query = `
+        SELECT 
+          lt.*,
+          c.firstname,
+          c.lastname
+        FROM app.loyalty_transactions lt
+        JOIN app.customer_loyalty_balances clb ON lt.loyalty_balance_id = clb.id
+        JOIN app.customers c ON lt.customer_id = c.id
+        WHERE clb.organization_id = $1 
+        AND clb.customer_mobile = $2
+        ORDER BY lt.transaction_date DESC
+        LIMIT $3 OFFSET $4
+      `;
+      
+      const result = await pool.query(query, [organizationId, customerMobile, limit, offset]);
+      return result.rows;
+    } catch (error) {
+      console.error('Error getting customer loyalty history:', error);
+      throw new Error('Failed to get customer loyalty history');
+    }
+  }
+
+  /**
+   * Format phone number to US format
+   */
+  private static formatUSPhone(phone: string): string {
+    // Remove all non-digit characters
+    const digits = phone.replace(/\D/g, '');
+    
+    // If it starts with 1, keep it
+    if (digits.startsWith('1') && digits.length === 11) {
+      return `+${digits}`;
+    }
+    
+    // If it's 10 digits, add +1
+    if (digits.length === 10) {
+      return `+1${digits}`;
+    }
+    
+    // If it's already formatted, return as is
+    if (phone.startsWith('+1')) {
+      return phone;
+    }
+    
+    // Default: assume it needs +1 prefix
+    return `+1${digits}`;
+  }
+
+  /**
+   * Get loyalty statistics for organization
+   */
+  static async getLoyaltyStatistics(organizationId: string): Promise<any> {
+    try {
+      const query = `
+        SELECT 
+          COUNT(DISTINCT clb.customer_id) as total_customers,
+          COUNT(DISTINCT CASE WHEN clb.current_points > 0 THEN clb.customer_id END) as active_customers,
+          SUM(clb.current_points) as total_points_outstanding,
+          SUM(clb.lifetime_points_earned) as total_points_earned,
+          SUM(clb.lifetime_points_redeemed) as total_points_redeemed,
+          SUM(clb.lifetime_spend_usd) as total_spend_usd,
+          AVG(clb.lifetime_spend_usd) as avg_spend_per_customer,
+          COUNT(DISTINCT CASE WHEN clb.current_tier_id IS NOT NULL THEN clb.customer_id END) as tiered_customers
+        FROM app.customer_loyalty_balances clb
+        WHERE clb.organization_id = $1
+        AND clb.is_active = true
+      `;
+      
+      const result = await pool.query(query, [organizationId]);
+      return result.rows[0];
+    } catch (error) {
+      console.error('Error getting loyalty statistics:', error);
+      throw new Error('Failed to get loyalty statistics');
+    }
   }
 }
 
