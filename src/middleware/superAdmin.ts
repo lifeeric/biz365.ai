@@ -5,16 +5,10 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
+import { JWTPayload } from '../lib/jwt';
 
 export interface SuperAdminRequest extends Request {
-  user?: {
-    userId: string;
-    email: string;
-    role: string;
-    orgId?: string;
-    firstName?: string;
-    lastName?: string;
-  };
+  user?: JWTPayload;
 }
 
 /**
