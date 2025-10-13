@@ -215,13 +215,14 @@ export const runtimeEnv = {
       errors.push('GOOGLE_CLIENT_SECRET is required in production');
     }
     
-    // Stripe validation
-    if (isProd && !stripeSecretKey) {
-      errors.push('STRIPE_SECRET_KEY is required in production');
+    // Stripe validation (only if enabled)
+    const stripeEnabled = getBoolean(process.env.STRIPE_ENABLED, false);
+    if (isProd && stripeEnabled && !stripeSecretKey) {
+      errors.push('STRIPE_SECRET_KEY is required in production when Stripe is enabled');
     }
     
-    if (isProd && !stripePublishableKey) {
-      errors.push('STRIPE_PUBLISHABLE_KEY is required in production');
+    if (isProd && stripeEnabled && !stripePublishableKey) {
+      errors.push('STRIPE_PUBLISHABLE_KEY is required in production when Stripe is enabled');
     }
     
     if (errors.length > 0) {

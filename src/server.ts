@@ -49,7 +49,7 @@ import { router as oauth } from './web/oauth';
 import { router as redirect } from './web/redirect';
 import { oauthHealth } from './routes/oauthHealth';
 import refreshTokenRoutes from './routes/refreshToken';
-import { smartRedisService } from './services/smart-redis';
+// import { smartRedisService } from './services/smart-redis'; // DISABLED: Redis client causing WRONGPASS errors
 import { rateLimiter } from './middleware/rateLimiter';
 import membershipRoutes from './routes/membership';
 import whatsappChatRoutes from './routes/whatsappChat';
@@ -318,7 +318,7 @@ app.use(rateLimiter);
 app.get('/health', async (_req, res) => {
   try { 
     await pingDb(); 
-    const redisHealth = await smartRedisService.healthCheck();
+    // const redisHealth = await smartRedisService.healthCheck(); // DISABLED: Redis client causing WRONGPASS errors
     res.json({ 
       ok: true, 
       version: 'p4-session-cookie-fix', 
@@ -416,7 +416,7 @@ app.use('/', redirect); // /r/:uid lives here
 app.all('*', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Initialize Redis connection
-smartRedisService.initialize().catch(console.error);
+// smartRedisService.initialize().catch(console.error); // DISABLED: Redis client causing WRONGPASS errors
 
 // Test database connection on startup
 async function testDatabaseConnection() {
@@ -482,6 +482,6 @@ startServer().then(async () => {
 // Graceful shutdown
 process.on('SIGTERM', async () => { 
   await pool.end(); 
-  await smartRedisService.disconnect();
+  // await smartRedisService.disconnect(); // DISABLED: Redis client causing WRONGPASS errors
   process.exit(0); 
 });
