@@ -1,9 +1,11 @@
 {
   "name": "biz365-backend",
   "scripts": {
-    "dev": "tsx src/server.ts",
+    "dev": "tsx src/jwtServer.ts",
+    "dev:redis": "tsx src/server.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/server.js",
+    "start": "node dist/jwtServer.js",
+    "start:redis": "node dist/server.js",
     "migrate": "tsx scripts/migrate.ts",
     "seed:minimal": "tsx scripts/seed-minimal.ts",
     "seed:nfc": "tsx scripts/seed_nfc_bstack.ts",

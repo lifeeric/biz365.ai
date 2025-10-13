@@ -193,12 +193,12 @@ export const runtimeEnv = {
   openRouterApiKey,
   
   // Stripe Payment Gateway
-  stripePublishableKey,
-  stripeSecretKey,
-  stripeWebhookSecret,
-  stripeApiVersion,
-  stripeSuccessRedirectUrl,
-  stripeCancelRedirectUrl,
+  // stripePublishableKey,
+  // stripeSecretKey,
+  // stripeWebhookSecret,
+  // stripeApiVersion,
+  // stripeSuccessRedirectUrl,
+  // stripeCancelRedirectUrl,
   
   // Server
   trustProxy,
