@@ -15,8 +15,10 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOST=0.0.0.0
-      - DATABASE_URL=${DATABASE_URL}         # already set in Coolify env
+      - DATABASE_URL=${DATABASE_URL}
+               # already set in Coolify env
       - REDIS_URL=${REDIS_URL}         # Use Coolify's Redis service URL
+      - REDIS_PASSWORD=${REDIS_PASSWORD}     # Redis password for authentication
       # JWT Configuration (Production Values)
       - JWT_SECRET=315d9888830a05e474b5fc657b0c96cb5b7e8130f84dbf5c4ab550a938ac1e8af7be0f301f82a07ac720420875b7b979e8e0d62
       - JWT_COOKIE_NAME=bz_sess
@@ -45,7 +47,7 @@ services:
       # OAuth Configuration
       - GOOGLE_CLIENT_ID=374961888502-2i7mf6d5mccqihm6aismh1t3mn7b0uno.apps.googleusercontent.com
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-      - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai
+      - OAUTH_SUCCESS_REDIRECT=https://app.biz365.ai/auth/oauth/callback
       - OAUTH_ERROR_REDIRECT=https://app.biz365.ai/auth/error
       - OAUTH_ONBOARDING_REDIRECT=https://app.biz365.ai/onboarding/step1
       - GOOGLE_ALLOWED_REDIRECTS=https://api.biz365.ai/oauth/google/callback

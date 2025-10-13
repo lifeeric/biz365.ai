@@ -122,10 +122,10 @@ app.use(session({
   saveUninitialized: false, // Only save sessions that are actually used
   rolling: true, // Reset expiration on activity
   cookie: {
-    secure: env.nodeEnv === 'production',
+    secure: true, // Always secure for OAuth flows
     httpOnly: true,
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days (increased from 24 hours)
-    sameSite: env.nodeEnv === 'production' ? 'none' : 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    sameSite: 'none', // Required for cross-domain OAuth
     domain: env.cookieDomain,
     path: '/'
   },

@@ -14,7 +14,7 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - DATABASE_URL=postgresql://biz365_user:asdfghjkl@89.117.75.191:5432/postgres
-      - REDIS_URL=redis://default:mdUSNjZ09ZoqE4axT0PgRV4GBKMRMMwEjN843HeFBocHy52znPGa0h4muaoKbA9G@redis-database-rckcckgscc8ws0004ksk4wcw:6379/0
+      - REDIS_URL=redis://default:mdUSNjZ09ZoqE4axT0PgRV4GBKMRMMwEjN843HeFBocHy52znPGa0h4muaoKbA9G@rckcckgscc8ws00o4ksk4wcw:6379/0
       # JWT Configuration (Production Values)
       - JWT_SECRET=315d9888830a05e474b5fc657b0c96cb5b7e8130f84dbf5c4ab550a938ac1e8af7be0f301f82a07ac720420875b7b979e8e0d62
       - JWT_COOKIE_NAME=bz_sess
