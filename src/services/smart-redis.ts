@@ -123,5 +123,7 @@ class SmartRedisService {
 }
 
 // Create singleton instance
-export const smartRedisService = new SmartRedisService();
+// DISABLED: Service instance causing WRONGPASS errors
+// export const smartRedisService = new SmartRedisService();
+export const smartRedisService = null as any;
 export default smartRedisService;

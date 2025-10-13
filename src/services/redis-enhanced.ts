@@ -476,5 +476,7 @@ class EnhancedRedisService {
 }
 
 // Create singleton instance
-export const enhancedRedisService = new EnhancedRedisService();
+// DISABLED: Service instance causing WRONGPASS errors
+// export const enhancedRedisService = new EnhancedRedisService();
+export const enhancedRedisService = null as any;
 export default enhancedRedisService;
