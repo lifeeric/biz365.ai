@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { Pool } from 'pg';
-import { authenticateJWT } from '../middleware/auth';
+import { authenticateToken } from '../middleware/auth';
 import multer from 'multer';
 import csvParser from 'csv-parser';
 import { Readable } from 'stream';
@@ -89,7 +89,7 @@ function validateCustomerData(data: any): { valid: boolean; errors: string[] } {
  * GET /api/customers
  * Get all customers for the organization with filtering and sorting
  */
-router.get('/', authenticateJWT, async (req: Request, res: Response) => {
+router.get('/', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { organizationId, userId } = (req as any).user;
     const {
@@ -224,7 +224,7 @@ router.get('/', authenticateJWT, async (req: Request, res: Response) => {
  * POST /api/customers
  * Create a single customer manually
  */
-router.post('/', authenticateJWT, async (req: Request, res: Response) => {
+router.post('/', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { organizationId, userId } = (req as any).user;
     const customerData = req.body;
@@ -321,7 +321,7 @@ router.post('/', authenticateJWT, async (req: Request, res: Response) => {
  * POST /api/customers/upload-csv
  * Bulk upload customers from CSV file
  */
-router.post('/upload-csv', authenticateJWT, upload.single('file'), async (req: Request, res: Response) => {
+router.post('/upload-csv', authenticateToken, upload.single('file'), async (req: Request, res: Response) => {
   try {
     const { organizationId, userId } = (req as any).user;
     
@@ -447,7 +447,7 @@ router.post('/upload-csv', authenticateJWT, upload.single('file'), async (req: R
  * GET /api/customers/:id
  * Get a single customer by ID
  */
-router.get('/:id', authenticateJWT, async (req: Request, res: Response) => {
+router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { organizationId } = (req as any).user;
     const { id } = req.params;
@@ -490,7 +490,7 @@ router.get('/:id', authenticateJWT, async (req: Request, res: Response) => {
  * PUT /api/customers/:id
  * Update a customer
  */
-router.put('/:id', authenticateJWT, async (req: Request, res: Response) => {
+router.put('/:id', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { organizationId } = (req as any).user;
     const { id } = req.params;
@@ -561,7 +561,7 @@ router.put('/:id', authenticateJWT, async (req: Request, res: Response) => {
  * DELETE /api/customers/:id
  * Delete a customer
  */
-router.delete('/:id', authenticateJWT, async (req: Request, res: Response) => {
+router.delete('/:id', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { organizationId } = (req as any).user;
     const { id } = req.params;

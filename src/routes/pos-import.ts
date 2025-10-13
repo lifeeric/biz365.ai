@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { Pool } from 'pg';
-import { authenticateJWT } from '../middleware/auth';
+import { authenticateToken } from '../middleware/auth';
 
 const router = Router();
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -24,7 +24,7 @@ function formatUSPhone(phone: string): string {
  * POST /api/pos-import/customers
  * Import customers from POS system with transaction history
  */
-router.post('/customers', authenticateJWT, async (req: Request, res: Response) => {
+router.post('/customers', authenticateToken, async (req: Request, res: Response) => {
   const client = await pool.connect();
   
   try {
@@ -274,7 +274,7 @@ router.post('/customers', authenticateJWT, async (req: Request, res: Response) =
  * GET /api/pos-import/transactions/:customerId
  * Get transaction history for a specific customer
  */
-router.get('/transactions/:customerId', authenticateJWT, async (req: Request, res: Response) => {
+router.get('/transactions/:customerId', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { organizationId } = (req as any).user;
     const { customerId } = req.params;
@@ -328,7 +328,7 @@ router.get('/transactions/:customerId', authenticateJWT, async (req: Request, re
  * GET /api/pos-import/stats
  * Get POS import statistics
  */
-router.get('/stats', authenticateJWT, async (req: Request, res: Response) => {
+router.get('/stats', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { organizationId } = (req as any).user;
     

@@ -38,6 +38,7 @@ import customersRoutes from './routes/customers';
 import customerInsightsRoutes from './routes/customerInsights';
 import posImportRoutes from './routes/pos-import';
 import campaignRoutes from './routes/campaigns';
+import festivalCampaignRoutes from './routes/festivalCampaigns'; // NEW: Festival Integration
 import autoCampaignRoutes from './routes/autoCampaigns';
 import emailRoutes from './routes/email';
 import userRoutes from './routes/users';
@@ -324,7 +325,7 @@ app.get('/health', async (_req, res) => {
       version: 'p4-session-cookie-fix', 
       time: new Date().toISOString(),
       database: 'healthy',
-      redis: redisHealth
+      redis: 'disabled'
     }); 
   }
   catch (e) { res.status(500).json({ ok: false, error: String(e) }); }
@@ -392,6 +393,7 @@ app.use('/api/customers', customersRoutes); // Customer management
 app.use('/api/customer-insights', customerInsightsRoutes); // Customer insights and segmentation
 app.use('/api/pos-import', posImportRoutes); // POS customer and transaction import
 app.use('/api/campaigns', campaignRoutes); // Campaign management
+app.use('/api/festival-campaigns', festivalCampaignRoutes); // Festival integration and campaign scheduling // NEW
 app.use('/api/auto-campaigns', autoCampaignRoutes); // Auto campaign management
 app.use('/api/email', emailRoutes); // Email service management
 app.use('/api/users', userRoutes);
