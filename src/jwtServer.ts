@@ -8,6 +8,8 @@ import pinoHttp from 'pino-http';
 import { env } from './config/env';
 import { runtimeEnv } from './config/runtimeEnv';
 import { pingDb, pool } from './db/pg';
+import app from './app';
+import oauthGoogleRoutes from './routes/oauthGoogle';
 import authRoutes from './routes/auth';
 import profileRoutes from './routes/profile';
 import onboardingRoutes from './routes/onboarding';
@@ -42,13 +44,13 @@ import emailRoutes from './routes/email';
 import userRoutes from './routes/users';
 import qrCodeRoutes from './routes/qr-codes';
 import unsplashRoutes from './routes/unsplash';
+import BirthdayAnniversaryAutoCampaignService from './services/birthdayAnniversaryAutoCampaignService';
 import RealtimeLoyaltySyncService from './services/realtimeLoyaltySyncService';
 import { router as jwtOAuth } from './web/jwtOAuth'; // NEW: JWT-based OAuth
 import { router as redirect } from './web/redirect';
 import { initializeRedis, disconnectRedis } from './lib/redis';
 import JWTOAuthStateManager from './middleware/jwtOAuthStateManager';
 
-const app = express();
 const server = createServer(app);
 
 // Trust proxy for proper IP detection
@@ -117,6 +119,9 @@ app.get('/health', async (req, res) => {
     res.status(500).json({ ok: false, error: String(e) });
   }
 });
+
+// OAuth Routes
+app.use('/oauth', oauthGoogleRoutes);
 
 // API Routes
 app.use('/api/auth', authRoutes);
@@ -196,6 +201,10 @@ server.listen(PORT, async () => {
   
   // Start real-time loyalty sync service
   RealtimeLoyaltySyncService.start();
+  
+  // Start Birthday & Anniversary AutoCampaign Service
+  const birthdayAnniversaryService = BirthdayAnniversaryAutoCampaignService.getInstance();
+  birthdayAnniversaryService.start();
 });
 
 // Graceful shutdown
@@ -204,6 +213,10 @@ process.on('SIGTERM', async () => {
   
   // Stop loyalty sync service
   RealtimeLoyaltySyncService.stop();
+  
+  // Stop Birthday & Anniversary AutoCampaign Service
+  const birthdayAnniversaryService = BirthdayAnniversaryAutoCampaignService.getInstance();
+  birthdayAnniversaryService.stop();
   
   // Disconnect Redis
   await disconnectRedis();
@@ -219,6 +232,10 @@ process.on('SIGINT', async () => {
   
   // Stop loyalty sync service
   RealtimeLoyaltySyncService.stop();
+  
+  // Stop Birthday & Anniversary AutoCampaign Service
+  const birthdayAnniversaryService = BirthdayAnniversaryAutoCampaignService.getInstance();
+  birthdayAnniversaryService.stop();
   
   // Disconnect Redis
   await disconnectRedis();

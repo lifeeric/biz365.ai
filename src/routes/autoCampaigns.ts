@@ -562,4 +562,667 @@ router.get('/audience-analysis', authenticateToken, async (req: Request, res: Re
   }
 });
 
+// GET /api/autocampaigns/customer-segments - Get customer segmentation for AutoCampaigns
+router.get('/customer-segments', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = getUserOrgId(req);
+    const userId = getUserId(req);
+    const { segment_type } = req.query;
+
+    let query = '';
+    let queryParams: any[] = [organizationId];
+
+    switch (segment_type) {
+      case 'birthday_missing':
+        query = `
+          SELECT 
+            id, first_name, last_name, email, phone,
+            'birthday_missing' as segment_type,
+            'Missing birthday information' as description
+          FROM app.customers
+          WHERE organization_id = $1 AND birth_date IS NULL
+          ORDER BY first_name, last_name
+        `;
+        break;
+      
+      case 'anniversary_missing':
+        query = `
+          SELECT 
+            id, first_name, last_name, email, phone,
+            'anniversary_missing' as segment_type,
+            'Missing anniversary information' as description
+          FROM app.customers
+          WHERE organization_id = $1 AND anniversary_date IS NULL
+          ORDER BY first_name, last_name
+        `;
+        break;
+      
+      case 'phone_missing':
+        query = `
+          SELECT 
+            id, first_name, last_name, email, phone,
+            'phone_missing' as segment_type,
+            'Missing phone number' as description
+          FROM app.customers
+          WHERE organization_id = $1 AND (phone IS NULL OR phone = '')
+          ORDER BY first_name, last_name
+        `;
+        break;
+      
+      case 'email_missing':
+        query = `
+          SELECT 
+            id, first_name, last_name, email, phone,
+            'email_missing' as segment_type,
+            'Missing email address' as description
+          FROM app.customers
+          WHERE organization_id = $1 AND (email IS NULL OR email = '')
+          ORDER BY first_name, last_name
+        `;
+        break;
+      
+      case 'upcoming_birthdays':
+        query = `
+          SELECT 
+            id, first_name, last_name, email, phone, birth_date,
+            'upcoming_birthdays' as segment_type,
+            'Upcoming birthdays this month' as description,
+            EXTRACT(DAY FROM birth_date) as birthday_day
+          FROM app.customers
+          WHERE organization_id = $1 
+            AND birth_date IS NOT NULL
+            AND EXTRACT(MONTH FROM birth_date) = EXTRACT(MONTH FROM CURRENT_DATE)
+            AND EXTRACT(DAY FROM birth_date) >= EXTRACT(DAY FROM CURRENT_DATE)
+          ORDER BY EXTRACT(DAY FROM birth_date)
+        `;
+        break;
+      
+      case 'upcoming_anniversaries':
+        query = `
+          SELECT 
+            id, first_name, last_name, email, phone, anniversary_date,
+            'upcoming_anniversaries' as segment_type,
+            'Upcoming anniversaries this month' as description,
+            EXTRACT(DAY FROM anniversary_date) as anniversary_day
+          FROM app.customers
+          WHERE organization_id = $1 
+            AND anniversary_date IS NOT NULL
+            AND EXTRACT(MONTH FROM anniversary_date) = EXTRACT(MONTH FROM CURRENT_DATE)
+            AND EXTRACT(DAY FROM anniversary_date) >= EXTRACT(DAY FROM CURRENT_DATE)
+          ORDER BY EXTRACT(DAY FROM anniversary_date)
+        `;
+        break;
+      
+      default:
+        // Return all segments summary
+        const summaryResult = await pool.query(`
+          SELECT 
+            'birthday_missing' as segment_type,
+            COUNT(*) as count,
+            'Missing birthday information' as description
+          FROM app.customers
+          WHERE organization_id = $1 AND birth_date IS NULL
+          
+          UNION ALL
+          
+          SELECT 
+            'anniversary_missing' as segment_type,
+            COUNT(*) as count,
+            'Missing anniversary information' as description
+          FROM app.customers
+          WHERE organization_id = $1 AND anniversary_date IS NULL
+          
+          UNION ALL
+          
+          SELECT 
+            'phone_missing' as segment_type,
+            COUNT(*) as count,
+            'Missing phone number' as description
+          FROM app.customers
+          WHERE organization_id = $1 AND (phone IS NULL OR phone = '')
+          
+          UNION ALL
+          
+          SELECT 
+            'email_missing' as segment_type,
+            COUNT(*) as count,
+            'Missing email address' as description
+          FROM app.customers
+          WHERE organization_id = $1 AND (email IS NULL OR email = '')
+          
+          UNION ALL
+          
+          SELECT 
+            'upcoming_birthdays' as segment_type,
+            COUNT(*) as count,
+            'Upcoming birthdays this month' as description
+          FROM app.customers
+          WHERE organization_id = $1 
+            AND birth_date IS NOT NULL
+            AND EXTRACT(MONTH FROM birth_date) = EXTRACT(MONTH FROM CURRENT_DATE)
+            AND EXTRACT(DAY FROM birth_date) >= EXTRACT(DAY FROM CURRENT_DATE)
+          
+          UNION ALL
+          
+          SELECT 
+            'upcoming_anniversaries' as segment_type,
+            COUNT(*) as count,
+            'Upcoming anniversaries this month' as description
+          FROM app.customers
+          WHERE organization_id = $1 
+            AND anniversary_date IS NOT NULL
+            AND EXTRACT(MONTH FROM anniversary_date) = EXTRACT(MONTH FROM CURRENT_DATE)
+            AND EXTRACT(DAY FROM anniversary_date) >= EXTRACT(DAY FROM CURRENT_DATE)
+          
+          ORDER BY segment_type
+        `, [organizationId]);
+
+        return res.json({
+          success: true,
+          segments: summaryResult.rows
+        });
+    }
+
+    const result = await pool.query(query, queryParams);
+
+    res.json({
+      success: true,
+      customers: result.rows,
+      segment_type: segment_type,
+      count: result.rows.length
+    });
+  } catch (error) {
+    console.error('Error fetching customer segments:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch customer segments'
+    });
+  }
+});
+
+// POST /api/autocampaigns/create-from-segment - Create AutoCampaign from customer segment
+router.post('/create-from-segment', [
+  authenticateToken,
+  body('name').notEmpty().withMessage('Name is required'),
+  body('segment_type').isIn(['birthday_missing', 'anniversary_missing', 'phone_missing', 'email_missing', 'upcoming_birthdays', 'upcoming_anniversaries']).withMessage('Invalid segment type'),
+  body('type').isIn(['birthday', 'anniversary', 'data_collection', 'custom']).withMessage('Invalid type'),
+  body('offer_mode').isIn(['wishing_only', 'loyalty_incentive', 'discount', 'free_item']).withMessage('Invalid offer mode'),
+  body('channels').isArray().withMessage('Channels must be an array'),
+  body('content_config').isObject().withMessage('Content config must be an object')
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Validation failed',
+        details: errors.array()
+      });
+    }
+
+    const organizationId = getUserOrgId(req);
+    const userId = getUserId(req);
+    const {
+      name, segment_type, type, offer_mode, channels, channel_config,
+      content_config, template_config, loyalty_points, discount_config,
+      free_item_config, schedule_config, is_automated, recurrence_config
+    } = req.body;
+
+    // Generate AutoCampaign ID
+    const autocampaignIdResult = await pool.query('SELECT generate_autocampaign_id() as id');
+    const autocampaignId = autocampaignIdResult.rows[0].id;
+
+    // Get audience count for the segment
+    let audienceCountQuery = '';
+    switch (segment_type) {
+      case 'birthday_missing':
+        audienceCountQuery = `SELECT COUNT(*) as count FROM app.customers WHERE organization_id = $1 AND birth_date IS NULL`;
+        break;
+      case 'anniversary_missing':
+        audienceCountQuery = `SELECT COUNT(*) as count FROM app.customers WHERE organization_id = $1 AND anniversary_date IS NULL`;
+        break;
+      case 'phone_missing':
+        audienceCountQuery = `SELECT COUNT(*) as count FROM app.customers WHERE organization_id = $1 AND (phone IS NULL OR phone = '')`;
+        break;
+      case 'email_missing':
+        audienceCountQuery = `SELECT COUNT(*) as count FROM app.customers WHERE organization_id = $1 AND (email IS NULL OR email = '')`;
+        break;
+      case 'upcoming_birthdays':
+        audienceCountQuery = `SELECT COUNT(*) as count FROM app.customers WHERE organization_id = $1 AND birth_date IS NOT NULL AND EXTRACT(MONTH FROM birth_date) = EXTRACT(MONTH FROM CURRENT_DATE) AND EXTRACT(DAY FROM birth_date) >= EXTRACT(DAY FROM CURRENT_DATE)`;
+        break;
+      case 'upcoming_anniversaries':
+        audienceCountQuery = `SELECT COUNT(*) as count FROM app.customers WHERE organization_id = $1 AND anniversary_date IS NOT NULL AND EXTRACT(MONTH FROM anniversary_date) = EXTRACT(MONTH FROM CURRENT_DATE) AND EXTRACT(DAY FROM anniversary_date) >= EXTRACT(DAY FROM CURRENT_DATE)`;
+        break;
+    }
+
+    const audienceCountResult = await pool.query(audienceCountQuery, [organizationId]);
+    const audienceCount = parseInt(audienceCountResult.rows[0].count);
+
+    // Create audience criteria based on segment
+    const audienceCriteria: any = {
+      segment_type: segment_type,
+      filters: {
+        organization_id: organizationId
+      }
+    };
+
+    // Add specific filters based on segment type
+    switch (segment_type) {
+      case 'birthday_missing':
+        audienceCriteria.filters.birth_date = { is_null: true };
+        break;
+      case 'anniversary_missing':
+        audienceCriteria.filters.anniversary_date = { is_null: true };
+        break;
+      case 'phone_missing':
+        audienceCriteria.filters.phone = { is_null_or_empty: true };
+        break;
+      case 'email_missing':
+        audienceCriteria.filters.email = { is_null_or_empty: true };
+        break;
+      case 'upcoming_birthdays':
+        audienceCriteria.filters.birth_date = { 
+          not_null: true,
+          current_month: true,
+          from_today: true
+        };
+        break;
+      case 'upcoming_anniversaries':
+        audienceCriteria.filters.anniversary_date = { 
+          not_null: true,
+          current_month: true,
+          from_today: true
+        };
+        break;
+    }
+
+    const result = await pool.query(`
+      INSERT INTO app.autocampaign_drafts (
+        organization_id, user_id, autocampaign_id, name, type, offer_mode,
+        audience_criteria, audience_count, channels, channel_config,
+        content_config, template_config, loyalty_points, discount_config,
+        free_item_config, schedule_config, is_automated, recurrence_config,
+        status
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      RETURNING *
+    `, [
+      organizationId, userId, autocampaignId, name, type, offer_mode,
+      JSON.stringify(audienceCriteria), audienceCount,
+      JSON.stringify(channels || []), JSON.stringify(channel_config || {}),
+      JSON.stringify(content_config || {}), JSON.stringify(template_config || {}),
+      loyalty_points || 0, JSON.stringify(discount_config || {}),
+      JSON.stringify(free_item_config || {}), JSON.stringify(schedule_config || {}),
+      is_automated || false, JSON.stringify(recurrence_config || {}),
+      'ready'
+    ]);
+
+    res.status(201).json({
+      success: true,
+      draft: result.rows[0],
+      message: `AutoCampaign created for ${audienceCount} customers in ${segment_type} segment`
+    });
+  } catch (error) {
+    console.error('Error creating AutoCampaign from segment:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to create AutoCampaign from segment'
+    });
+  }
+});
+
+// GET /api/autocampaigns/templates - Get AutoCampaign templates
+router.get('/templates', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const organizationId = getUserOrgId(req);
+    const userId = getUserId(req);
+    const { type } = req.query;
+
+    let query = `
+      SELECT 
+        id, template_name, template_type, content_template,
+        channel_template, offer_template, schedule_template,
+        is_default, is_active, usage_count, created_at, updated_at
+      FROM app.autocampaign_templates
+      WHERE organization_id = $1 AND user_id = $2 AND is_active = true
+    `;
+    
+    const queryParams: any[] = [organizationId, userId];
+
+    if (type) {
+      query += ` AND template_type = $3`;
+      queryParams.push(type);
+    }
+
+    query += ` ORDER BY is_default DESC, usage_count DESC, created_at DESC`;
+
+    const result = await pool.query(query, queryParams);
+
+    res.json({
+      success: true,
+      templates: result.rows
+    });
+  } catch (error) {
+    console.error('Error fetching AutoCampaign templates:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch AutoCampaign templates'
+    });
+  }
+});
+
+// POST /api/autocampaigns/data-collection - Create data collection campaign
+router.post('/data-collection', [
+  authenticateToken,
+  body('name').notEmpty().withMessage('Name is required'),
+  body('data_fields').isArray().withMessage('Data fields must be an array'),
+  body('incentive_type').isIn(['loyalty_points', 'discount', 'free_item']).withMessage('Invalid incentive type'),
+  body('channels').isArray().withMessage('Channels must be an array'),
+  body('content_config').isObject().withMessage('Content config must be an object')
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Validation failed',
+        details: errors.array()
+      });
+    }
+
+    const organizationId = getUserOrgId(req);
+    const userId = getUserId(req);
+    const {
+      name, data_fields, incentive_type, incentive_value, channels, channel_config,
+      content_config, schedule_config, is_automated, recurrence_config
+    } = req.body;
+
+    // Generate AutoCampaign ID
+    const autocampaignIdResult = await pool.query('SELECT generate_autocampaign_id() as id');
+    const autocampaignId = autocampaignIdResult.rows[0].id;
+
+    // Determine audience based on missing data fields
+    let audienceCriteria: any = {
+      segment_type: 'data_collection',
+      data_fields: data_fields,
+      filters: {
+        organization_id: organizationId
+      }
+    };
+
+    // Add filters for missing data fields
+    data_fields.forEach((field: string) => {
+      switch (field) {
+        case 'birth_date':
+          audienceCriteria.filters.birth_date = { is_null: true };
+          break;
+        case 'anniversary_date':
+          audienceCriteria.filters.anniversary_date = { is_null: true };
+          break;
+        case 'phone':
+          audienceCriteria.filters.phone = { is_null_or_empty: true };
+          break;
+        case 'email':
+          audienceCriteria.filters.email = { is_null_or_empty: true };
+          break;
+        case 'address_line_1':
+          audienceCriteria.filters.address_line_1 = { is_null_or_empty: true };
+          break;
+        case 'city':
+          audienceCriteria.filters.city = { is_null_or_empty: true };
+          break;
+        case 'state':
+          audienceCriteria.filters.state = { is_null_or_empty: true };
+          break;
+        case 'zip_code':
+          audienceCriteria.filters.zip_code = { is_null_or_empty: true };
+          break;
+      }
+    });
+
+    // Calculate audience count
+    let audienceCountQuery = 'SELECT COUNT(*) as count FROM app.customers WHERE organization_id = $1';
+    const audienceCountParams: any[] = [organizationId];
+
+    data_fields.forEach((field: string, index: number) => {
+      switch (field) {
+        case 'birth_date':
+          audienceCountQuery += ` AND birth_date IS NULL`;
+          break;
+        case 'anniversary_date':
+          audienceCountQuery += ` AND anniversary_date IS NULL`;
+          break;
+        case 'phone':
+          audienceCountQuery += ` AND (phone IS NULL OR phone = '')`;
+          break;
+        case 'email':
+          audienceCountQuery += ` AND (email IS NULL OR email = '')`;
+          break;
+        case 'address_line_1':
+          audienceCountQuery += ` AND (address_line_1 IS NULL OR address_line_1 = '')`;
+          break;
+        case 'city':
+          audienceCountQuery += ` AND (city IS NULL OR city = '')`;
+          break;
+        case 'state':
+          audienceCountQuery += ` AND (state IS NULL OR state = '')`;
+          break;
+        case 'zip_code':
+          audienceCountQuery += ` AND (zip_code IS NULL OR zip_code = '')`;
+          break;
+      }
+    });
+
+    const audienceCountResult = await pool.query(audienceCountQuery, audienceCountParams);
+    const audienceCount = parseInt(audienceCountResult.rows[0].count);
+
+    // Create offer configuration based on incentive type
+    let offerMode = 'wishing_only';
+    let loyaltyPoints = 0;
+    let discountConfig = {};
+    let freeItemConfig = {};
+
+    switch (incentive_type) {
+      case 'loyalty_points':
+        offerMode = 'loyalty_incentive';
+        loyaltyPoints = incentive_value || 20;
+        break;
+      case 'discount':
+        offerMode = 'discount';
+        discountConfig = {
+          type: 'percentage',
+          value: incentive_value || 10,
+          description: `${incentive_value || 10}% off your next purchase`
+        };
+        break;
+      case 'free_item':
+        offerMode = 'free_item';
+        freeItemConfig = {
+          item_name: incentive_value || 'Special Gift',
+          description: 'Free gift for completing your profile'
+        };
+        break;
+    }
+
+    const result = await pool.query(`
+      INSERT INTO app.autocampaign_drafts (
+        organization_id, user_id, autocampaign_id, name, type, offer_mode,
+        audience_criteria, audience_count, channels, channel_config,
+        content_config, template_config, loyalty_points, discount_config,
+        free_item_config, schedule_config, is_automated, recurrence_config,
+        status
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      RETURNING *
+    `, [
+      organizationId, userId, autocampaignId, name, 'data_collection', offerMode,
+      JSON.stringify(audienceCriteria), audienceCount,
+      JSON.stringify(channels || []), JSON.stringify(channel_config || {}),
+      JSON.stringify(content_config || {}), JSON.stringify({}),
+      loyaltyPoints, JSON.stringify(discountConfig),
+      JSON.stringify(freeItemConfig), JSON.stringify(schedule_config || {}),
+      is_automated || false, JSON.stringify(recurrence_config || {}),
+      'ready'
+    ]);
+
+    res.status(201).json({
+      success: true,
+      draft: result.rows[0],
+      message: `Data collection campaign created for ${audienceCount} customers missing ${data_fields.join(', ')}`
+    });
+  } catch (error) {
+    console.error('Error creating data collection campaign:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to create data collection campaign'
+    });
+  }
+});
+
+// POST /api/autocampaigns/submit-data - Submit collected customer data
+router.post('/submit-data', [
+  authenticateToken,
+  body('customer_id').notEmpty().withMessage('Customer ID is required'),
+  body('data').isObject().withMessage('Data must be an object'),
+  body('campaign_id').optional().isString()
+], async (req: Request, res: Response) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Validation failed',
+        details: errors.array()
+      });
+    }
+
+    const organizationId = getUserOrgId(req);
+    const userId = getUserId(req);
+    const { customer_id, data, campaign_id } = req.body;
+
+    // Verify customer belongs to organization
+    const customerResult = await pool.query(`
+      SELECT * FROM app.customers
+      WHERE id = $1 AND organization_id = $2
+    `, [customer_id, organizationId]);
+
+    if (customerResult.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'Customer not found'
+      });
+    }
+
+    // Update customer data
+    const updateFields: string[] = [];
+    const updateValues: any[] = [];
+    let paramCount = 0;
+
+    Object.keys(data).forEach(key => {
+      if (data[key] !== undefined && data[key] !== null && data[key] !== '') {
+        updateFields.push(`${key} = $${++paramCount}`);
+        updateValues.push(data[key]);
+      }
+    });
+
+    if (updateFields.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No valid data to update'
+      });
+    }
+
+    updateFields.push(`updated_at = NOW()`);
+    updateValues.push(customer_id, organizationId);
+
+    await pool.query(`
+      UPDATE app.customers
+      SET ${updateFields.join(', ')}
+      WHERE id = $${++paramCount} AND organization_id = $${++paramCount}
+    `, updateValues);
+
+    // If campaign_id is provided, process incentive
+    if (campaign_id) {
+      await processDataCollectionIncentive(organizationId, userId, customer_id, campaign_id, data);
+    }
+
+    res.json({
+      success: true,
+      message: 'Customer data updated successfully',
+      updated_fields: Object.keys(data)
+    });
+  } catch (error) {
+    console.error('Error submitting customer data:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to submit customer data'
+    });
+  }
+});
+
+// Helper function to process data collection incentives
+async function processDataCollectionIncentive(organizationId: string, userId: string, customerId: string, campaignId: string, submittedData: any): Promise<void> {
+  try {
+    // Get campaign details
+    const campaignResult = await pool.query(`
+      SELECT * FROM app.autocampaign_drafts
+      WHERE autocampaign_id = $1 AND organization_id = $2 AND user_id = $3
+    `, [campaignId, organizationId, userId]);
+
+    if (campaignResult.rows.length === 0) {
+      console.log(`Campaign ${campaignId} not found for incentive processing`);
+      return;
+    }
+
+    const campaign = campaignResult.rows[0];
+
+    // Process incentive based on offer mode
+    switch (campaign.offer_mode) {
+      case 'loyalty_incentive':
+        if (campaign.loyalty_points > 0) {
+          // Add loyalty points to customer
+          await pool.query(`
+            INSERT INTO app.loyalty_transactions (
+              organization_id, customer_id, transaction_type, points_amount,
+              description, created_at
+            ) VALUES ($1, $2, $3, $4, $5, NOW())
+          `, [
+            organizationId, customerId, 'data_collection_reward',
+            campaign.loyalty_points, `Data collection reward: ${campaign.name}`
+          ]);
+        }
+        break;
+
+      case 'discount':
+        // Create discount code or record discount
+        const discountConfig = JSON.parse(campaign.discount_config || '{}');
+        console.log(`Discount ${discountConfig.value}% applied for data collection`);
+        break;
+
+      case 'free_item':
+        // Record free item redemption
+        const freeItemConfig = JSON.parse(campaign.free_item_config || '{}');
+        console.log(`Free item "${freeItemConfig.item_name}" redeemed for data collection`);
+        break;
+    }
+
+    // Log the data submission
+    await pool.query(`
+      INSERT INTO app.autocampaign_execution_logs (
+        organization_id, autocampaign_history_id, execution_step, step_status, step_details
+      ) VALUES ($1, $2, $3, $4, $5)
+    `, [
+      organizationId, 0, // No history ID for draft campaigns
+      'data_submission',
+      'completed',
+      JSON.stringify({
+        customer_id: customerId,
+        submitted_data: submittedData,
+        incentive_processed: true
+      })
+    ]);
+
+  } catch (error) {
+    console.error('Error processing data collection incentive:', error);
+  }
+}
+
 export default router;

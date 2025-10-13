@@ -77,9 +77,9 @@ router.post('/validate-code', async (req, res) => {
         createdAt: tag.created_at
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error validating BizCode:', error);
-    res.status(500).json({ ok: false, error: error.message });
+    res.status(500).json({ ok: false, error: (error as Error).message });
   }
 });
 
@@ -336,9 +336,9 @@ router.post('/configure', authenticateToken, async (req, res) => {
 
     console.log(`✅ Configured BizTag ${bizCode} for user ${userId}`);
     res.json({ ok: true, data: configuredBizTag });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error configuring BizTag:', error);
-    res.status(500).json({ ok: false, error: error.message });
+    res.status(500).json({ ok: false, error: (error as Error).message });
   }
 });
 
@@ -394,9 +394,9 @@ router.get('/configurations', authenticateToken, async (req, res) => {
     }));
 
     res.json({ ok: true, data: configurations });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error fetching BizTag configurations:', error);
-    res.status(500).json({ ok: false, error: error.message });
+    res.status(500).json({ ok: false, error: (error as Error).message });
   }
 });
 
@@ -466,9 +466,9 @@ router.get('/:bizcode', async (req, res) => {
     };
 
     res.json({ ok: true, data: biztag });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error fetching BizTag:', error);
-    res.status(500).json({ ok: false, error: error.message });
+    res.status(500).json({ ok: false, error: (error as Error).message });
   }
 });
 
@@ -593,9 +593,9 @@ router.put('/:bizcode', authenticateToken, async (req, res) => {
 
     console.log(`✅ Updated BizTag ${bizcode} for user ${userId}`);
     res.json({ ok: true, data: updatedBizTag });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error updating BizTag:', error);
-    res.status(500).json({ ok: false, error: error.message });
+    res.status(500).json({ ok: false, error: (error as Error).message });
   }
 });
 
@@ -690,247 +690,9 @@ router.delete('/:bizcode', authenticateToken, async (req, res) => {
       message: 'BizTag deleted successfully',
       data: deletedBizTag
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error deleting BizTag:', error);
-    res.status(500).json({ ok: false, error: error.message });
-  }
-});
-
-// POST /biztag/validate - Validate BizCode (for frontend compatibility)
-router.post('/validate', async (req, res) => {
-  try {
-    const { bizcode } = req.body;
-
-    if (!bizcode) {
-      return res.status(400).json({
-        ok: false,
-        error: 'BizCode is required'
-      });
-    }
-
-    // Validate BizCode format (BZ + 6 alphanumeric characters)
-    if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
-      return res.status(400).json({
-        ok: false,
-        error: 'Invalid BizCode format. Must be BZ followed by 6 alphanumeric characters.'
-      });
-    }
-
-    // Check if BizCode exists in database
-    const result = await query(`
-      SELECT 
-        id,
-        uid,
-        bizcode,
-        title,
-        description,
-        active_target_url,
-        target_url,
-        is_active,
-        organization_id
-      FROM app.nfc_tags 
-      WHERE bizcode = $1 AND deleted_at IS NULL
-    `, [bizcode]);
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        ok: false,
-        error: 'BizCode not found'
-      });
-    }
-
-    const tag = result.rows[0];
-
-    res.json({
-      ok: true,
-      data: {
-        id: tag.id,
-        uid: tag.uid,
-        bizcode: tag.bizcode,
-        title: tag.title || 'Untitled BizTag',
-        description: tag.description || '',
-        redirect_url: tag.active_target_url || tag.target_url || '',
-        is_active: tag.is_active,
-        organization_id: tag.organization_id
-      }
-    });
-  } catch (error: any) {
-    console.error('Error validating BizCode:', error);
-    res.status(500).json({
-      ok: false,
-      error: error.message
-    });
-  }
-});
-
-// POST /biztag/configure - Configure business data for BizTag (unauthenticated fallback)
-router.post('/configure', async (req, res) => {
-  try {
-    console.log('🔍 Received unauthenticated configure request:', JSON.stringify(req.body, null, 2));
-    
-    const { bizcode, businessData } = req.body;
-
-    if (!bizcode) {
-      console.log('❌ Missing bizcode in request');
-      return res.status(400).json({
-        ok: false,
-        error: 'BizCode is required'
-      });
-    }
-
-    if (!businessData) {
-      console.log('❌ Missing businessData in request');
-      return res.status(400).json({
-        ok: false,
-        error: 'Business data is required'
-      });
-    }
-
-    // Validate that redirect URL is provided
-    const redirectUrl = businessData.website || businessData.redirect_url;
-    if (!redirectUrl || redirectUrl.trim() === '') {
-      console.log('❌ Missing redirect URL in business data');
-      return res.status(400).json({
-        ok: false,
-        error: 'Redirect URL (website or redirect_url) is required in business data'
-      });
-    }
-
-    // Validate BizCode format
-    if (!bizcode.match(/^BZ[A-Z0-9]{6}$/)) {
-      console.log('❌ Invalid BizCode format:', bizcode);
-      return res.status(400).json({
-        ok: false,
-        error: 'Invalid BizCode format. Must be BZ followed by 6 alphanumeric characters.'
-      });
-    }
-
-    // Check if BizCode exists
-    console.log('🔍 Checking if BizCode exists:', bizcode);
-    const checkResult = await query(`
-      SELECT id, organization_id FROM app.nfc_tags 
-      WHERE bizcode = $1 AND deleted_at IS NULL
-    `, [bizcode]);
-
-    console.log('📊 Database check result:', checkResult.rows.length, 'rows found');
-
-    // Get default organization for unauthenticated users first
-    const defaultOrgResult = await query(`
-      SELECT id FROM app.organizations 
-      WHERE name = 'Biz365 Demo' 
-      LIMIT 1
-    `);
-    
-    const defaultOrgId = defaultOrgResult.rows.length > 0 ? defaultOrgResult.rows[0].id : null;
-    console.log('🔍 Default organization ID:', defaultOrgId);
-
-    if (checkResult.rows.length === 0) {
-      console.log('❌ BizCode not found in database - attempting to create new NFC tag');
-      
-      // Try to create a new NFC tag with the provided BizCode
-      try {
-        const generateUidResult = await query('SELECT app.generate_uid() as uid');
-        const newUid = generateUidResult.rows[0].uid;
-        
-        const createResult = await query(`
-          INSERT INTO app.nfc_tags (
-            uid, bizcode, organization_id, title, description, 
-            active_target_url, is_active, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
-          RETURNING id, uid, bizcode, organization_id
-        `, [
-          newUid,
-          bizcode,
-          defaultOrgId,
-          businessData.name || businessData.plateName || 'Untitled BizTag',
-          businessData.description || `Business: ${businessData.name}`,
-          businessData.website || businessData.redirect_url || 'https://app.biz365.ai/signup',
-          true
-        ]);
-        
-        console.log(`✅ Created new NFC tag for BizCode ${bizcode} with UID ${newUid}`);
-        // Update the checkResult to include the newly created tag
-        checkResult.rows = [createResult.rows[0]];
-      } catch (createError) {
-        console.error(`❌ Failed to create NFC tag for BizCode ${bizcode}:`, createError);
-        return res.status(404).json({
-          ok: false,
-          error: `BizCode '${bizcode}' not found and could not be created. Please verify the code and try again.`
-        });
-      }
-    }
-
-    const tag = checkResult.rows[0];
-
-    // Check if BizCode is already configured (has active_target_url)
-    if (tag.active_target_url && tag.active_target_url.trim() !== '') {
-      console.log(`❌ BizCode ${bizcode} is already configured with redirect URL: ${tag.active_target_url}`);
-      return res.status(409).json({
-        ok: false,
-        error: 'This BizCode is already configured and not available for use',
-        code: 'BIZCODE_ALREADY_CONFIGURED',
-        currentRedirectUrl: tag.active_target_url
-      });
-    }
-    
-    console.log(`✅ BizCode ${bizcode} is available for configuration`);
-
-    // Update the BizTag with business data
-    console.log('🔧 Updating BizTag with data:', {
-      name: businessData.name || businessData.plateName,
-      description: businessData.description || `Business: ${businessData.name}`,
-      website: businessData.website || businessData.redirect_url
-    });
-    
-    const result = await query(`
-      UPDATE app.nfc_tags 
-      SET 
-        title = COALESCE($1, title),
-        description = COALESCE($2, description),
-        active_target_url = COALESCE($3, active_target_url),
-        organization_id = COALESCE($4, organization_id),
-        updated_at = NOW()
-      WHERE bizcode = $5 AND deleted_at IS NULL
-      RETURNING id, uid, bizcode, title, description, active_target_url, target_url, click_count, created_at, updated_at
-    `, [
-      businessData.name || businessData.plateName,
-      businessData.description || `Business: ${businessData.name}`,
-      businessData.website || businessData.redirect_url,
-      defaultOrgId,
-      bizcode
-    ]);
-
-    if (result.rows.length === 0) {
-      console.log('❌ No rows updated - BizCode not found during update');
-      return res.status(404).json({
-        ok: false,
-        error: 'BizCode not found'
-      });
-    }
-
-    const updatedTag = result.rows[0];
-    console.log('✅ Successfully updated BizTag:', updatedTag.bizcode);
-
-    res.json({
-      ok: true,
-      data: {
-        id: updatedTag.id,
-        uid: updatedTag.uid,
-        bizcode: updatedTag.bizcode,
-        title: updatedTag.title || 'Untitled BizTag',
-        description: updatedTag.description || '',
-        redirect_url: updatedTag.active_target_url || updatedTag.target_url || '',
-        click_count: updatedTag.click_count || 0,
-        created_at: updatedTag.created_at,
-        updated_at: updatedTag.updated_at
-      }
-    });
-  } catch (error: any) {
-    console.error('Error configuring BizTag:', error);
-    res.status(500).json({
-      ok: false,
-      error: error.message
-    });
+    res.status(500).json({ ok: false, error: (error as Error).message });
   }
 });
 
@@ -980,11 +742,11 @@ router.get('/analytics', async (req, res) => {
         created_at: tag.created_at
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error fetching BizTag analytics:', error);
     res.status(500).json({
       ok: false,
-      error: error.message
+      error: (error as Error).message
     });
   }
 });
@@ -1039,11 +801,11 @@ router.post('/scan', async (req, res) => {
       ok: true,
       message: 'Scan recorded successfully'
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error recording scan:', error);
     res.status(500).json({
       ok: false,
-      error: error.message
+      error: (error as Error).message
     });
   }
 });
