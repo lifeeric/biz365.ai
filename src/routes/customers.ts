@@ -1,550 +1,588 @@
-/**
- * Customer Routes
- * Comprehensive customer management API endpoints from Instruction 30
- */
-
 import { Router, Request, Response } from 'express';
-import { authenticateToken } from '../middleware/auth';
-import { AuthenticatedRequest } from '../types/auth';
-import customerService from '../services/customerService';
-import customerValidationService from '../services/customerValidationService';
-import { validationResult, query, param, body } from 'express-validator';
+import { Pool } from 'pg';
+import { authenticateJWT } from '../middleware/auth';
+import multer from 'multer';
+import csvParser from 'csv-parser';
+import { Readable } from 'stream';
 
 const router = Router();
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
-// Apply authentication middleware to all routes
-router.use(authenticateToken);
-
-/**
- * GET /api/customers
- * Get customers with filters, search, and pagination
- */
-router.get('/', [
-  query('search').optional().isString().withMessage('Search must be a string'),
-  query('segment').optional().isString().withMessage('Segment must be a string'),
-  query('source').optional().isString().withMessage('Source must be a string'),
-  query('dateFrom').optional().isISO8601().withMessage('Date from must be valid ISO date'),
-  query('dateTo').optional().isISO8601().withMessage('Date to must be valid ISO date'),
-  query('isBlocked').optional().isBoolean().withMessage('Is blocked must be boolean'),
-  query('page').optional().isInt({ min: 1 }).withMessage('Page must be positive integer'),
-  query('size').optional().isInt({ min: 1, max: 100 }).withMessage('Size must be between 1 and 100'),
-  query('sortField').optional().isString().withMessage('Sort field must be string'),
-  query('sortDirection').optional().isIn(['ASC', 'DESC']).withMessage('Sort direction must be ASC or DESC')
-], async (req: Request, res: Response) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
+// Configure multer for CSV file uploads
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB limit
+  },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === 'text/csv' || file.originalname.endsWith('.csv')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only CSV files are allowed'));
     }
-
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
-    }
-
-    const {
-      search,
-      segment,
-      source,
-      dateFrom,
-      dateTo,
-      isBlocked,
-      page = 1,
-      size = 50,
-      sortField = 'createdAt',
-      sortDirection = 'DESC'
-    } = req.query;
-
-    const filters = {
-      search: search as string,
-      segment: segment as string,
-      source: source as string,
-      dateFrom: dateFrom ? new Date(dateFrom as string) : undefined,
-      dateTo: dateTo ? new Date(dateTo as string) : undefined,
-      isBlocked: isBlocked ? isBlocked === 'true' : undefined
-    };
-
-    const sort = {
-      field: sortField as string,
-      direction: sortDirection as 'ASC' | 'DESC'
-    };
-
-    const result = await customerService.getCustomers({
-      organizationId,
-      filters,
-      page: parseInt(page as string),
-      size: parseInt(size as string),
-      sort
-    });
-
-    res.json({
-      success: true,
-      data: result,
-      message: 'Customers retrieved successfully'
-    });
-  } catch (error) {
-    console.error('Error getting customers:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to get customers'
-    });
-  }
+  },
 });
 
 /**
- * GET /api/customers/:id
- * Get customer by ID with lifecycle and metrics
+ * Helper function to format US phone number
  */
-router.get('/:id', [
-  param('id').isUUID().withMessage('Customer ID must be a valid UUID')
-], async (req: Request, res: Response) => {
+function formatUSPhone(phone: string): string {
+  if (!phone) return '';
+  
+  // Remove all non-digit characters
+  const digits = phone.replace(/\D/g, '');
+  
+  // If it starts with 1 and has 11 digits, it's already in E.164 format
+  if (digits.length === 11 && digits.startsWith('1')) {
+    return `+${digits}`;
+  }
+  
+  // If it has 10 digits, add +1 prefix
+  if (digits.length === 10) {
+    return `+1${digits}`;
+  }
+  
+  // Return as-is if it doesn't match expected format
+  return phone;
+}
+
+/**
+ * Helper function to validate customer data
+ */
+function validateCustomerData(data: any): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  
+  // At least one contact method required (email or mobile_number)
+  if (!data.email && !data.mobile_number) {
+    errors.push('At least one contact method (email or mobile_number) is required');
+  }
+  
+  // Validate email format if provided
+  if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+    errors.push('Invalid email format');
+  }
+  
+  // Validate US phone format if provided
+  if (data.mobile_number) {
+    const digits = data.mobile_number.replace(/\D/g, '');
+    if (digits.length !== 10 && digits.length !== 11) {
+      errors.push('Invalid US phone number format (must be 10 or 11 digits)');
+    }
+  }
+  
+  // Validate dates if provided
+  if (data.date_of_birth && isNaN(Date.parse(data.date_of_birth))) {
+    errors.push('Invalid date_of_birth format');
+  }
+  
+  if (data.anniversary_date && isNaN(Date.parse(data.anniversary_date))) {
+    errors.push('Invalid anniversary_date format');
+  }
+  
+  return {
+    valid: errors.length === 0,
+    errors
+  };
+}
+
+/**
+ * GET /api/customers
+ * Get all customers for the organization with filtering and sorting
+ */
+router.get('/', authenticateJWT, async (req: Request, res: Response) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
+    const { organizationId, userId } = (req as any).user;
+    const {
+      page = '1',
+      limit = '50',
+      sortBy = 'created_at',
+      sortOrder = 'DESC',
+      search = '',
+      source = '',
+      hasEmail = '',
+      hasMobile = '',
+      segment = ''
+    } = req.query;
+
+    const offset = (parseInt(page as string) - 1) * parseInt(limit as string);
+    
+    // Build WHERE clause
+    const conditions: string[] = ['c.organization_id = $1'];
+    const params: any[] = [organizationId];
+    let paramIndex = 2;
+    
+    // Search filter (name, email, or phone)
+    if (search) {
+      conditions.push(`(
+        c.firstname ILIKE $${paramIndex} OR 
+        c.lastname ILIKE $${paramIndex} OR 
+        c.email ILIKE $${paramIndex} OR 
+        c.mobile_number ILIKE $${paramIndex}
+      )`);
+      params.push(`%${search}%`);
+      paramIndex++;
     }
-
-    const customerId = req.params.id;
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
+    
+    // Source filter
+    if (source) {
+      conditions.push(`c.source = $${paramIndex}`);
+      params.push(source);
+      paramIndex++;
     }
-
-    const result = await customerService.getCustomerById(customerId, organizationId);
+    
+    // Email filter
+    if (hasEmail === 'true') {
+      conditions.push('c.email IS NOT NULL');
+    } else if (hasEmail === 'false') {
+      conditions.push('c.email IS NULL');
+    }
+    
+    // Mobile filter
+    if (hasMobile === 'true') {
+      conditions.push('c.mobile_number IS NOT NULL');
+    } else if (hasMobile === 'false') {
+      conditions.push('c.mobile_number IS NULL');
+    }
+    
+    // Segment filter
+    if (segment) {
+      conditions.push(`c.segment = $${paramIndex}`);
+      params.push(segment);
+      paramIndex++;
+    }
+    
+    const whereClause = conditions.join(' AND ');
+    
+    // Validate sort column
+    const validSortColumns = ['created_at', 'firstname', 'lastname', 'email', 'mobile_number', 'last_order_at', 'lifetime_value'];
+    const sortColumn = validSortColumns.includes(sortBy as string) ? sortBy : 'created_at';
+    const order = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+    
+    // Get total count
+    const countQuery = `
+      SELECT COUNT(*) as total
+      FROM app.customers c
+      WHERE ${whereClause}
+    `;
+    
+    const countResult = await pool.query(countQuery, params);
+    const total = parseInt(countResult.rows[0].total);
+    
+    // Get customers
+    const query = `
+      SELECT 
+        c.id,
+        c.firstname,
+        c.lastname,
+        c.email,
+        c.mobile_number,
+        c.whatsapp_number,
+        c.date_of_birth,
+        c.anniversary_date,
+        c.address_line1,
+        c.address_line2,
+        c.city,
+        c.state,
+        c.zip,
+        c.country,
+        c.source,
+        c.segment,
+        c.last_order_at,
+        c.order_count,
+        c.lifetime_value,
+        c.aov,
+        c.is_blocked,
+        c.created_at,
+        c.updated_at
+      FROM app.customers c
+      WHERE ${whereClause}
+      ORDER BY c.${sortColumn} ${order}
+      LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
+    `;
+    
+    params.push(parseInt(limit as string), offset);
+    
+    const result = await pool.query(query, params);
 
     res.json({
-      success: true,
-      data: result,
-      message: 'Customer retrieved successfully'
+      customers: result.rows,
+      pagination: {
+        page: parseInt(page as string),
+        limit: parseInt(limit as string),
+        total,
+        totalPages: Math.ceil(total / parseInt(limit as string))
+      }
     });
+    
   } catch (error) {
-    console.error('Error getting customer:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to get customer'
-    });
+    console.error('Error fetching customers:', error);
+    res.status(500).json({ error: 'Failed to fetch customers' });
   }
 });
 
 /**
  * POST /api/customers
- * Create a new customer
+ * Create a single customer manually
  */
-router.post('/', [
-  body('firstName').notEmpty().withMessage('First name is required'),
-  body('lastName').notEmpty().withMessage('Last name is required'),
-  body('email').optional().isEmail().withMessage('Email must be valid'),
-  body('mobileNumber').optional().isString().withMessage('Mobile number must be string'),
-  body('whatsappNumber').optional().isString().withMessage('WhatsApp number must be string'),
-  body('preferredContactMethod').optional().isIn(['WhatsApp', 'Email']).withMessage('Preferred contact method must be WhatsApp or Email'),
-  body('dateOfBirth').optional().isISO8601().withMessage('Date of birth must be valid ISO date'),
-  body('anniversaryDate').optional().isISO8601().withMessage('Anniversary date must be valid ISO date'),
-  body('source').optional().isIn(['Manual', 'CSV Import', 'POS', 'Referral', 'Website']).withMessage('Invalid source')
-], async (req: Request, res: Response) => {
+router.post('/', authenticateJWT, async (req: Request, res: Response) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
+    const { organizationId, userId } = (req as any).user;
+    const customerData = req.body;
+    
+    // Validate customer data
+    const validation = validateCustomerData(customerData);
+    if (!validation.valid) {
       return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
+        error: 'Validation failed', 
+        details: validation.errors 
       });
     }
-
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-    const userId = (req as AuthenticatedRequest).user?.userId;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
+    
+    // Format phone number to US format
+    if (customerData.mobile_number) {
+      customerData.mobile_number = formatUSPhone(customerData.mobile_number);
     }
-
-    const customer = await customerService.createCustomer(req.body, organizationId, userId);
+    
+    // Set default values
+    const source = 'Manual';
+    const country = customerData.country || 'US';
+    
+    // Insert customer
+    const query = `
+      INSERT INTO app.customers (
+        organization_id,
+        user_id,
+        firstname,
+        lastname,
+        email,
+        mobile_number,
+        whatsapp_number,
+        date_of_birth,
+        anniversary_date,
+        address_line1,
+        address_line2,
+        city,
+        state,
+        zip,
+        country,
+        source,
+        created_at,
+        updated_at
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), NOW()
+      )
+      RETURNING *
+    `;
+    
+    const values = [
+      organizationId,
+      userId,
+      customerData.firstname || '',
+      customerData.lastname || '',
+      customerData.email || null,
+      customerData.mobile_number || null,
+      customerData.whatsapp_number || null,
+      customerData.date_of_birth || null,
+      customerData.anniversary_date || null,
+      customerData.address_line1 || null,
+      customerData.address_line2 || null,
+      customerData.city || null,
+      customerData.state || null,
+      customerData.zip || null,
+      country,
+      source
+    ];
+    
+    const result = await pool.query(query, values);
 
     res.status(201).json({
-      success: true,
-      data: customer,
-      message: 'Customer created successfully'
+      message: 'Customer created successfully',
+      customer: result.rows[0]
     });
-  } catch (error) {
+    
+  } catch (error: any) {
     console.error('Error creating customer:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to create customer'
+    
+    // Handle unique constraint violations
+    if (error.code === '23505') {
+      if (error.constraint?.includes('email')) {
+        return res.status(409).json({ error: 'Customer with this email already exists' });
+      }
+      if (error.constraint?.includes('mobile')) {
+        return res.status(409).json({ error: 'Customer with this mobile number already exists' });
+      }
+    }
+    
+    res.status(500).json({ error: 'Failed to create customer' });
+  }
+});
+
+/**
+ * POST /api/customers/upload-csv
+ * Bulk upload customers from CSV file
+ */
+router.post('/upload-csv', authenticateJWT, upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    const { organizationId, userId } = (req as any).user;
+    
+    if (!req.file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+    
+    const results: any[] = [];
+    const errors: any[] = [];
+    let successCount = 0;
+    let errorCount = 0;
+    
+    // Parse CSV
+    const stream = Readable.from(req.file.buffer);
+    
+    await new Promise((resolve, reject) => {
+      stream
+        .pipe(csvParser())
+        .on('data', (row) => {
+          results.push(row);
+        })
+        .on('end', resolve)
+        .on('error', reject);
     });
+    
+    // Process each row
+    for (let i = 0; i < results.length; i++) {
+      const row = results[i];
+      
+      try {
+        // Map CSV columns to database columns
+        const customerData = {
+          firstname: row.firstname || row.first_name || row.FirstName || '',
+          lastname: row.lastname || row.last_name || row.LastName || '',
+          email: row.email || row.Email || null,
+          mobile_number: row.mobile_number || row.phone || row.Phone || row.mobile || null,
+          whatsapp_number: row.whatsapp_number || row.whatsapp || null,
+          date_of_birth: row.date_of_birth || row.dob || row.birthday || null,
+          anniversary_date: row.anniversary_date || row.anniversary || null,
+          address_line1: row.address_line1 || row.address1 || row.address || null,
+          address_line2: row.address_line2 || row.address2 || null,
+          city: row.city || row.City || null,
+          state: row.state || row.State || null,
+          zip: row.zip || row.zipcode || row.postal_code || null,
+          country: row.country || 'US'
+        };
+        
+        // Validate
+        const validation = validateCustomerData(customerData);
+        if (!validation.valid) {
+          errors.push({
+            row: i + 1,
+            data: row,
+            errors: validation.errors
+          });
+          errorCount++;
+          continue;
+        }
+        
+        // Format phone
+        if (customerData.mobile_number) {
+          customerData.mobile_number = formatUSPhone(customerData.mobile_number);
+        }
+        
+        // Insert customer
+        const query = `
+          INSERT INTO app.customers (
+            organization_id, user_id, firstname, lastname, email, mobile_number,
+            whatsapp_number, date_of_birth, anniversary_date, address_line1,
+            address_line2, city, state, zip, country, source, created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'CSV Import', NOW(), NOW()
+          )
+          ON CONFLICT (organization_id, email) WHERE email IS NOT NULL
+          DO UPDATE SET
+            firstname = EXCLUDED.firstname,
+            lastname = EXCLUDED.lastname,
+            mobile_number = COALESCE(EXCLUDED.mobile_number, app.customers.mobile_number),
+            updated_at = NOW()
+          RETURNING id
+        `;
+        
+        const values = [
+          organizationId, userId,
+          customerData.firstname, customerData.lastname, customerData.email,
+          customerData.mobile_number, customerData.whatsapp_number,
+          customerData.date_of_birth, customerData.anniversary_date,
+          customerData.address_line1, customerData.address_line2,
+          customerData.city, customerData.state, customerData.zip, customerData.country
+        ];
+        
+        await pool.query(query, values);
+        successCount++;
+        
+      } catch (error: any) {
+        console.error(`Error processing row ${i + 1}:`, error);
+        errors.push({
+          row: i + 1,
+          data: row,
+          errors: [error.message]
+        });
+        errorCount++;
+      }
+    }
+
+    res.json({
+      message: 'CSV upload completed',
+      summary: {
+        total: results.length,
+        success: successCount,
+        errors: errorCount
+      },
+      errors: errors.length > 0 ? errors : undefined
+    });
+    
+  } catch (error) {
+    console.error('Error uploading CSV:', error);
+    res.status(500).json({ error: 'Failed to upload CSV file' });
+  }
+});
+
+/**
+ * GET /api/customers/:id
+ * Get a single customer by ID
+ */
+router.get('/:id', authenticateJWT, async (req: Request, res: Response) => {
+  try {
+    const { organizationId } = (req as any).user;
+    const { id } = req.params;
+    
+    const query = `
+      SELECT 
+        c.*,
+        (
+          SELECT json_agg(json_build_object(
+            'id', pt.id,
+            'transaction_id', pt.transaction_id,
+            'transaction_date', pt.transaction_date,
+            'total_amount', pt.total_amount,
+            'items', pt.items,
+            'pos_system', pt.pos_system
+          ) ORDER BY pt.transaction_date DESC)
+          FROM app.pos_transactions pt
+          WHERE pt.customer_id = c.id
+          LIMIT 10
+        ) as recent_transactions
+      FROM app.customers c
+      WHERE c.id = $1 AND c.organization_id = $2
+    `;
+    
+    const result = await pool.query(query, [id, organizationId]);
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+    
+    res.json({ customer: result.rows[0] });
+    
+  } catch (error) {
+    console.error('Error fetching customer:', error);
+    res.status(500).json({ error: 'Failed to fetch customer' });
   }
 });
 
 /**
  * PUT /api/customers/:id
- * Update customer
+ * Update a customer
  */
-router.put('/:id', [
-  param('id').isUUID().withMessage('Customer ID must be a valid UUID'),
-  body('firstName').optional().notEmpty().withMessage('First name cannot be empty'),
-  body('lastName').optional().notEmpty().withMessage('Last name cannot be empty'),
-  body('email').optional().isEmail().withMessage('Email must be valid'),
-  body('mobileNumber').optional().isString().withMessage('Mobile number must be string'),
-  body('whatsappNumber').optional().isString().withMessage('WhatsApp number must be string'),
-  body('preferredContactMethod').optional().isIn(['WhatsApp', 'Email']).withMessage('Preferred contact method must be WhatsApp or Email'),
-  body('dateOfBirth').optional().isISO8601().withMessage('Date of birth must be valid ISO date'),
-  body('anniversaryDate').optional().isISO8601().withMessage('Anniversary date must be valid ISO date'),
-  body('source').optional().isIn(['Manual', 'CSV Import', 'POS', 'Referral', 'Website']).withMessage('Invalid source')
-], async (req: Request, res: Response) => {
+router.put('/:id', authenticateJWT, async (req: Request, res: Response) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
+    const { organizationId } = (req as any).user;
+    const { id } = req.params;
+    const updates = req.body;
+    
+    // Format phone if provided
+    if (updates.mobile_number) {
+      updates.mobile_number = formatUSPhone(updates.mobile_number);
     }
-
-    const customerId = req.params.id;
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-    const userId = (req as AuthenticatedRequest).user?.userId;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
+    
+    // Build UPDATE query dynamically
+    const allowedFields = [
+      'firstname', 'lastname', 'email', 'mobile_number', 'whatsapp_number',
+      'date_of_birth', 'anniversary_date', 'address_line1', 'address_line2',
+      'city', 'state', 'zip', 'country', 'segment', 'is_blocked'
+    ];
+    
+    const setClause: string[] = [];
+    const values: any[] = [];
+    let paramIndex = 1;
+    
+    for (const field of allowedFields) {
+      if (updates[field] !== undefined) {
+        setClause.push(`${field} = $${paramIndex}`);
+        values.push(updates[field]);
+        paramIndex++;
+      }
     }
-
-    const customer = await customerService.updateCustomer(customerId, organizationId, req.body, userId);
+    
+    if (setClause.length === 0) {
+      return res.status(400).json({ error: 'No valid fields to update' });
+    }
+    
+    setClause.push(`updated_at = NOW()`);
+    
+    values.push(id, organizationId);
+    
+    const query = `
+      UPDATE app.customers
+      SET ${setClause.join(', ')}
+      WHERE id = $${paramIndex} AND organization_id = $${paramIndex + 1}
+      RETURNING *
+    `;
+    
+    const result = await pool.query(query, values);
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
 
     res.json({
-      success: true,
-      data: customer,
-      message: 'Customer updated successfully'
+      message: 'Customer updated successfully',
+      customer: result.rows[0]
     });
-  } catch (error) {
+    
+  } catch (error: any) {
     console.error('Error updating customer:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to update customer'
-    });
-  }
-});
-
-/**
- * PUT /api/customers/:id/block
- * Block/Unblock customer
- */
-router.put('/:id/block', [
-  param('id').isUUID().withMessage('Customer ID must be a valid UUID'),
-  body('isBlocked').isBoolean().withMessage('Is blocked must be boolean'),
-  body('reason').optional().isString().withMessage('Reason must be string')
-], async (req: Request, res: Response) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
+    
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'Email or mobile number already exists' });
     }
-
-    const customerId = req.params.id;
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-    const userId = (req as AuthenticatedRequest).user?.userId;
-    const { isBlocked, reason } = req.body;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
-    }
-
-    const customer = await customerService.toggleBlockCustomer(customerId, organizationId, isBlocked, reason, userId);
-
-    res.json({
-      success: true,
-      data: customer,
-      message: `Customer ${isBlocked ? 'blocked' : 'unblocked'} successfully`
-    });
-  } catch (error) {
-    console.error('Error toggling customer block status:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to update customer block status'
-    });
+    
+    res.status(500).json({ error: 'Failed to update customer' });
   }
 });
 
 /**
  * DELETE /api/customers/:id
- * Delete customer
+ * Delete a customer
  */
-router.delete('/:id', [
-  param('id').isUUID().withMessage('Customer ID must be a valid UUID')
-], async (req: Request, res: Response) => {
+router.delete('/:id', authenticateJWT, async (req: Request, res: Response) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
+    const { organizationId } = (req as any).user;
+    const { id } = req.params;
+    
+    const query = `
+      DELETE FROM app.customers
+      WHERE id = $1 AND organization_id = $2
+      RETURNING id
+    `;
+    
+    const result = await pool.query(query, [id, organizationId]);
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
     }
-
-    const customerId = req.params.id;
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-    const userId = (req as AuthenticatedRequest).user?.userId;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
-    }
-
-    await customerService.deleteCustomer(customerId, organizationId, userId);
-
-    res.json({
-      success: true,
-      message: 'Customer deleted successfully'
-    });
+    
+    res.json({ message: 'Customer deleted successfully' });
+    
   } catch (error) {
     console.error('Error deleting customer:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to delete customer'
-    });
-  }
-});
-
-/**
- * POST /api/customers/import
- * Import customers from CSV
- */
-router.post('/import', [
-  body('csvData').isArray().withMessage('CSV data must be an array'),
-  body('csvData.*.firstName').notEmpty().withMessage('First name is required for all rows'),
-  body('csvData.*.lastName').notEmpty().withMessage('Last name is required for all rows')
-], async (req: Request, res: Response) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-    const userId = (req as AuthenticatedRequest).user?.userId;
-    const { csvData } = req.body;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
-    }
-
-    const result = await customerService.importCustomers(csvData, organizationId, userId);
-
-    res.json({
-      success: true,
-      data: result,
-      message: 'Customer import completed'
-    });
-  } catch (error) {
-    console.error('Error importing customers:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to import customers'
-    });
-  }
-});
-
-/**
- * POST /api/customers/bulk-action
- * Perform bulk actions on customers
- */
-router.post('/bulk-action', [
-  body('customerIds').isArray().withMessage('Customer IDs must be an array'),
-  body('customerIds.*').isUUID().withMessage('Each customer ID must be a valid UUID'),
-  body('action').isIn(['block', 'unblock', 'export', 'assign_source', 'segment_refresh']).withMessage('Invalid action'),
-  body('data').optional().isObject().withMessage('Data must be an object')
-], async (req: Request, res: Response) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-    const userId = (req as AuthenticatedRequest).user?.userId;
-    const { customerIds, action, data } = req.body;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
-    }
-
-    const result = await customerService.bulkAction(customerIds, organizationId, action, data, userId);
-
-    res.json({
-      success: true,
-      data: result,
-      message: 'Bulk action completed'
-    });
-  } catch (error) {
-    console.error('Error performing bulk action:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to perform bulk action'
-    });
-  }
-});
-
-/**
- * GET /api/customers/statistics
- * Get customer statistics
- */
-router.get('/statistics', [
-  query('dateFrom').optional().isISO8601().withMessage('Date from must be valid ISO date'),
-  query('dateTo').optional().isISO8601().withMessage('Date to must be valid ISO date')
-], async (req: Request, res: Response) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-    const { dateFrom, dateTo } = req.query;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
-    }
-
-    const statistics = await customerService.getCustomerStatistics(
-      organizationId,
-      dateFrom ? new Date(dateFrom as string) : undefined,
-      dateTo ? new Date(dateTo as string) : undefined
-    );
-
-    res.json({
-      success: true,
-      data: statistics,
-      message: 'Customer statistics retrieved successfully'
-    });
-  } catch (error) {
-    console.error('Error getting customer statistics:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to get customer statistics'
-    });
-  }
-});
-
-/**
- * GET /api/customers/export/sample
- * Get sample CSV template
- */
-router.get('/export/sample', async (req: Request, res: Response) => {
-  try {
-    const sampleCSV = customerService.generateSampleCSV();
-
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="customer_import_template.csv"');
-    res.send(sampleCSV);
-  } catch (error) {
-    console.error('Error generating sample CSV:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to generate sample CSV'
-    });
-  }
-});
-
-/**
- * POST /api/customers/export
- * Export customer data
- */
-router.post('/export', [
-  body('customerIds').isArray().withMessage('Customer IDs must be an array'),
-  body('customerIds.*').isUUID().withMessage('Each customer ID must be a valid UUID'),
-  body('format').isIn(['csv', 'pdf']).withMessage('Format must be csv or pdf')
-], async (req: Request, res: Response) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
-    const organizationId = (req as AuthenticatedRequest).user?.orgId;
-    const { customerIds, format } = req.body;
-
-    if (!organizationId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Organization ID is required'
-      });
-    }
-
-    const exportData = await customerService.exportCustomerData(customerIds, organizationId, format);
-
-    if (format === 'csv') {
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', 'attachment; filename="customers_export.csv"');
-      res.send(exportData);
-    } else {
-      res.json({
-        success: true,
-        data: { downloadUrl: exportData },
-        message: 'Export completed'
-      });
-    }
-  } catch (error) {
-    console.error('Error exporting customer data:', error);
-    res.status(500).json({
-      success: false,
-      message: error instanceof Error ? error.message : 'Failed to export customer data'
-    });
+    res.status(500).json({ error: 'Failed to delete customer' });
   }
 });
 
