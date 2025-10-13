@@ -35,6 +35,7 @@ import businessRoutes from './routes/businesses';
 import reviewRoutes from './routes/reviews';
 import reputationRoutes from './routes/reputation';
 import customersRoutes from './routes/customers';
+import customerInsightsRoutes from './routes/customerInsights';
 import posImportRoutes from './routes/pos-import';
 import campaignRoutes from './routes/campaigns';
 import autoCampaignRoutes from './routes/autoCampaigns';
@@ -388,6 +389,7 @@ app.use('/api/businesses', businessRoutes); // Multi-business management
 app.use('/api/reviews', reviewRoutes); // Reviews management for businesses
 app.use('/api/reputation', reputationRoutes); // Real-time reputation data
 app.use('/api/customers', customersRoutes); // Customer management
+app.use('/api/customer-insights', customerInsightsRoutes); // Customer insights and segmentation
 app.use('/api/pos-import', posImportRoutes); // POS customer and transaction import
 app.use('/api/campaigns', campaignRoutes); // Campaign management
 app.use('/api/auto-campaigns', autoCampaignRoutes); // Auto campaign management

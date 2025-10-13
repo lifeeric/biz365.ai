@@ -1,12 +1,12 @@
 /**
- * Customer Insights Service
+ * Customer Insights Service (Updated for PostgreSQL)
  * Handles customer segmentation, analytics, and insights
+ * Works with app.customers and app.pos_transactions tables
  */
 
-import { Op, QueryTypes } from 'sequelize';
-import { sequelize } from '../config/database';
-import { CustomerMetrics } from '../models/CustomerMetrics';
-import { Order } from '../models/Order';
+import { Pool } from 'pg';
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 export interface CustomerSegment {
   id: string;
@@ -49,107 +49,88 @@ export interface CustomerInsights {
       activeCustomers: number;
       totalValue: number;
     }>;
-    monthly: Array<{
-      month: string;
-      newCustomers: number;
-      activeCustomers: number;
-      totalValue: number;
-    }>;
   };
 }
 
-export interface CustomerSegmentData {
-  id: string;
-  name: string;
-  email: string;
-  phone?: string;
-  totalOrders: number;
-  totalSpent: number;
-  avgOrderValue: number;
-  lastOrderDate: Date;
-  inactiveDays: number;
-  segment: string;
-  segmentColor: string;
-  createdAt: Date;
-}
-
 class CustomerInsightsService {
-  // Define the 10 customer segments with color coding
+  // Define the 10 customer segments with exact color coding
   private readonly segments: CustomerSegment[] = [
     {
       id: 'vip',
       name: 'VIP',
-      color: '#8B5CF6',
+      color: '#8B5CF6', // Purple
       description: 'High average spend + frequent purchases',
       criteria: {
         avgOrderValue: { min: 100 },
-        frequency: { min: 4 },
-        totalOrders: { min: 5 }
+        totalOrders: { min: 5 },
+        inactiveDays: { max: 30 }
       }
     },
     {
       id: 'loyal',
       name: 'Loyal',
-      color: '#10B981',
+      color: '#10B981', // Emerald Green
       description: 'Consistently active with varying spend',
       criteria: {
-        frequency: { min: 3 },
+        totalOrders: { min: 3 },
         inactiveDays: { max: 30 }
       }
     },
     {
       id: 'cant_lose',
-      name: 'Can\'t Lose',
-      color: '#F59E0B',
+      name: "Can't Lose",
+      color: '#F59E0B', // Amber
       description: 'High value + frequent, trusted repeat buyers',
       criteria: {
         avgOrderValue: { min: 75 },
-        frequency: { min: 3 },
-        totalOrders: { min: 4 }
+        totalOrders: { min: 4 },
+        inactiveDays: { min: 30, max: 50 }
       }
     },
     {
       id: 'promising',
       name: 'Promising',
-      color: '#06B6D4',
+      color: '#06B6D4', // Cyan
       description: 'Irregular but definite buyers, potential to upgrade',
       criteria: {
         totalOrders: { min: 2, max: 4 },
-        inactiveDays: { max: 45 }
+        inactiveDays: { max: 50 }
       }
     },
     {
       id: 'need_attention',
       name: 'Need Attention',
-      color: '#F97316',
+      color: '#F97316', // Orange
       description: 'Good past spend, inactive for 30+ days',
       criteria: {
-        avgOrderValue: { min: 50 },
+        totalOrders: { min: 2 },
         inactiveDays: { min: 30, max: 50 }
       }
     },
     {
       id: 'about_to_sleep',
       name: 'About to Sleep',
-      color: '#EAB308',
+      color: '#EAB308', // Yellow
       description: 'No purchases in last 50+ days, near inactivity',
       criteria: {
+        totalOrders: { min: 1 },
         inactiveDays: { min: 50, max: 65 }
       }
     },
     {
       id: 'at_risk',
       name: 'At Risk',
-      color: '#EF4444',
+      color: '#EF4444', // Red
       description: 'No transactions for 65+ days, critical risk zone',
       criteria: {
+        totalOrders: { min: 1 },
         inactiveDays: { min: 65, max: 90 }
       }
     },
     {
       id: 'lost',
       name: 'Lost',
-      color: '#6B7280',
+      color: '#6B7280', // Gray
       description: 'No purchases for 90+ days, considered inactive/lost',
       criteria: {
         inactiveDays: { min: 90 }
@@ -158,25 +139,89 @@ class CustomerInsightsService {
     {
       id: 'new',
       name: 'New',
-      color: '#3B82F6',
+      color: '#3B82F6', // Blue
       description: 'First-time buyers, single entry in system',
       criteria: {
-        totalOrders: { min: 1, max: 1 },
+        totalOrders: { max: 1 },
         inactiveDays: { max: 30 }
       }
     },
     {
       id: 'potential_loyalist',
       name: 'Potential Loyalist',
-      color: '#22C55E',
+      color: '#22C55E', // Bright Green
       description: 'High spenders but with irregular purchase intervals',
       criteria: {
         avgOrderValue: { min: 80 },
-        frequency: { min: 2, max: 3 },
-        inactiveDays: { min: 20, max: 40 }
+        totalOrders: { min: 2, max: 4 }
       }
     }
   ];
+
+  /**
+   * Get all segment definitions
+   */
+  getSegments(): CustomerSegment[] {
+    return this.segments;
+  }
+
+  /**
+   * Classify a customer into a segment based on their metrics
+   */
+  classifyCustomer(customer: any): CustomerSegment {
+    const aov = customer.aov || customer.avgOrderValue || 0;
+    const totalOrders = customer.order_count || customer.totalOrders || 0;
+    const inactiveDays = customer.inactiveDays || 0;
+
+    // Check segments in priority order
+    // VIP - highest priority
+    if (aov >= 100 && totalOrders >= 5 && inactiveDays <= 30) {
+      return this.segments.find(s => s.id === 'vip')!;
+    }
+
+    // Can't Lose - high value but becoming inactive
+    if (aov >= 75 && totalOrders >= 4 && inactiveDays >= 30 && inactiveDays <= 50) {
+      return this.segments.find(s => s.id === 'cant_lose')!;
+    }
+
+    // Loyal - consistently active
+    if (totalOrders >= 3 && inactiveDays <= 30) {
+      return this.segments.find(s => s.id === 'loyal')!;
+    }
+
+    // Potential Loyalist - high spend but irregular
+    if (aov >= 80 && totalOrders >= 2 && totalOrders <= 4) {
+      return this.segments.find(s => s.id === 'potential_loyalist')!;
+    }
+
+    // Promising - irregular but buying
+    if (totalOrders >= 2 && totalOrders <= 4 && inactiveDays <= 50) {
+      return this.segments.find(s => s.id === 'promising')!;
+    }
+
+    // Need Attention - was good, now inactive
+    if (totalOrders >= 2 && inactiveDays >= 30 && inactiveDays < 50) {
+      return this.segments.find(s => s.id === 'need_attention')!;
+    }
+
+    // About to Sleep
+    if (totalOrders >= 1 && inactiveDays >= 50 && inactiveDays < 65) {
+      return this.segments.find(s => s.id === 'about_to_sleep')!;
+    }
+
+    // At Risk
+    if (totalOrders >= 1 && inactiveDays >= 65 && inactiveDays < 90) {
+      return this.segments.find(s => s.id === 'at_risk')!;
+    }
+
+    // Lost
+    if (inactiveDays >= 90) {
+      return this.segments.find(s => s.id === 'lost')!;
+    }
+
+    // New - default for first-time buyers
+    return this.segments.find(s => s.id === 'new')!;
+  }
 
   /**
    * Get customer insights overview
@@ -188,34 +233,259 @@ class CustomerInsightsService {
     period?: 'daily' | 'weekly' | 'monthly';
   }): Promise<CustomerInsights> {
     try {
-      const { organizationId, startDate, endDate, period = 'monthly' } = options;
+      const { organizationId, startDate, endDate, period = 'daily' } = options;
 
       // Build date filter
-      const dateFilter = this.buildDateFilter(startDate, endDate);
+      let dateWhere = '';
+      const params: any[] = [organizationId];
+      let paramIndex = 2;
 
-      // Get basic customer metrics
-      const customerMetrics = await this.getCustomerMetrics(organizationId, dateFilter);
-      
+      if (startDate) {
+        dateWhere += ` AND c.created_at >= $${paramIndex}`;
+        params.push(startDate);
+        paramIndex++;
+      }
+
+      if (endDate) {
+        dateWhere += ` AND c.created_at <= $${paramIndex}`;
+        params.push(endDate);
+        paramIndex++;
+      }
+
+      // Get total customers
+      const totalQuery = `
+        SELECT COUNT(*) as total
+        FROM app.customers c
+        WHERE c.organization_id = $1
+        ${dateWhere}
+      `;
+      const totalResult = await pool.query(totalQuery, params);
+      const totalCustomers = parseInt(totalResult.rows[0].total);
+
+      // Get new customers (created in date range)
+      const newCustomersQuery = `
+        SELECT COUNT(*) as total
+        FROM app.customers c
+        WHERE c.organization_id = $1
+        ${dateWhere}
+      `;
+      const newCustomersResult = await pool.query(newCustomersQuery, params);
+      const newCustomers = parseInt(newCustomersResult.rows[0].total);
+
+      // Get repeat customers (order_count > 1)
+      const repeatCustomersQuery = `
+        SELECT COUNT(*) as total
+        FROM app.customers c
+        WHERE c.organization_id = $1
+        AND c.order_count > 1
+        ${dateWhere}
+      `;
+      const repeatCustomersResult = await pool.query(repeatCustomersQuery, params);
+      const repeatCustomers = parseInt(repeatCustomersResult.rows[0].total);
+
+      // Get active customers (ordered in last 30 days)
+      const activeCustomersQuery = `
+        SELECT COUNT(*) as total
+        FROM app.customers c
+        WHERE c.organization_id = $1
+        AND c.last_order_at >= NOW() - INTERVAL '30 days'
+        ${dateWhere}
+      `;
+      const activeCustomersResult = await pool.query(activeCustomersQuery, params);
+      const activeCustomers = parseInt(activeCustomersResult.rows[0].total);
+
+      // Calculate retention rate
+      const retentionRate = totalCustomers > 0 ? (repeatCustomers / totalCustomers) * 100 : 0;
+
+      // Get average order value
+      const aovQuery = `
+        SELECT AVG(c.aov) as avg_aov
+        FROM app.customers c
+        WHERE c.organization_id = $1
+        AND c.aov > 0
+        ${dateWhere}
+      `;
+      const aovResult = await pool.query(aovQuery, params);
+      const averageOrderValue = parseFloat(aovResult.rows[0].avg_aov) || 0;
+
+      // Get customer engagement (total interactions)
+      const engagementQuery = `
+        SELECT 
+          COUNT(DISTINCT c.id) as unique_customers,
+          SUM(c.order_count) as total_orders
+        FROM app.customers c
+        WHERE c.organization_id = $1
+        ${dateWhere}
+      `;
+      const engagementResult = await pool.query(engagementQuery, params);
+      const totalInteractions = parseInt(engagementResult.rows[0].total_orders) || 0;
+      const uniqueCustomers = parseInt(engagementResult.rows[0].unique_customers) || 1;
+
       // Get segment data
-      const segmentData = await this.getSegmentData(organizationId, dateFilter);
-      
+      const segmentData = await this.getSegmentData(organizationId, startDate, endDate);
+
       // Get trend data
-      const trendData = await this.getTrendData(organizationId, dateFilter, period);
+      const trendData = await this.getTrendData(organizationId, startDate, endDate, period);
 
       return {
-        totalCustomers: customerMetrics.totalCustomers,
-        newCustomers: customerMetrics.newCustomers,
-        repeatCustomers: customerMetrics.repeatCustomers,
-        activeCustomers: customerMetrics.activeCustomers,
-        retentionRate: customerMetrics.retentionRate,
-        averageOrderValue: customerMetrics.averageOrderValue,
-        customerEngagement: customerMetrics.engagement,
+        totalCustomers,
+        newCustomers,
+        repeatCustomers,
+        activeCustomers,
+        retentionRate,
+        averageOrderValue,
+        customerEngagement: {
+          totalInteractions,
+          avgInteractionsPerCustomer: totalInteractions / uniqueCustomers,
+          engagementRate: totalCustomers > 0 ? (activeCustomers / totalCustomers) * 100 : 0
+        },
         segments: segmentData,
         trends: trendData
       };
     } catch (error) {
       console.error('Error getting customer insights:', error);
       throw new Error('Failed to get customer insights');
+    }
+  }
+
+  /**
+   * Get segment data (count and value per segment)
+   */
+  private async getSegmentData(
+    organizationId: string,
+    startDate?: Date,
+    endDate?: Date
+  ): Promise<{ [key: string]: { count: number; percentage: number; totalValue: number; avgValue: number } }> {
+    try {
+      // Get all customers with metrics
+      let dateWhere = '';
+      const params: any[] = [organizationId];
+      let paramIndex = 2;
+
+      if (startDate) {
+        dateWhere += ` AND c.created_at >= $${paramIndex}`;
+        params.push(startDate);
+        paramIndex++;
+      }
+
+      if (endDate) {
+        dateWhere += ` AND c.created_at <= $${paramIndex}`;
+        params.push(endDate);
+        paramIndex++;
+      }
+
+      const query = `
+        SELECT 
+          c.id,
+          c.order_count,
+          c.lifetime_value,
+          c.aov,
+          c.last_order_at,
+          c.created_at,
+          CASE 
+            WHEN c.last_order_at IS NULL THEN EXTRACT(DAY FROM NOW() - c.created_at)
+            ELSE EXTRACT(DAY FROM NOW() - c.last_order_at)
+          END as inactive_days
+        FROM app.customers c
+        WHERE c.organization_id = $1
+        ${dateWhere}
+      `;
+
+      const result = await pool.query(query, params);
+      const customers = result.rows;
+
+      // Classify each customer and aggregate by segment
+      const segmentStats: { [key: string]: { count: number; totalValue: number } } = {};
+
+      this.segments.forEach(segment => {
+        segmentStats[segment.id] = { count: 0, totalValue: 0 };
+      });
+
+      customers.forEach((customer: any) => {
+        const segment = this.classifyCustomer({
+          aov: customer.aov || 0,
+          order_count: customer.order_count || 0,
+          inactiveDays: customer.inactive_days || 0
+        });
+
+        segmentStats[segment.id].count++;
+        segmentStats[segment.id].totalValue += customer.lifetime_value || 0;
+      });
+
+      // Calculate percentages and averages
+      const totalCustomers = customers.length;
+      const result_formatted: any = {};
+
+      Object.keys(segmentStats).forEach(segmentId => {
+        const stats = segmentStats[segmentId];
+        result_formatted[segmentId] = {
+          count: stats.count,
+          percentage: totalCustomers > 0 ? (stats.count / totalCustomers) * 100 : 0,
+          totalValue: stats.totalValue,
+          avgValue: stats.count > 0 ? stats.totalValue / stats.count : 0
+        };
+      });
+
+      return result_formatted;
+    } catch (error) {
+      console.error('Error getting segment data:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get trend data
+   */
+  private async getTrendData(
+    organizationId: string,
+    startDate?: Date,
+    endDate?: Date,
+    period: 'daily' | 'weekly' | 'monthly' = 'daily'
+  ): Promise<{ daily: any[] }> {
+    try {
+      let dateWhere = '';
+      const params: any[] = [organizationId];
+      let paramIndex = 2;
+
+      if (startDate) {
+        dateWhere += ` AND c.created_at >= $${paramIndex}`;
+        params.push(startDate);
+        paramIndex++;
+      }
+
+      if (endDate) {
+        dateWhere += ` AND c.created_at <= $${paramIndex}`;
+        params.push(endDate);
+        paramIndex++;
+      }
+
+      const query = `
+        SELECT 
+          DATE(c.created_at) as date,
+          COUNT(*) as new_customers,
+          COUNT(CASE WHEN c.last_order_at >= NOW() - INTERVAL '30 days' THEN 1 END) as active_customers,
+          SUM(c.lifetime_value) as total_value
+        FROM app.customers c
+        WHERE c.organization_id = $1
+        ${dateWhere}
+        GROUP BY DATE(c.created_at)
+        ORDER BY DATE(c.created_at) DESC
+        LIMIT 30
+      `;
+
+      const result = await pool.query(query, params);
+
+      return {
+        daily: result.rows.map(row => ({
+          date: row.date,
+          newCustomers: parseInt(row.new_customers),
+          activeCustomers: parseInt(row.active_customers),
+          totalValue: parseFloat(row.total_value) || 0
+        }))
+      };
+    } catch (error) {
+      console.error('Error getting trend data:', error);
+      return { daily: [] };
     }
   }
 
@@ -229,435 +499,85 @@ class CustomerInsightsService {
     offset?: number;
     startDate?: Date;
     endDate?: Date;
-  }): Promise<{ customers: CustomerSegmentData[]; total: number }> {
+  }): Promise<{ customers: any[]; total: number }> {
     try {
       const { organizationId, segmentId, limit = 50, offset = 0, startDate, endDate } = options;
 
       // Build date filter
-      const dateFilter = this.buildDateFilter(startDate, endDate);
+      let dateWhere = '';
+      const params: any[] = [organizationId];
+      let paramIndex = 2;
 
-      // Get all customers with their AOV and frequency metrics
+      if (startDate) {
+        dateWhere += ` AND c.created_at >= $${paramIndex}`;
+        params.push(startDate);
+        paramIndex++;
+      }
+
+      if (endDate) {
+        dateWhere += ` AND c.created_at <= $${paramIndex}`;
+        params.push(endDate);
+        paramIndex++;
+      }
+
+      // Get all customers with metrics
       const query = `
         SELECT 
           c.id,
-          c.first_name as "firstName",
-          c.last_name as "lastName",
+          c.firstname,
+          c.lastname,
           c.email,
-          c.phone,
-          c.total_orders as "totalOrders",
-          c.total_spent as "totalSpent",
-          c.average_order_value as "avgOrderValue",
-          c.last_order_date as "lastOrderDate",
-          c.created_at as "createdAt",
-          c.updated_at as "updatedAt",
-          c.tier,
-          c.status,
-          c.metadata,
-          -- AOV and frequency metrics
-          COALESCE(cm.lifetime_aov, 0) as "lifetimeAov",
-          COALESCE(cm.aov_90d, 0) as "aov90d",
-          COALESCE(cm.aov_180d, 0) as "aov180d",
-          COALESCE(cm.aov_365d, 0) as "aov365d",
-          COALESCE(cm.last_gap_days, EXTRACT(DAYS FROM NOW() - c.last_order_date)) as "lastGapDays",
-          cm.avg_gap_days as "avgGapDays",
-          cm.median_gap_days as "medianGapDays",
-          cm.gap_std_days as "gapStdDays",
-          COALESCE(cm.frequency_type, 'new') as "frequencyType",
-          COALESCE(cm.aov_trend, 'new') as "aovTrend",
-          COALESCE(cm.total_orders, c.total_orders) as "totalOrders",
-          COALESCE(cm.total_spent, c.total_spent) as "totalSpent",
-          COALESCE(cm.first_order_at, c.last_order_date) as "firstOrderAt",
-          COALESCE(cm.last_order_at, c.last_order_date) as "lastOrderAt",
-          -- Calculate inactive days
+          c.mobile_number,
+          c.order_count,
+          c.lifetime_value,
+          c.aov,
+          c.last_order_at,
+          c.created_at,
           CASE 
-            WHEN c.last_order_date IS NULL THEN EXTRACT(DAYS FROM NOW() - c.created_at)
-            ELSE EXTRACT(DAYS FROM NOW() - c.last_order_date)
-          END as "inactiveDays"
-        FROM customers c
-        LEFT JOIN customer_metrics cm ON c.id = cm.customer_id AND c.organization_id = cm.organization_id
+            WHEN c.last_order_at IS NULL THEN EXTRACT(DAY FROM NOW() - c.created_at)
+            ELSE EXTRACT(DAY FROM NOW() - c.last_order_at)
+          END as inactive_days
+        FROM app.customers c
         WHERE c.organization_id = $1
-        ${dateFilter.where}
-        ORDER BY COALESCE(cm.lifetime_aov, c.average_order_value) DESC
-        LIMIT $${dateFilter.params.length + 2} OFFSET $${dateFilter.params.length + 3}
+        ${dateWhere}
+        ORDER BY c.created_at DESC
       `;
 
-      const params = [organizationId, ...dateFilter.params, limit, offset];
-      const result = await sequelize.query(query, {
-        replacements: params,
-        type: QueryTypes.SELECT
-      });
+      const result = await pool.query(query, params);
+      const allCustomers = result.rows;
 
-      // Classify customers into segments
-      const customers = result.map((customer: any) => {
+      // Classify and filter by segment
+      let filteredCustomers = allCustomers.map((customer: any) => {
         const segment = this.classifyCustomer(customer);
         return {
-          id: customer.id,
-          name: `${customer.firstName || ''} ${customer.lastName || ''}`.trim() || 'Unknown',
-          email: customer.email,
-          phone: customer.phone,
-          totalOrders: customer.totalOrders || 0,
-          totalSpent: customer.totalSpent || 0,
-          avgOrderValue: customer.avgOrderValue || 0,
-          lastOrderDate: customer.lastOrderDate,
-          inactiveDays: customer.inactiveDays || 0,
-          segment: segment.name,
-          segmentColor: segment.color,
-          createdAt: customer.createdAt
+          ...customer,
+          name: `${customer.firstname || ''} ${customer.lastname || ''}`.trim() || 'Unknown',
+          totalOrders: customer.order_count || 0,
+          totalSpent: customer.lifetime_value || 0,
+          avgOrderValue: customer.aov || 0,
+          lastOrderDate: customer.last_order_at,
+          inactiveDays: customer.inactive_days || 0,
+          segment: segment.id,
+          segmentName: segment.name,
+          segmentColor: segment.color
         };
       });
 
-      // Filter by segment if specified
-      const filteredCustomers = segmentId 
-        ? customers.filter(c => c.segment.toLowerCase().replace(/\s+/g, '_') === segmentId)
-        : customers;
+      // Filter by specific segment if requested
+      if (segmentId) {
+        filteredCustomers = filteredCustomers.filter(c => c.segment === segmentId);
+      }
 
-      // Get total count
-      const countQuery = `
-        SELECT COUNT(*) as total
-        FROM customers c
-        WHERE c.organization_id = $1
-        ${dateFilter.where}
-      `;
-      
-      const countResult = await sequelize.query(countQuery, {
-        replacements: [organizationId, ...dateFilter.params],
-        type: QueryTypes.SELECT
-      });
+      const total = filteredCustomers.length;
+      const paginatedCustomers = filteredCustomers.slice(offset, offset + limit);
 
       return {
-        customers: filteredCustomers,
-        total: parseInt((countResult[0] as any)?.total || '0')
+        customers: paginatedCustomers,
+        total
       };
     } catch (error) {
       console.error('Error getting customers by segment:', error);
-      throw new Error('Failed to get customers by segment');
-    }
-  }
-
-  /**
-   * Classify a customer into a segment using AOV and frequency data
-   */
-  private classifyCustomer(customer: any): CustomerSegment {
-    const { 
-      totalOrders, 
-      avgOrderValue, 
-      inactiveDays,
-      lifetimeAov,
-      avgGapDays,
-      frequencyType,
-      lastGapDays
-    } = customer;
-    
-    // Use AOV data if available, otherwise fallback to avgOrderValue
-    const aov = lifetimeAov || avgOrderValue || 0;
-    
-    // Use frequency data if available
-    const frequency = avgGapDays ? (30 / avgGapDays) : (totalOrders > 0 ? totalOrders / Math.max(1, inactiveDays / 30) : 0);
-    
-    // Use lastGapDays if available, otherwise fallback to inactiveDays
-    const recency = lastGapDays !== null ? lastGapDays : inactiveDays;
-
-    // Check each segment criteria
-    for (const segment of this.segments) {
-      if (this.matchesCriteria({ 
-        totalOrders, 
-        avgOrderValue: aov, 
-        inactiveDays: recency,
-        frequencyType,
-        avgGapDays 
-      }, segment.criteria, frequency)) {
-        return segment;
-      }
-    }
-
-    // Default to "Lost" if no criteria match
-    return this.segments.find(s => s.id === 'lost') || this.segments[0];
-  }
-
-  /**
-   * Check if customer matches segment criteria
-   */
-  private matchesCriteria(customer: any, criteria: any, frequency: number): boolean {
-    const { totalOrders, avgOrderValue, inactiveDays } = customer;
-
-    // Check average order value
-    if (criteria.avgOrderValue) {
-      if (criteria.avgOrderValue.min && avgOrderValue < criteria.avgOrderValue.min) return false;
-      if (criteria.avgOrderValue.max && avgOrderValue > criteria.avgOrderValue.max) return false;
-    }
-
-    // Check frequency
-    if (criteria.frequency) {
-      if (criteria.frequency.min && frequency < criteria.frequency.min) return false;
-      if (criteria.frequency.max && frequency > criteria.frequency.max) return false;
-    }
-
-    // Check total orders
-    if (criteria.totalOrders) {
-      if (criteria.totalOrders.min && totalOrders < criteria.totalOrders.min) return false;
-      if (criteria.totalOrders.max && totalOrders > criteria.totalOrders.max) return false;
-    }
-
-    // Check inactive days
-    if (criteria.inactiveDays) {
-      if (criteria.inactiveDays.min && inactiveDays < criteria.inactiveDays.min) return false;
-      if (criteria.inactiveDays.max && inactiveDays > criteria.inactiveDays.max) return false;
-    }
-
-    return true;
-  }
-
-  /**
-   * Get customer metrics
-   */
-  private async getCustomerMetrics(organizationId: string, dateFilter: any): Promise<any> {
-    const query = `
-      SELECT 
-        COUNT(*) as "totalCustomers",
-        COUNT(CASE WHEN c.created_at >= $2 THEN 1 END) as "newCustomers",
-        COUNT(CASE WHEN c.total_orders > 1 THEN 1 END) as "repeatCustomers",
-        COUNT(CASE WHEN c.last_order_date >= NOW() - INTERVAL '30 days' THEN 1 END) as "activeCustomers",
-        AVG(c.average_order_value) as "averageOrderValue",
-        CASE 
-          WHEN COUNT(*) > 0 THEN 
-            (COUNT(CASE WHEN c.total_orders > 1 THEN 1 END)::FLOAT / COUNT(*)::FLOAT) * 100
-          ELSE 0 
-        END as "retentionRate"
-      FROM customers c
-      WHERE c.organization_id = $1
-      ${dateFilter.where}
-    `;
-
-    const params = [organizationId, ...dateFilter.params];
-    const result = await sequelize.query(query, {
-      replacements: params,
-      type: QueryTypes.SELECT
-    });
-
-    const metrics = result[0];
-    
-    // Calculate engagement metrics
-    const engagementQuery = `
-      SELECT 
-        COUNT(*) as "totalInteractions",
-        AVG(interaction_count) as "avgInteractionsPerCustomer"
-      FROM (
-        SELECT c.id, COUNT(*) as interaction_count
-        FROM customers c
-        LEFT JOIN whatsapp_messages wm ON c.id = wm.customer_id
-        WHERE c.organization_id = $1
-        ${dateFilter.where}
-        GROUP BY c.id
-      ) interactions
-    `;
-
-    const engagementResult = await sequelize.query(engagementQuery, {
-      replacements: params,
-      type: QueryTypes.SELECT
-    });
-
-    return {
-      totalCustomers: parseInt((metrics as any)?.totalCustomers) || 0,
-      newCustomers: parseInt((metrics as any)?.newCustomers) || 0,
-      repeatCustomers: parseInt((metrics as any)?.repeatCustomers) || 0,
-      activeCustomers: parseInt((metrics as any)?.activeCustomers) || 0,
-      retentionRate: parseFloat((metrics as any)?.retentionRate) || 0,
-      averageOrderValue: parseFloat((metrics as any)?.averageOrderValue) || 0,
-      engagement: {
-        totalInteractions: parseInt((engagementResult[0] as any)?.totalInteractions) || 0,
-        avgInteractionsPerCustomer: parseFloat((engagementResult[0] as any)?.avgInteractionsPerCustomer) || 0,
-        engagementRate: 0 // Will be calculated based on active customers
-      }
-    };
-  }
-
-  /**
-   * Get segment data
-   */
-  private async getSegmentData(organizationId: string, dateFilter: any): Promise<any> {
-    const customers = await this.getCustomersBySegment({
-      organizationId,
-      limit: 10000, // Get all customers for segmentation
-      startDate: dateFilter.startDate,
-      endDate: dateFilter.endDate
-    });
-
-    const segmentStats: any = {};
-    const totalCustomers = customers.customers.length;
-
-    // Initialize all segments
-    this.segments.forEach(segment => {
-      segmentStats[segment.id] = {
-        count: 0,
-        percentage: 0,
-        totalValue: 0,
-        avgValue: 0
-      };
-    });
-
-    // Count customers in each segment
-    customers.customers.forEach(customer => {
-      const segmentId = customer.segment.toLowerCase().replace(/\s+/g, '_');
-      if (segmentStats[segmentId]) {
-        segmentStats[segmentId].count++;
-        segmentStats[segmentId].totalValue += customer.totalSpent;
-      }
-    });
-
-    // Calculate percentages and averages
-    Object.keys(segmentStats).forEach(segmentId => {
-      const stats = segmentStats[segmentId];
-      stats.percentage = totalCustomers > 0 ? (stats.count / totalCustomers) * 100 : 0;
-      stats.avgValue = stats.count > 0 ? stats.totalValue / stats.count : 0;
-    });
-
-    return segmentStats;
-  }
-
-  /**
-   * Get trend data
-   */
-  private async getTrendData(organizationId: string, dateFilter: any, period: string): Promise<any> {
-    const interval = period === 'daily' ? 'day' : period === 'weekly' ? 'week' : 'month';
-    
-    const query = `
-      SELECT 
-        DATE_TRUNC('${interval}', c.created_at) as period,
-        COUNT(CASE WHEN c.created_at >= $2 THEN 1 END) as "newCustomers",
-        COUNT(CASE WHEN c.last_order_date >= DATE_TRUNC('${interval}', c.created_at) THEN 1 END) as "activeCustomers",
-        SUM(c.total_spent) as "totalValue"
-      FROM customers c
-      WHERE c.organization_id = $1
-      ${dateFilter.where}
-      GROUP BY DATE_TRUNC('${interval}', c.created_at)
-      ORDER BY period DESC
-      LIMIT 12
-    `;
-
-    const params = [organizationId, ...dateFilter.params];
-    const result = await sequelize.query(query, {
-      replacements: params,
-      type: QueryTypes.SELECT
-    });
-
-    return {
-      daily: period === 'daily' ? result : [],
-      monthly: period === 'monthly' ? result : []
-    };
-  }
-
-  /**
-   * Build date filter for queries
-   */
-  private buildDateFilter(startDate?: Date, endDate?: Date): any {
-    if (!startDate && !endDate) {
-      return {
-        where: '',
-        params: [],
-        startDate: null,
-        endDate: null
-      };
-    }
-
-    let where = '';
-    const params: any[] = [];
-
-    if (startDate) {
-      where += ' AND c.created_at >= $' + (params.length + 1);
-      params.push(startDate);
-    }
-
-    if (endDate) {
-      where += ' AND c.created_at <= $' + (params.length + 1);
-      params.push(endDate);
-    }
-
-    return {
-      where,
-      params,
-      startDate,
-      endDate
-    };
-  }
-
-  /**
-   * Get all segments configuration
-   */
-  getSegments(): CustomerSegment[] {
-    return this.segments;
-  }
-
-  /**
-   * Get segment by ID
-   */
-  getSegmentById(segmentId: string): CustomerSegment | undefined {
-    return this.segments.find(segment => segment.id === segmentId);
-  }
-
-  /**
-   * Compare different customer segments
-   */
-  async compareSegments(organizationId: string, segmentIds: string[], dateFilter: any): Promise<any> {
-    try {
-      const results = [];
-      for (const segmentId of segmentIds) {
-        const segment = this.getSegmentById(segmentId);
-        if (segment) {
-          const customers = await this.getCustomersBySegment({
-            organizationId,
-            segmentId,
-            limit: 1000,
-            offset: 0,
-            startDate: dateFilter.startDate,
-            endDate: dateFilter.endDate
-          });
-          results.push({
-            segmentId,
-            segmentName: segment.name,
-            customerCount: customers.total,
-            customers: customers.customers
-          });
-        }
-      }
-      return results;
-    } catch (error) {
-      console.error('Error comparing segments:', error);
-      throw new Error('Failed to compare segments');
-    }
-  }
-
-  /**
-   * Compare different time periods
-   */
-  async comparePeriods(organizationId: string, periods: any): Promise<any> {
-    try {
-      const currentPeriod = await this.getCustomerInsights({
-        organizationId,
-        startDate: periods.current.startDate,
-        endDate: periods.current.endDate,
-        period: 'monthly'
-      });
-
-      const comparePeriod = await this.getCustomerInsights({
-        organizationId,
-        startDate: periods.compare.startDate,
-        endDate: periods.compare.endDate,
-        period: 'monthly'
-      });
-
-      return {
-        current: currentPeriod,
-        compare: comparePeriod,
-        changes: {
-          totalCustomers: currentPeriod.totalCustomers - comparePeriod.totalCustomers,
-          newCustomers: currentPeriod.newCustomers - comparePeriod.newCustomers,
-          averageOrderValue: currentPeriod.averageOrderValue - comparePeriod.averageOrderValue,
-          retentionRate: currentPeriod.retentionRate - comparePeriod.retentionRate
-        }
-      };
-    } catch (error) {
-      console.error('Error comparing periods:', error);
-      throw new Error('Failed to compare periods');
+      throw error;
     }
   }
 
@@ -670,65 +590,111 @@ class CustomerInsightsService {
     format: 'csv' | 'pdf';
     startDate?: Date;
     endDate?: Date;
-  }): Promise<Buffer> {
+  }): Promise<string> {
     try {
       const { organizationId, segmentId, format, startDate, endDate } = options;
-      
-      const customers = await this.getCustomersBySegment({
+
+      // Get customers
+      const result = await this.getCustomersBySegment({
         organizationId,
         segmentId,
         limit: 10000,
+        offset: 0,
         startDate,
         endDate
       });
 
       if (format === 'csv') {
-        return this.generateCSV(customers.customers);
+        // Generate CSV
+        const headers = ['Name', 'Email', 'Phone', 'Orders', 'Total Spent', 'Avg Order', 'Last Order', 'Inactive Days', 'Segment'];
+        const rows = result.customers.map(c => [
+          c.name,
+          c.email || '',
+          c.mobile_number || '',
+          c.totalOrders,
+          c.totalSpent.toFixed(2),
+          c.avgOrderValue.toFixed(2),
+          c.lastOrderDate ? new Date(c.lastOrderDate).toLocaleDateString() : 'Never',
+          c.inactiveDays,
+          c.segmentName
+        ]);
+
+        const csv = [headers, ...rows].map(row => row.join(',')).join('\n');
+        return csv;
       } else {
-        return this.generatePDF(customers.customers);
+        // For PDF, return a simple text representation
+        // In production, you'd use a PDF library like pdfkit
+        return 'PDF export not yet implemented';
       }
     } catch (error) {
       console.error('Error exporting customer data:', error);
-      throw new Error('Failed to export customer data');
+      throw error;
     }
   }
 
   /**
-   * Generate CSV export
+   * Compare segments
    */
-  private generateCSV(customers: CustomerSegmentData[]): Buffer {
-    const headers = [
-      'Name', 'Email', 'Phone', 'Total Orders', 'Total Spent', 
-      'Avg Order Value', 'Last Order Date', 'Inactive Days', 'Segment'
-    ];
+  async compareSegments(
+    organizationId: string,
+    segmentIds: string[],
+    dateFilter: { startDate?: Date; endDate?: Date }
+  ): Promise<any> {
+    const comparison: any = {};
 
-    const rows = customers.map(customer => [
-      customer.name,
-      customer.email,
-      customer.phone || '',
-      customer.totalOrders,
-      customer.totalSpent,
-      customer.avgOrderValue,
-      customer.lastOrderDate?.toISOString().split('T')[0] || '',
-      customer.inactiveDays,
-      customer.segment
-    ]);
+    for (const segmentId of segmentIds) {
+      const result = await this.getCustomersBySegment({
+        organizationId,
+        segmentId,
+        limit: 10000,
+        ...dateFilter
+      });
 
-    const csvContent = [headers, ...rows]
-      .map(row => row.map(field => `"${field}"`).join(','))
-      .join('\n');
+      comparison[segmentId] = {
+        count: result.total,
+        totalValue: result.customers.reduce((sum, c) => sum + c.totalSpent, 0),
+        avgValue: result.total > 0 
+          ? result.customers.reduce((sum, c) => sum + c.totalSpent, 0) / result.total 
+          : 0
+      };
+    }
 
-    return Buffer.from(csvContent, 'utf-8');
+    return comparison;
   }
 
   /**
-   * Generate PDF export
+   * Compare periods
    */
-  private generatePDF(customers: CustomerSegmentData[]): Buffer {
-    // This would integrate with a PDF generation library like puppeteer or jsPDF
-    // For now, return a placeholder
-    return Buffer.from('PDF export not implemented yet', 'utf-8');
+  async comparePeriods(
+    organizationId: string,
+    periods: {
+      current: { startDate?: Date; endDate?: Date };
+      compare: { startDate?: Date; endDate?: Date };
+    }
+  ): Promise<any> {
+    const currentInsights = await this.getCustomerInsights({
+      organizationId,
+      ...periods.current
+    });
+
+    const compareInsights = await this.getCustomerInsights({
+      organizationId,
+      ...periods.compare
+    });
+
+    return {
+      current: currentInsights,
+      compare: compareInsights,
+      changes: {
+        totalCustomers: currentInsights.totalCustomers - compareInsights.totalCustomers,
+        newCustomers: currentInsights.newCustomers - compareInsights.newCustomers,
+        activeCustomers: currentInsights.activeCustomers - compareInsights.activeCustomers,
+        averageOrderValue: currentInsights.averageOrderValue - compareInsights.averageOrderValue,
+        retentionRate: currentInsights.retentionRate - compareInsights.retentionRate
+      }
+    };
   }
 }
 
 export default new CustomerInsightsService();
+
