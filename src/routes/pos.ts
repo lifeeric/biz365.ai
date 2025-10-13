@@ -392,25 +392,126 @@ router.post('/integrations/:id/sync', authenticateToken, async (req, res) => {
       );
     }
 
-    // Simulate sync process (in real implementation, this would call POS APIs)
+    // Start async sync process (in real implementation, this would call POS APIs)
+    // For now, we'll process any existing POS clients and import them as customers
     setTimeout(async () => {
       try {
-        // Simulate successful sync (handle missing table gracefully)
+        let recordsProcessed = 0;
+        let recordsCreated = 0;
+        let recordsUpdated = 0;
+        let recordsFailed = 0;
+
+        // Import POS clients as customers
+        if (sync_type === 'clients' || sync_type === 'all') {
+          try {
+            // Get POS clients from this integration
+            const clientsResult = await query(`
+              SELECT * FROM app.pos_clients
+              WHERE pos_integration_id = $1 AND deleted_at IS NULL
+            `, [id]);
+
+            for (const client of clientsResult.rows) {
+              try {
+                recordsProcessed++;
+
+                // Format phone number
+                const formatPhone = (phone: string) => {
+                  if (!phone) return null;
+                  const digits = phone.replace(/\D/g, '');
+                  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+                  if (digits.length === 10) return `+1${digits}`;
+                  return phone;
+                };
+
+                const mobileNumber = formatPhone(client.phone);
+
+                // Upsert customer in customers table
+                const customerResult = await query(`
+                  INSERT INTO app.customers (
+                    organization_id,
+                    user_id,
+                    firstname,
+                    lastname,
+                    email,
+                    mobile_number,
+                    address_line1,
+                    source,
+                    order_count,
+                    lifetime_value,
+                    last_order_at,
+                    created_at,
+                    updated_at
+                  ) VALUES (
+                    (SELECT organization_id FROM app.users WHERE id = $1),
+                    $1,
+                    $2,
+                    '',
+                    $3,
+                    $4,
+                    $5,
+                    'POS',
+                    $6,
+                    $7,
+                    $8,
+                    NOW(),
+                    NOW()
+                  )
+                  ON CONFLICT (organization_id, email) WHERE email IS NOT NULL
+                  DO UPDATE SET
+                    mobile_number = COALESCE(EXCLUDED.mobile_number, app.customers.mobile_number),
+                    address_line1 = COALESCE(EXCLUDED.address_line1, app.customers.address_line1),
+                    order_count = EXCLUDED.order_count,
+                    lifetime_value = EXCLUDED.lifetime_value,
+                    last_order_at = EXCLUDED.last_order_at,
+                    updated_at = NOW()
+                  RETURNING id, (xmax = 0) AS inserted
+                `, [
+                  userId,
+                  client.client_name || 'POS Customer',
+                  client.email,
+                  mobileNumber,
+                  client.address,
+                  client.total_orders || 0,
+                  client.total_spent || 0,
+                  client.last_order_date
+                ]);
+
+                if (customerResult.rows[0].inserted) {
+                  recordsCreated++;
+                } else {
+                  recordsUpdated++;
+                }
+              } catch (clientError) {
+                console.error('Error importing POS client as customer:', clientError);
+                recordsFailed++;
+              }
+            }
+          } catch (error) {
+            console.warn('Error fetching POS clients for import:', error);
+          }
+        }
+
+        // Update sync log with results
         if (syncLogId) {
           try {
             await query(
               `UPDATE app.pos_sync_logs 
-               SET status = 'success', records_processed = 10, records_created = 5, records_updated = 3, records_failed = 2,
-                   completed_at = NOW(), duration_seconds = 30
+               SET status = 'success', 
+                   records_processed = $2, 
+                   records_created = $3, 
+                   records_updated = $4, 
+                   records_failed = $5,
+                   completed_at = NOW(), 
+                   duration_seconds = EXTRACT(EPOCH FROM (NOW() - started_at))
                WHERE id = $1`,
-              [syncLogId]
+              [syncLogId, recordsProcessed, recordsCreated, recordsUpdated, recordsFailed]
             );
           } catch (error) {
             console.warn('pos_sync_logs table not found, skipping sync log update');
           }
         }
 
-        // Update integration with sync completion (handle missing columns gracefully)
+        // Update integration with sync completion
         try {
           await query(
             `UPDATE app.user_pos_integrations 
@@ -419,7 +520,6 @@ router.post('/integrations/:id/sync', authenticateToken, async (req, res) => {
             [id]
           );
         } catch (error) {
-          // If columns don't exist, just update the timestamp
           console.warn('sync_status or last_sync_at columns not found, updating timestamp only');
           await query(
             `UPDATE app.user_pos_integrations 
@@ -428,10 +528,37 @@ router.post('/integrations/:id/sync', authenticateToken, async (req, res) => {
             [id]
           );
         }
+
+        console.log(`✅ POS sync completed: ${recordsCreated} created, ${recordsUpdated} updated, ${recordsFailed} failed`);
       } catch (error) {
-        console.error('Error updating sync status:', error);
+        console.error('Error in POS sync process:', error);
+        
+        // Mark sync as failed
+        if (syncLogId) {
+          try {
+            await query(
+              `UPDATE app.pos_sync_logs 
+               SET status = 'failed', error_message = $2, completed_at = NOW()
+               WHERE id = $1`,
+              [syncLogId, error instanceof Error ? error.message : String(error)]
+            );
+          } catch (logError) {
+            console.error('Error updating sync log:', logError);
+          }
+        }
+
+        try {
+          await query(
+            `UPDATE app.user_pos_integrations 
+             SET sync_status = 'failed', updated_at = NOW()
+             WHERE id = $1`,
+            [id]
+          );
+        } catch (statusError) {
+          console.error('Error updating sync status:', statusError);
+        }
       }
-    }, 2000);
+    }, 100); // Start immediately
 
     res.json({ 
       ok: true, 
