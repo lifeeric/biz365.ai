@@ -873,4 +873,76 @@ router.post('/services/reorder', [
   }
 });
 
+// POST /api/mybusiness/products/reorder - Reorder products
+router.post('/products/reorder', async (req: Request, res: Response) => {
+  try {
+    const organizationId = getUserOrgId(req);
+    const userId = getUserId(req);
+    const { products } = req.body;
+
+    if (!Array.isArray(products)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Products array is required'
+      });
+    }
+
+    // Update serial numbers for each product
+    for (const product of products) {
+      await pool.query(`
+        UPDATE app.business_products
+        SET serial_number = $1, updated_at = NOW()
+        WHERE id = $2 AND organization_id = $3 AND user_id = $4
+      `, [product.serial_number, product.id, organizationId, userId]);
+    }
+
+    res.json({
+      success: true,
+      message: 'Products reordered successfully'
+    });
+  } catch (error) {
+    console.error('Error reordering products:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to reorder products'
+    });
+  }
+});
+
+// POST /api/mybusiness/services/reorder - Reorder services
+router.post('/services/reorder', async (req: Request, res: Response) => {
+  try {
+    const organizationId = getUserOrgId(req);
+    const userId = getUserId(req);
+    const { services } = req.body;
+
+    if (!Array.isArray(services)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Services array is required'
+      });
+    }
+
+    // Update serial numbers for each service
+    for (const service of services) {
+      await pool.query(`
+        UPDATE app.business_services
+        SET serial_number = $1, updated_at = NOW()
+        WHERE id = $2 AND organization_id = $3 AND user_id = $4
+      `, [service.serial_number, service.id, organizationId, userId]);
+    }
+
+    res.json({
+      success: true,
+      message: 'Services reordered successfully'
+    });
+  } catch (error) {
+    console.error('Error reordering services:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to reorder services'
+    });
+  }
+});
+
 export default router;

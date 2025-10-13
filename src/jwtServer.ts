@@ -35,13 +35,13 @@ import customerInsightsRoutes from './routes/customerInsights';
 import posImportRoutes from './routes/pos-import';
 import campaignRoutes from './routes/campaigns';
 import festivalCampaignRoutes from './routes/festivalCampaigns';
+import mybusinessRoutes from './routes/mybusiness';
 import autoCampaignRoutes from './routes/autoCampaigns';
+import loyaltyRoutes from './routes/loyalty';
 import emailRoutes from './routes/email';
 import userRoutes from './routes/users';
 import qrCodeRoutes from './routes/qr-codes';
 import unsplashRoutes from './routes/unsplash';
-import mybusinessRoutes from './routes/mybusiness';
-import loyaltyRoutes from './routes/loyalty';
 import RealtimeLoyaltySyncService from './services/realtimeLoyaltySyncService';
 import { router as jwtOAuth } from './web/jwtOAuth'; // NEW: JWT-based OAuth
 import { router as redirect } from './web/redirect';
@@ -152,6 +152,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/qr-codes', qrCodeRoutes);
 app.use('/api/unsplash', unsplashRoutes);
 app.use('/api/mybusiness', mybusinessRoutes);
+app.use('/api/autocampaigns', autoCampaignRoutes);
 app.use('/api/loyalty', loyaltyRoutes);
 
 // Web Routes
