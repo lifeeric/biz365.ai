@@ -111,7 +111,7 @@ export function rateLimiter(req: Request, res: Response, next: NextFunction): vo
   
   // Check rate limit
   smartRedisService.checkRateLimit(clientIP, config.maxRequests, config.windowMs)
-    .then(({ allowed, remaining, resetTime }) => {
+    .then(({ allowed, remaining, resetTime }: { allowed: boolean; remaining: number; resetTime: number }) => {
       // Set rate limit headers
       res.set({
         'X-RateLimit-Limit': config.maxRequests.toString(),
@@ -133,7 +133,7 @@ export function rateLimiter(req: Request, res: Response, next: NextFunction): vo
       // Rate limit OK, continue
       next();
     })
-    .catch((error) => {
+    .catch((error: any) => {
       console.error('Rate limiting error:', error);
       // On error, allow the request but log the issue
       next();
@@ -152,7 +152,7 @@ export function strictRateLimiter(maxRequests: number = 5, windowMs: number = 15
     }
     
     smartRedisService.checkRateLimit(clientIP, maxRequests, windowMs)
-      .then(({ allowed, remaining, resetTime }) => {
+      .then(({ allowed, remaining, resetTime }: { allowed: boolean; remaining: number; resetTime: number }) => {
         res.set({
           'X-RateLimit-Limit': maxRequests.toString(),
           'X-RateLimit-Remaining': remaining.toString(),
@@ -170,7 +170,7 @@ export function strictRateLimiter(maxRequests: number = 5, windowMs: number = 15
         
         next();
       })
-      .catch((error) => {
+      .catch((error: any) => {
         console.error('Strict rate limiting error:', error);
         next();
       });
@@ -190,7 +190,7 @@ export function ipRateLimiter(keyPrefix: string, maxRequests: number, windowMs: 
     }
     
     smartRedisService.checkRateLimit(key, maxRequests, windowMs)
-      .then(({ allowed, remaining, resetTime }) => {
+      .then(({ allowed, remaining, resetTime }: { allowed: boolean; remaining: number; resetTime: number }) => {
         res.set({
           'X-RateLimit-Limit': maxRequests.toString(),
           'X-RateLimit-Remaining': remaining.toString(),
@@ -208,7 +208,7 @@ export function ipRateLimiter(keyPrefix: string, maxRequests: number, windowMs: 
         
         next();
       })
-      .catch((error) => {
+      .catch((error: any) => {
         console.error('IP rate limiting error:', error);
         next();
       });
@@ -233,7 +233,7 @@ export function userRateLimiter(maxRequests: number, windowMs: number) {
     }
     
     smartRedisService.checkRateLimit(key, maxRequests, windowMs)
-      .then(({ allowed, remaining, resetTime }) => {
+      .then(({ allowed, remaining, resetTime }: { allowed: boolean; remaining: number; resetTime: number }) => {
         res.set({
           'X-RateLimit-Limit': maxRequests.toString(),
           'X-RateLimit-Remaining': remaining.toString(),
@@ -251,7 +251,7 @@ export function userRateLimiter(maxRequests: number, windowMs: number) {
         
         next();
       })
-      .catch((error) => {
+      .catch((error: any) => {
         console.error('User rate limiting error:', error);
         next();
       });

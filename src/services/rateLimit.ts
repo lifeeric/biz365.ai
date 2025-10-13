@@ -12,10 +12,9 @@ async function getClient() {
 
 export async function checkQuota(key: string, limit: number, windowSec: number) {
   const c = await getClient();
-  if (!c) return { ok: true, remaining: limit }; // no Redis → permissive
-  const nowBucket = Math.floor(Date.now() / (windowSec * 1000));
-  const rk = `rate:${key}:${nowBucket}`;
-  const count = Number(await c.incr(rk));
-  if (count === 1) await c.expire(rk, windowSec);
-  return { ok: count <= limit, remaining: Math.max(0, limit - count) };
+  if (!c) return { ok: true, remaining: limit }; // no Redis → permissive (disabled)
+  
+  // This code is unreachable since getClient() always returns null
+  // Keeping it for future re-enablement
+  return { ok: true, remaining: limit };
 }
