@@ -25,6 +25,7 @@ import posRoutes from './routes/pos';
 import nfcRoutes from './routes/nfc';
 import biztagRoutes from './routes/biztag';
 import billingRoutes from './routes/billing';
+import paymentsRoutes from './routes/payments';
 import googleBusinessRoutes from './routes/googleBusiness';
 import businessSearchRoutes from './routes/businessSearch';
 import googlePlacesRoutes from './routes/googlePlaces';
@@ -53,6 +54,8 @@ import whatsappChatRoutes from './routes/whatsappChat';
 import magicQrRoutes from './routes/magicQr';
 import integratedServicesRoutes from './routes/integratedServices';
 import loyaltyRoutes from './routes/loyalty';
+import adminRoutes from './routes/admin';
+import superAdminRoutes from './routes/superAdmin';
 import { sendMail, isMailEnabled } from './services/mailer';
 import { otpEmailTemplate } from './services/templates/otpEmail';
 // import { initializeWebSocket } from './services/websocketService';
@@ -111,21 +114,22 @@ const sessionStore = env.nodeEnv === 'production'
     })
   : undefined; // Use memory store in development
 
+// Enhanced session configuration for better OAuth compatibility
 app.use(session({
   store: sessionStore,
   secret: env.jwtSecret,
   resave: false,
-  saveUninitialized: true, // Allow uninitialized sessions for OAuth
+  saveUninitialized: false, // Only save sessions that are actually used
   rolling: true, // Reset expiration on activity
   cookie: {
     secure: env.nodeEnv === 'production',
     httpOnly: true,
-    maxAge: 24 * 60 * 60 * 1000, // 24 hours
-    sameSite: env.nodeEnv === 'production' ? 'none' : 'lax', // Required for cross-domain OAuth
-    domain: env.cookieDomain, // Use configured cookie domain for cross-subdomain sharing
-    path: '/' // Ensure cookie is available for all paths
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days (increased from 24 hours)
+    sameSite: env.nodeEnv === 'production' ? 'none' : 'lax',
+    domain: env.cookieDomain,
+    path: '/'
   },
-  name: 'connect.sid' // Explicit session cookie name
+  name: 'biz365.session' // Custom session name to avoid conflicts
 }));
 
 // Test session middleware
@@ -375,6 +379,7 @@ app.use('/pos', posRoutes); // POS integration management
 app.use('/nfc', nfcRoutes); // NFC tag management
 app.use('/api/biztag', biztagRoutes); // BizTag configuration
 app.use('/api/billing', billingRoutes); // Billing and subscription management
+app.use('/api/payments', paymentsRoutes); // Stripe payment integration
 app.use('/api/google-business', googleBusinessRoutes); // Google Business Profile integration
 app.use('/api/business', businessSearchRoutes); // Business search using Google Places API
 app.use('/api/google-places', googlePlacesRoutes); // Google Places API configuration for client-side
@@ -398,6 +403,8 @@ app.use('/api/whatsapp-chat', whatsappChatRoutes); // WhatsApp Chat management
 app.use('/api/magic-qr', magicQrRoutes); // Magic QR management
 app.use('/api/integrated', integratedServicesRoutes); // Integrated services dashboard
 app.use('/api/loyalty', loyaltyRoutes); // POS-driven loyalty engine
+app.use('/api/admin', adminRoutes); // Organization admin routes
+app.use('/api/super-admin', superAdminRoutes); // Platform super admin routes
 app.use('/', redirect); // /r/:uid lives here
 
 // IMPORTANT: avoid buggy wildcard routes that break path-to-regexp
@@ -450,7 +457,23 @@ async function startServer() {
   });
 }
 
-startServer().catch(console.error);
+// Initialize OAuth state manager
+import OAuthStateManager from './middleware/oauthStateManager';
+
+startServer().then(async () => {
+  // Initialize OAuth state manager
+  await OAuthStateManager.ensureTableExists();
+  console.log('🔐 OAuth state manager initialized');
+  
+  // Clean up expired states every 5 minutes
+  setInterval(async () => {
+    try {
+      await OAuthStateManager.cleanupExpiredStates();
+    } catch (error) {
+      console.error('Error cleaning up expired OAuth states:', error);
+    }
+  }, 5 * 60 * 1000);
+}).catch(console.error);
 
 // Graceful shutdown
 process.on('SIGTERM', async () => { 

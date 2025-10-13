@@ -131,7 +131,7 @@ export class LoyaltyService {
         ]);
 
         await client.query('COMMIT');
-        return {
+    return {
           success: false,
           message: 'Customer not found - queued for manual matching',
           queued: true,
