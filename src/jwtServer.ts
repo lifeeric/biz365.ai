@@ -8,6 +8,8 @@ import pinoHttp from 'pino-http';
 import { env } from './config/env';
 import { runtimeEnv } from './config/runtimeEnv';
 import { pingDb, pool } from './db/pg';
+import { query } from './db/database';
+import { authenticateToken } from './middleware/auth';
 import app from './app';
 import oauthGoogleRoutes from './routes/oauthGoogle';
 import authRoutes from './routes/auth';
@@ -122,6 +124,53 @@ app.get('/health', async (req, res) => {
 
 // OAuth Routes
 app.use('/oauth', oauthGoogleRoutes);
+
+// Direct auth route for frontend compatibility
+app.get('/auth/me', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user?.userId;
+    
+    const result = await query(`
+      SELECT 
+        u.id, u.email, u.name, u.google_id, u.organization_id,
+        u.email_verified, u.created_at, u.updated_at,
+        o.name as organization_name
+      FROM app.users u
+      LEFT JOIN app.organizations o ON u.organization_id = o.id
+      WHERE u.id = $1
+    `, [userId]);
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'User not found'
+      });
+    }
+    
+    const user = result.rows[0];
+    
+    res.json({
+      success: true,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        googleId: user.google_id,
+        organizationId: user.organization_id,
+        organizationName: user.organization_name,
+        emailVerified: user.email_verified,
+        createdAt: user.created_at,
+        updatedAt: user.updated_at
+      }
+    });
+  } catch (error) {
+    console.error('❌ Error fetching user info:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch user info'
+    });
+  }
+});
 
 // API Routes
 app.use('/api/auth', authRoutes);

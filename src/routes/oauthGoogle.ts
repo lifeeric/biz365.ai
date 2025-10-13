@@ -13,6 +13,19 @@ const oauth2Client = new OAuth2Client(
   process.env.OAUTH_GOOGLE_REDIRECT_URI
 );
 
+// GET /oauth/config - Check OAuth configuration (for debugging)
+router.get('/config', (req, res) => {
+  res.json({
+    googleClientId: process.env.GOOGLE_CLIENT_ID ? 'SET' : 'NOT SET',
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ? 'SET' : 'NOT SET',
+    redirectUri: process.env.OAUTH_GOOGLE_REDIRECT_URI || 'NOT SET',
+    jwtSecret: process.env.JWT_SECRET ? 'SET' : 'NOT SET',
+    cookieDomain: process.env.COOKIE_DOMAIN || '.biz365.ai',
+    successRedirect: process.env.OAUTH_SUCCESS_REDIRECT || 'NOT SET',
+    errorRedirect: process.env.OAUTH_ERROR_REDIRECT || 'NOT SET'
+  });
+});
+
 // Cookie configuration
 const cookieConfig = {
   httpOnly: true,
@@ -26,6 +39,22 @@ const cookieConfig = {
 router.get('/google', async (req, res) => {
   try {
     console.log('🔐 Starting Google OAuth flow...');
+    
+    // Check if required environment variables are set
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      console.error('❌ GOOGLE_CLIENT_ID not set');
+      return res.status(500).json({ error: 'Google OAuth not configured' });
+    }
+    
+    if (!process.env.GOOGLE_CLIENT_SECRET) {
+      console.error('❌ GOOGLE_CLIENT_SECRET not set');
+      return res.status(500).json({ error: 'Google OAuth not configured' });
+    }
+    
+    if (!process.env.JWT_SECRET) {
+      console.error('❌ JWT_SECRET not set');
+      return res.status(500).json({ error: 'JWT secret not configured' });
+    }
 
     // Generate a random state parameter
     const state = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
@@ -49,10 +78,16 @@ router.get('/google', async (req, res) => {
     });
 
     console.log('🔗 Redirecting to Google OAuth:', authUrl);
+    console.log('🔍 OAuth client config:', {
+      clientId: process.env.GOOGLE_CLIENT_ID ? 'SET' : 'NOT SET',
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET ? 'SET' : 'NOT SET',
+      redirectUri: process.env.OAUTH_GOOGLE_REDIRECT_URI || 'NOT SET'
+    });
+    
     res.redirect(authUrl);
   } catch (error) {
     console.error('❌ Error initiating Google OAuth:', error);
-    res.redirect(`${process.env.OAUTH_ERROR_REDIRECT}?error=oauth_init_failed`);
+    res.redirect(`${process.env.OAUTH_ERROR_REDIRECT}?error=oauth_init_failed&message=${encodeURIComponent((error as Error).message)}`);
   }
 });
 
