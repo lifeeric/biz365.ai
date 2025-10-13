@@ -40,14 +40,14 @@ class OAuthStateManager {
       `, [state, nonce, codeVerifier, req.query.redirect_uri || null, expiresAt, req.sessionID]);
 
       // Also store in session as backup
-      req.session.oauthState = {
+      req.session.oauthState = JSON.stringify({
         state,
         nonce,
         codeVerifier,
         redirectUri: req.query.redirect_uri || null,
         createdAt: new Date(),
         expiresAt
-      };
+      });
 
       // Return state to client
       res.json({ state, nonce });
@@ -77,15 +77,18 @@ class OAuthStateManager {
 
       if (dbResult.rows.length === 0) {
         // Check session as backup
-        if (!req.session.oauthState || 
-            req.session.oauthState.state !== state ||
-            new Date() > new Date(req.session.oauthState.expiresAt)) {
+        if (!req.session.oauthState) {
+          return res.status(400).json({ error: 'Invalid or expired OAuth state' });
+        }
+        
+        const sessionState = JSON.parse(req.session.oauthState);
+        if (sessionState.state !== state || new Date() > new Date(sessionState.expiresAt)) {
           return res.status(400).json({ error: 'Invalid or expired OAuth state' });
         }
       }
 
       // Store validated state info in request
-      req.oauthState = dbResult.rows[0] || req.session.oauthState;
+      (req as any).oauthState = dbResult.rows[0] || (req.session.oauthState ? JSON.parse(req.session.oauthState) : null);
       
       next();
     } catch (error) {

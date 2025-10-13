@@ -215,7 +215,7 @@ router.get('/google/callback', async (req, res) => {
       if (dbResult.rows.length > 0) {
         oauthStateData = dbResult.rows[0];
         console.log(`[OAuth] OAuth state validated from database [${correlationId}]`, {
-          state: state.slice(0, 8) + '...',
+          state: state?.slice(0, 8) + '...',
           context: oauthStateData.context
         });
         

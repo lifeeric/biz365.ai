@@ -12,6 +12,8 @@ export interface SuperAdminRequest extends Request {
     email: string;
     role: string;
     orgId?: string;
+    firstName?: string;
+    lastName?: string;
   };
 }
 
