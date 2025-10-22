@@ -52,6 +52,7 @@ import { router as jwtOAuth } from './web/jwtOAuth'; // NEW: JWT-based OAuth
 import { router as redirect } from './web/redirect';
 import { initializeRedis, disconnectRedis } from './lib/redis';
 import JWTOAuthStateManager from './middleware/jwtOAuthStateManager';
+import { runMigrations } from './lib/runMigrations';
 
 const server = createServer(app);
 
@@ -236,25 +237,43 @@ app.use((req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// Start server
+// Start server with migrations
 const PORT = env.port || 3000;
-server.listen(PORT, async () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`📊 Environment: ${env.nodeEnv}`);
-  console.log(`🔐 Auth Method: JWT Stateless (httpOnly cookies)`);
-  console.log(`🌐 CORS Origins: ${runtimeEnv.allowedOrigins.join(', ')}`);
-  console.log(`🍪 Cookie Domain: ${runtimeEnv.cookieDomain}`);
-  
-  // Initialize Redis
-  await initializeRedis();
-  
-  // Start real-time loyalty sync service
-  RealtimeLoyaltySyncService.start();
-  
-  // Start Birthday & Anniversary AutoCampaign Service
-  const birthdayAnniversaryService = BirthdayAnniversaryAutoCampaignService.getInstance();
-  birthdayAnniversaryService.start();
-});
+
+async function startServer() {
+  try {
+    // Run database migrations FIRST
+    console.log('🗄️  Initializing database...');
+    await runMigrations();
+    console.log('✅ Database ready');
+
+    // Start HTTP server
+    server.listen(PORT, async () => {
+      console.log(`🚀 Server running on port ${PORT}`);
+      console.log(`📊 Environment: ${env.nodeEnv}`);
+      console.log(`🔐 Auth Method: JWT Stateless (httpOnly cookies)`);
+      console.log(`🌐 CORS Origins: ${runtimeEnv.allowedOrigins.join(', ')}`);
+      console.log(`🍪 Cookie Domain: ${runtimeEnv.cookieDomain}`);
+
+      // Initialize Redis
+      await initializeRedis();
+
+      // Start real-time loyalty sync service
+      RealtimeLoyaltySyncService.start();
+
+      // Start Birthday & Anniversary AutoCampaign Service
+      const birthdayAnniversaryService = BirthdayAnniversaryAutoCampaignService.getInstance();
+      birthdayAnniversaryService.start();
+    });
+  } catch (error) {
+    console.error('❌ Server startup failed:', error);
+    console.error('❌ Cannot start server without database');
+    process.exit(1);
+  }
+}
+
+// Start the server
+startServer();
 
 // Graceful shutdown
 process.on('SIGTERM', async () => {
