@@ -3,6 +3,9 @@
 -- Instructions 1-16 Implementation
 -- =====================================================
 
+-- Set search path to app schema (where users, organizations tables exist)
+SET search_path TO app, public;
+
 -- Enable UUID extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
@@ -26,8 +29,8 @@ DROP TABLE IF EXISTS campaigns CASCADE;
 -- =====================================================
 CREATE TABLE IF NOT EXISTS campaigns (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL,
+    organization_id UUID NOT NULL,
     
     -- Basic Information (Instruction 7)
     campaign_id VARCHAR(50) UNIQUE NOT NULL, -- Auto-generated: BIZ-2025-01-15-001
@@ -80,8 +83,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     -- Timestamps
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    published_at TIMESTAMP WITH TIME ZONE,
-    
+    published_at TIMESTAMP WITH TIME ZONE
+
     -- Indexes will be added separately
 );
 
@@ -90,7 +93,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
 -- =====================================================
 CREATE TABLE IF NOT EXISTS customer_segments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    organization_id UUID NOT NULL,
     
     segment_id VARCHAR(20) NOT NULL, -- 'vip', 'loyal', 'promising', etc.
     segment_name VARCHAR(100) NOT NULL,
@@ -113,7 +116,7 @@ CREATE TABLE IF NOT EXISTS customer_segments (
 -- =====================================================
 CREATE TABLE IF NOT EXISTS campaign_events (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    organization_id UUID NOT NULL,
     
     -- Event Information
     event_name VARCHAR(255) NOT NULL,
@@ -128,14 +131,14 @@ CREATE TABLE IF NOT EXISTS campaign_events (
     -- Event Status
     is_active BOOLEAN DEFAULT true,
     is_recurring BOOLEAN DEFAULT false,
-    
+
     -- Admin Management
-    created_by UUID REFERENCES users(id),
+    created_by UUID,
     is_admin_created BOOLEAN DEFAULT false,
-    
+
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+
     -- Foreign key constraints will be added separately
 );
 
@@ -144,8 +147,8 @@ CREATE TABLE IF NOT EXISTS campaign_events (
 -- =====================================================
 CREATE TABLE IF NOT EXISTS campaign_templates (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-    event_id UUID REFERENCES campaign_events(id) ON DELETE CASCADE,
+    organization_id UUID NOT NULL,
+    event_id UUID,
     
     -- Template Information
     template_name VARCHAR(255) NOT NULL,
@@ -165,10 +168,10 @@ CREATE TABLE IF NOT EXISTS campaign_templates (
     
     -- Usage Tracking
     usage_count INTEGER DEFAULT 0,
-    
+
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+
     -- Foreign key constraints will be added separately
 );
 
@@ -177,8 +180,8 @@ CREATE TABLE IF NOT EXISTS campaign_templates (
 -- =====================================================
 CREATE TABLE IF NOT EXISTS user_credits (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL,
+    organization_id UUID NOT NULL,
     
     -- Credit Allocation
     sms_credits INTEGER NOT NULL DEFAULT 100,
@@ -197,7 +200,7 @@ CREATE TABLE IF NOT EXISTS user_credits (
     
     -- Last Updated
     last_updated TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    
+
     UNIQUE(user_id, organization_id)
     -- Foreign key constraints will be added separately
 );
@@ -207,9 +210,9 @@ CREATE TABLE IF NOT EXISTS user_credits (
 -- =====================================================
 CREATE TABLE IF NOT EXISTS credit_transactions (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-    campaign_id UUID REFERENCES campaigns(id) ON DELETE SET NULL,
+    user_id UUID NOT NULL,
+    organization_id UUID NOT NULL,
+    campaign_id UUID,
     
     -- Transaction Details
     transaction_type VARCHAR(20) NOT NULL CHECK (transaction_type IN ('debit', 'credit', 'refund')),
@@ -222,9 +225,9 @@ CREATE TABLE IF NOT EXISTS credit_transactions (
     
     -- Balance After Transaction
     balance_after INTEGER NOT NULL,
-    
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    
+
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+
     -- Foreign key constraints will be added separately
 );
 
@@ -233,7 +236,7 @@ CREATE TABLE IF NOT EXISTS credit_transactions (
 -- =====================================================
 CREATE TABLE IF NOT EXISTS campaign_links (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    campaign_id UUID NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    campaign_id UUID NOT NULL,
     
     -- Link Information
     link_code VARCHAR(10) UNIQUE NOT NULL, -- 5-character code
@@ -247,10 +250,10 @@ CREATE TABLE IF NOT EXISTS campaign_links (
     -- QR Code
     qr_code_url VARCHAR(500),
     qr_code_downloaded_at TIMESTAMP WITH TIME ZONE,
-    
+
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+
     -- Foreign key constraints will be added separately
 );
 
@@ -259,7 +262,7 @@ CREATE TABLE IF NOT EXISTS campaign_links (
 -- =====================================================
 CREATE TABLE IF NOT EXISTS campaign_performance (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    campaign_id UUID NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    campaign_id UUID NOT NULL,
     
     -- Performance Metrics
     total_reach INTEGER DEFAULT 0,
@@ -280,10 +283,10 @@ CREATE TABLE IF NOT EXISTS campaign_performance (
     
     -- Performance Period
     performance_date DATE NOT NULL DEFAULT CURRENT_DATE,
-    
+
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-    
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+
     UNIQUE(campaign_id, performance_date)
     -- Foreign key constraints will be added separately
 );
@@ -293,8 +296,8 @@ CREATE TABLE IF NOT EXISTS campaign_performance (
 -- =====================================================
 CREATE TABLE IF NOT EXISTS admin_campaign_management (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    admin_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    admin_user_id UUID NOT NULL,
+    organization_id UUID NOT NULL,
     
     -- Management Actions
     action_type VARCHAR(20) NOT NULL CHECK (action_type IN ('event_created', 'event_updated', 'event_deleted', 'template_created', 'template_updated', 'template_deleted')),
@@ -306,9 +309,9 @@ CREATE TABLE IF NOT EXISTS admin_campaign_management (
     -- Propagation Status
     propagated_to_users BOOLEAN DEFAULT false,
     propagated_at TIMESTAMP WITH TIME ZONE,
-    
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    
+
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+
     -- Foreign key constraints will be added separately
 );
 

@@ -3,6 +3,9 @@
 -- Instructions 1-16 Implementation
 -- =====================================================
 
+-- Set search path to app schema
+SET search_path TO app, public;
+
 -- =====================================================
 -- FOREIGN KEY CONSTRAINTS
 -- =====================================================
