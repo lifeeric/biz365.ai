@@ -209,8 +209,8 @@ __tests__/
 
 # Development scripts (keep scripts/ for deployment)
 # scripts/
-migrations/
-*.sql
+# migrations/  # Keep migrations for auto-migration system
+# *.sql  # Keep SQL files for database migrations
 
 # Temporary files
 tmp/

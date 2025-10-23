@@ -51,6 +51,9 @@ RUN npm prune --omit=dev
 # Copy built application from build stage
 COPY --from=build /app/dist ./dist
 
+# Copy migrations directory for auto-migration system
+COPY migrations ./migrations
+
 # Copy scripts directory directly from source (not from build stage)
 COPY scripts ./scripts
 
