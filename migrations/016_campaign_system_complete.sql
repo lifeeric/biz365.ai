@@ -25,6 +25,21 @@ DROP TABLE IF EXISTS customer_segments CASCADE;
 DROP TABLE IF EXISTS campaigns CASCADE;
 
 -- Remove legacy helper functions that may exist from partial migrations
+DO $$
+DECLARE
+    rec RECORD;
+BEGIN
+    FOR rec IN
+        SELECT tg.tgname, n.nspname, c.relname
+        FROM pg_trigger tg
+        JOIN pg_class c ON tg.tgrelid = c.oid
+        JOIN pg_namespace n ON c.relnamespace = n.oid
+        WHERE tg.tgname IN ('trigger_generate_campaign_id', 'trigger_generate_link_code')
+    LOOP
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I.%I', rec.tgname, rec.nspname, rec.relname);
+    END LOOP;
+END $$;
+
 DROP FUNCTION IF EXISTS app.generate_campaign_id();
 DROP FUNCTION IF EXISTS public.generate_campaign_id();
 DROP FUNCTION IF EXISTS app.generate_campaign_id(VARCHAR);
