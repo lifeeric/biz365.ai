@@ -24,6 +24,14 @@ DROP TABLE IF EXISTS campaign_events CASCADE;
 DROP TABLE IF EXISTS customer_segments CASCADE;
 DROP TABLE IF EXISTS campaigns CASCADE;
 
+-- Remove legacy helper functions that may exist from partial migrations
+DROP FUNCTION IF EXISTS app.generate_campaign_id();
+DROP FUNCTION IF EXISTS public.generate_campaign_id();
+DROP FUNCTION IF EXISTS app.generate_campaign_id(VARCHAR);
+DROP FUNCTION IF EXISTS public.generate_campaign_id(VARCHAR);
+DROP FUNCTION IF EXISTS app.generate_link_code();
+DROP FUNCTION IF EXISTS public.generate_link_code();
+
 -- =====================================================
 -- 1. CAMPAIGNS TABLE (Core Campaign Data)
 -- =====================================================
@@ -557,7 +565,7 @@ BEGIN
         link_code := UPPER(substring(md5(random()::text) from 1 for 5));
         
         -- Check if code already exists
-        SELECT EXISTS(SELECT 1 FROM campaign_links WHERE link_code = link_code) INTO code_exists;
+        SELECT EXISTS(SELECT 1 FROM campaign_links cl WHERE cl.link_code = link_code) INTO code_exists;
         
         EXIT WHEN NOT code_exists;
     END LOOP;
@@ -624,5 +632,5 @@ COMMENT ON TABLE campaign_links IS 'Unique campaign links and QR code management
 COMMENT ON TABLE campaign_performance IS 'Campaign performance metrics tracking';
 COMMENT ON TABLE admin_campaign_management IS 'Admin actions for campaign management';
 
-COMMENT ON FUNCTION generate_campaign_id IS 'Generates unique campaign IDs in format: BIZ-YYYY-MM-DD-XXX';
-COMMENT ON FUNCTION generate_link_code IS 'Generates unique 5-character link codes for campaigns';
+COMMENT ON FUNCTION generate_campaign_id(character varying) IS 'Generates unique campaign IDs in format: BIZ-YYYY-MM-DD-XXX';
+COMMENT ON FUNCTION generate_link_code() IS 'Generates unique 5-character link codes for campaigns';
