@@ -19,47 +19,56 @@ DO $$
 BEGIN
     -- Create index on refresh_tokens.user_id if it doesn't exist
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'refresh_tokens' AND indexname = 'idx_refresh_tokens_user_id') THEN
-        CREATE INDEX idx_refresh_tokens_user_id ON app.refresh_tokens(user_id);
+        EXECUTE 'CREATE INDEX idx_refresh_tokens_user_id ON app.refresh_tokens(user_id)';
     END IF;
     
     -- Create index on refresh_tokens.expires_at if it doesn't exist
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'refresh_tokens' AND indexname = 'idx_refresh_tokens_expires_at') THEN
-        CREATE INDEX idx_refresh_tokens_expires_at ON app.refresh_tokens(expires_at);
+        EXECUTE 'CREATE INDEX idx_refresh_tokens_expires_at ON app.refresh_tokens(expires_at)';
     END IF;
     
     -- Create index on refresh_tokens.revoked_at if it doesn't exist
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'refresh_tokens' AND indexname = 'idx_refresh_tokens_revoked_at') THEN
-        CREATE INDEX idx_refresh_tokens_revoked_at ON app.refresh_tokens(revoked_at);
+        EXECUTE 'CREATE INDEX idx_refresh_tokens_revoked_at ON app.refresh_tokens(revoked_at)';
     END IF;
     
     -- Create index on refresh_tokens active tokens if it doesn't exist
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'refresh_tokens' AND indexname = 'idx_refresh_tokens_active') THEN
-        CREATE INDEX idx_refresh_tokens_active ON app.refresh_tokens(user_id, revoked_at, expires_at);
+        EXECUTE 'CREATE INDEX idx_refresh_tokens_active ON app.refresh_tokens(user_id, revoked_at, expires_at)';
     END IF;
 END $$;
 
--- Add refresh token columns to oauth_accounts table
-ALTER TABLE app.oauth_accounts 
-ADD COLUMN IF NOT EXISTS refresh_token_encrypted TEXT,
-ADD COLUMN IF NOT EXISTS rotated_at TIMESTAMP WITH TIME ZONE,
-ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMP WITH TIME ZONE;
+DO $$
+BEGIN
+    IF to_regclass('app.oauth_accounts') IS NOT NULL THEN
+        EXECUTE $sql$
+            ALTER TABLE app.oauth_accounts 
+            ADD COLUMN IF NOT EXISTS refresh_token_encrypted TEXT,
+            ADD COLUMN IF NOT EXISTS rotated_at TIMESTAMP WITH TIME ZONE,
+            ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMP WITH TIME ZONE
+        $sql$;
+    ELSE
+        RAISE NOTICE 'app.oauth_accounts table not present; skipping column additions';
+    END IF;
+END $$;
 
 -- Add indexes for oauth_accounts refresh token columns
 DO $$
 BEGIN
-    -- Create index on oauth_accounts.refresh_token_encrypted if it doesn't exist
-    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'oauth_accounts' AND indexname = 'idx_oauth_accounts_refresh_token') THEN
-        CREATE INDEX idx_oauth_accounts_refresh_token ON app.oauth_accounts(refresh_token_encrypted);
-    END IF;
-    
-    -- Create index on oauth_accounts.rotated_at if it doesn't exist
-    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'oauth_accounts' AND indexname = 'idx_oauth_accounts_rotated_at') THEN
-        CREATE INDEX idx_oauth_accounts_rotated_at ON app.oauth_accounts(rotated_at);
-    END IF;
-    
-    -- Create index on oauth_accounts.revoked_at if it doesn't exist
-    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'oauth_accounts' AND indexname = 'idx_oauth_accounts_revoked_at') THEN
-        CREATE INDEX idx_oauth_accounts_revoked_at ON app.oauth_accounts(revoked_at);
+    IF to_regclass('app.oauth_accounts') IS NOT NULL THEN
+        IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'oauth_accounts' AND indexname = 'idx_oauth_accounts_refresh_token') THEN
+            EXECUTE 'CREATE INDEX idx_oauth_accounts_refresh_token ON app.oauth_accounts(refresh_token_encrypted)';
+        END IF;
+        
+        IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'oauth_accounts' AND indexname = 'idx_oauth_accounts_rotated_at') THEN
+            EXECUTE 'CREATE INDEX idx_oauth_accounts_rotated_at ON app.oauth_accounts(rotated_at)';
+        END IF;
+        
+        IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'oauth_accounts' AND indexname = 'idx_oauth_accounts_revoked_at') THEN
+            EXECUTE 'CREATE INDEX idx_oauth_accounts_revoked_at ON app.oauth_accounts(revoked_at)';
+        END IF;
+    ELSE
+        RAISE NOTICE 'app.oauth_accounts table not present; skipping refresh token indexes';
     END IF;
 END $$;
 
@@ -125,6 +134,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS trigger_update_refresh_tokens_updated_at ON app.refresh_tokens;
+
 CREATE TRIGGER trigger_update_refresh_tokens_updated_at
     BEFORE UPDATE ON app.refresh_tokens
     FOR EACH ROW
@@ -139,10 +150,20 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trigger_update_oauth_accounts_updated_at
-    BEFORE UPDATE ON app.oauth_accounts
-    FOR EACH ROW
-    EXECUTE FUNCTION app.update_oauth_accounts_updated_at();
+DO $$
+BEGIN
+    IF to_regclass('app.oauth_accounts') IS NOT NULL THEN
+        EXECUTE 'DROP TRIGGER IF EXISTS trigger_update_oauth_accounts_updated_at ON app.oauth_accounts';
+        EXECUTE $sql$
+            CREATE TRIGGER trigger_update_oauth_accounts_updated_at
+                BEFORE UPDATE ON app.oauth_accounts
+                FOR EACH ROW
+                EXECUTE FUNCTION app.update_oauth_accounts_updated_at()
+        $sql$;
+    ELSE
+        RAISE NOTICE 'app.oauth_accounts table not present; skipping trigger creation';
+    END IF;
+END $$;
 
 -- Create a scheduled job to clean up expired tokens (if pg_cron is available)
 -- This would need to be set up separately in production
@@ -154,6 +175,13 @@ COMMENT ON COLUMN app.refresh_tokens.access_token_hash IS 'SHA256 hash of the as
 COMMENT ON COLUMN app.refresh_tokens.last_used_at IS 'When the refresh token was last used';
 COMMENT ON COLUMN app.refresh_tokens.revoked_at IS 'When the refresh token was revoked (if any)';
 
-COMMENT ON COLUMN app.oauth_accounts.refresh_token_encrypted IS 'AES-256-GCM encrypted OAuth refresh token';
-COMMENT ON COLUMN app.oauth_accounts.rotated_at IS 'When the refresh token was last rotated';
-COMMENT ON COLUMN app.oauth_accounts.revoked_at IS 'When the OAuth account was revoked (if any)';
+DO $$
+BEGIN
+    IF to_regclass('app.oauth_accounts') IS NOT NULL THEN
+        EXECUTE 'COMMENT ON COLUMN app.oauth_accounts.refresh_token_encrypted IS ''AES-256-GCM encrypted OAuth refresh token''';
+        EXECUTE 'COMMENT ON COLUMN app.oauth_accounts.rotated_at IS ''When the refresh token was last rotated''';
+        EXECUTE 'COMMENT ON COLUMN app.oauth_accounts.revoked_at IS ''When the OAuth account was revoked (if any)''';
+    ELSE
+        RAISE NOTICE 'app.oauth_accounts table not present; skipping column comments';
+    END IF;
+END $$;

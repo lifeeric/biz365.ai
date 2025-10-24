@@ -20,10 +20,20 @@ BEGIN
     END IF;
 END $$;
 
--- Add organization_id constraint to users table
-ALTER TABLE app.users 
-ADD CONSTRAINT IF NOT EXISTS fk_users_organization_id 
-FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE SET NULL;
+-- Add organization_id constraint to users table if missing
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 
+        FROM pg_constraint 
+        WHERE conname = 'fk_users_organization_id'
+          AND conrelid = 'app.users'::regclass
+    ) THEN
+        ALTER TABLE app.users 
+        ADD CONSTRAINT fk_users_organization_id 
+        FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE SET NULL;
+    END IF;
+END $$;
 
 -- Add unique constraints on organization_members table
 DO $$

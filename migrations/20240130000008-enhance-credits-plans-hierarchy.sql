@@ -1,6 +1,8 @@
 -- Migration: Enhanced Credits & Plans Hierarchy (Instruction 31)
 -- Description: Creates comprehensive credit tracking system with audit trail
 
+SET search_path TO app, public;
+
 -- Create users table with globally unique email
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -20,6 +22,19 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'users') THEN
+        ALTER TABLE users
+            ADD COLUMN IF NOT EXISTS plan VARCHAR(20) NOT NULL DEFAULT 'Free' CHECK (plan IN ('Free', 'Pro')),
+            ADD COLUMN IF NOT EXISTS plan_start_date TIMESTAMP WITH TIME ZONE,
+            ADD COLUMN IF NOT EXISTS plan_end_date TIMESTAMP WITH TIME ZONE,
+            ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMP WITH TIME ZONE,
+            ADD COLUMN IF NOT EXISTS metadata JSONB;
+    END IF;
+END $$;
 
 -- Create enhanced user_credits table
 CREATE TABLE IF NOT EXISTS user_credits (
@@ -56,6 +71,26 @@ CREATE TABLE IF NOT EXISTS user_credits (
     -- Constraints
     CONSTRAINT unique_user_credits UNIQUE (user_id)
 );
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'user_credits') THEN
+        ALTER TABLE user_credits
+            ADD COLUMN IF NOT EXISTS sms_balance INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS email_balance INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS whatsapp_balance INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS total_sms_used INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS total_email_used INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS total_whatsapp_used INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS last_sms_usage TIMESTAMP WITH TIME ZONE,
+            ADD COLUMN IF NOT EXISTS last_email_usage TIMESTAMP WITH TIME ZONE,
+            ADD COLUMN IF NOT EXISTS last_whatsapp_usage TIMESTAMP WITH TIME ZONE,
+            ADD COLUMN IF NOT EXISTS sms_limit INTEGER,
+            ADD COLUMN IF NOT EXISTS email_limit INTEGER,
+            ADD COLUMN IF NOT EXISTS whatsapp_limit INTEGER,
+            ADD COLUMN IF NOT EXISTS metadata JSONB;
+    END IF;
+END $$;
 
 -- Create credit_ledger table for audit trail
 CREATE TABLE IF NOT EXISTS credit_ledger (
@@ -95,10 +130,7 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
     notes TEXT,
     
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    
-    -- Constraints
-    CONSTRAINT unique_idempotency_key UNIQUE (idempotency_key) WHERE idempotency_key IS NOT NULL
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
 -- Create credit_rules table for rule management
@@ -165,7 +197,8 @@ CREATE INDEX IF NOT EXISTS idx_credit_ledger_channel ON credit_ledger(channel);
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_action ON credit_ledger(action);
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_status ON credit_ledger(status);
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_created_at ON credit_ledger(created_at);
-CREATE INDEX IF NOT EXISTS idx_credit_ledger_idempotency_key ON credit_ledger(idempotency_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_ledger_idempotency_key_unique 
+    ON credit_ledger(idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_user_created_at ON credit_ledger(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_org_created_at ON credit_ledger(organization_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_campaign_created_at ON credit_ledger(campaign_id, created_at);
@@ -189,21 +222,32 @@ END;
 $$ language 'plpgsql';
 
 -- Create triggers for updated_at
-CREATE TRIGGER update_users_updated_at 
-    BEFORE UPDATE ON users 
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_users_updated_at') THEN
+        CREATE TRIGGER update_users_updated_at 
+            BEFORE UPDATE ON users 
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
 
-CREATE TRIGGER update_user_credits_updated_at 
-    BEFORE UPDATE ON user_credits 
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_user_credits_updated_at') THEN
+        CREATE TRIGGER update_user_credits_updated_at 
+            BEFORE UPDATE ON user_credits 
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
 
-CREATE TRIGGER update_credit_ledger_updated_at 
-    BEFORE UPDATE ON credit_ledger 
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_credit_ledger_updated_at') THEN
+        CREATE TRIGGER update_credit_ledger_updated_at 
+            BEFORE UPDATE ON credit_ledger 
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
 
-CREATE TRIGGER update_credit_rules_updated_at 
-    BEFORE UPDATE ON credit_rules 
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_credit_rules_updated_at') THEN
+        CREATE TRIGGER update_credit_rules_updated_at 
+            BEFORE UPDATE ON credit_rules 
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+END $$;
 
 -- Insert default credit rules for organizations
 INSERT INTO credit_rules (
@@ -251,32 +295,46 @@ COMMENT ON TABLE user_credits IS 'Real-time credit balances and usage tracking';
 COMMENT ON TABLE credit_ledger IS 'Comprehensive audit trail for all credit transactions';
 COMMENT ON TABLE credit_rules IS 'Credit calculation rules with versioning and snapshots';
 
-COMMENT ON COLUMN users.email IS 'Globally unique email address';
-COMMENT ON COLUMN users.plan IS 'User plan (synced from Plan Master)';
-COMMENT ON COLUMN users.email_verified IS 'Whether email is verified';
-
-COMMENT ON COLUMN user_credits.sms_balance IS 'Current SMS credit balance';
-COMMENT ON COLUMN user_credits.email_balance IS 'Current Email credit balance';
-COMMENT ON COLUMN user_credits.whatsapp_balance IS 'Current WhatsApp credit balance';
-COMMENT ON COLUMN user_credits.total_sms_used IS 'Total SMS credits used';
-COMMENT ON COLUMN user_credits.total_email_used IS 'Total Email credits used';
-COMMENT ON COLUMN user_credits.total_whatsapp_used IS 'Total WhatsApp credits used';
-
-COMMENT ON COLUMN credit_ledger.channel IS 'Communication channel: SMS, Email, WhatsApp';
-COMMENT ON COLUMN credit_ledger.action IS 'Type of credit action: send, schedule, refund, topup, deduction';
-COMMENT ON COLUMN credit_ledger.units IS 'Number of messages/emails sent';
-COMMENT ON COLUMN credit_ledger.credits_debited IS 'Credits deducted from balance';
-COMMENT ON COLUMN credit_ledger.credits_refunded IS 'Credits refunded (if applicable)';
-COMMENT ON COLUMN credit_ledger.rule_snapshot IS 'Snapshot of credit rules used for audit consistency';
-COMMENT ON COLUMN credit_ledger.status IS 'Transaction status: success, failed, partial, pending, refunded';
-COMMENT ON COLUMN credit_ledger.idempotency_key IS 'Idempotency key to prevent double-charging';
-
-COMMENT ON COLUMN credit_rules.version IS 'Rule version identifier';
-COMMENT ON COLUMN credit_rules.is_active IS 'Whether this rule set is currently active';
-COMMENT ON COLUMN credit_rules.active_from IS 'When this rule set becomes active';
-COMMENT ON COLUMN credit_rules.active_until IS 'When this rule set expires';
-COMMENT ON COLUMN credit_rules.sms_chars_per_credit IS 'Characters per SMS credit';
-COMMENT ON COLUMN credit_rules.whatsapp_credits_per_msg IS 'Credits per WhatsApp message';
-COMMENT ON COLUMN credit_rules.email_credits_per_msg IS 'Credits per email';
-COMMENT ON COLUMN credit_rules.free_plan_limits IS 'Monthly limits for free plan';
-COMMENT ON COLUMN credit_rules.pro_plan_limits IS 'Monthly limits for pro plan';
+DO $$
+DECLARE
+    item RECORD;
+BEGIN
+    FOR item IN SELECT * FROM (VALUES
+        ('users', 'email', 'Globally unique email address'),
+        ('users', 'plan', 'User plan (synced from Plan Master)'),
+        ('users', 'email_verified', 'Whether email is verified'),
+        ('user_credits', 'sms_balance', 'Current SMS credit balance'),
+        ('user_credits', 'email_balance', 'Current Email credit balance'),
+        ('user_credits', 'whatsapp_balance', 'Current WhatsApp credit balance'),
+        ('user_credits', 'total_sms_used', 'Total SMS credits used'),
+        ('user_credits', 'total_email_used', 'Total Email credits used'),
+        ('user_credits', 'total_whatsapp_used', 'Total WhatsApp credits used'),
+        ('credit_ledger', 'channel', 'Communication channel: SMS, Email, WhatsApp'),
+        ('credit_ledger', 'action', 'Type of credit action: send, schedule, refund, topup, deduction'),
+        ('credit_ledger', 'units', 'Number of messages/emails sent'),
+        ('credit_ledger', 'credits_debited', 'Credits deducted from balance'),
+        ('credit_ledger', 'credits_refunded', 'Credits refunded (if applicable)'),
+        ('credit_ledger', 'rule_snapshot', 'Snapshot of credit rules used for audit consistency'),
+        ('credit_ledger', 'status', 'Transaction status: success, failed, partial, pending, refunded'),
+        ('credit_ledger', 'idempotency_key', 'Idempotency key to prevent double-charging'),
+        ('credit_rules', 'version', 'Rule version identifier'),
+        ('credit_rules', 'is_active', 'Whether this rule set is currently active'),
+        ('credit_rules', 'active_from', 'When this rule set becomes active'),
+        ('credit_rules', 'active_until', 'When this rule set expires'),
+        ('credit_rules', 'sms_chars_per_credit', 'Characters per SMS credit'),
+        ('credit_rules', 'whatsapp_credits_per_msg', 'Credits per WhatsApp message'),
+        ('credit_rules', 'email_credits_per_msg', 'Credits per email'),
+        ('credit_rules', 'free_plan_limits', 'Monthly limits for free plan'),
+        ('credit_rules', 'pro_plan_limits', 'Monthly limits for pro plan')
+    ) AS t(table_name, column_name, comment_text)
+    LOOP
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_schema = current_schema()
+              AND table_name = item.table_name
+              AND column_name = item.column_name
+        ) THEN
+            EXECUTE format('COMMENT ON COLUMN %I.%I IS %L', item.table_name, item.column_name, item.comment_text);
+        END IF;
+    END LOOP;
+END $$;

@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS app.qr_codes (
     -- Communication Settings
     communication_channels TEXT[] DEFAULT ARRAY['whatsapp']::TEXT[], -- ['whatsapp', 'sms', 'email']
     auto_message_enabled BOOLEAN DEFAULT false,
-    auto_message_template_id UUID REFERENCES app.whatsapp_templates(id),
+    auto_message_template_id UUID,
     
     -- Branding
     theme_color VARCHAR(7) DEFAULT '#000000',
@@ -57,6 +57,28 @@ CREATE TABLE IF NOT EXISTS app.qr_codes (
     
     UNIQUE(organization_id, slug)
 );
+
+DO $$
+BEGIN
+    IF to_regclass('app.whatsapp_templates') IS NOT NULL THEN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM information_schema.constraint_column_usage ccu
+            JOIN information_schema.table_constraints tc
+              ON ccu.constraint_name = tc.constraint_name
+             AND ccu.constraint_schema = tc.constraint_schema
+            WHERE ccu.table_schema = 'app'
+              AND ccu.table_name = 'qr_codes'
+              AND ccu.column_name = 'auto_message_template_id'
+              AND tc.constraint_type = 'FOREIGN KEY'
+        ) THEN
+            EXECUTE 'ALTER TABLE app.qr_codes ADD CONSTRAINT qr_codes_auto_message_template_fk FOREIGN KEY (auto_message_template_id) REFERENCES app.whatsapp_templates(id)';
+        END IF;
+    ELSE
+        RAISE NOTICE 'app.whatsapp_templates table not present; skipping auto_message_template_id foreign key for qr_codes';
+    END IF;
+END $$;
+
 
 -- QR Scans (track each scan event)
 CREATE TABLE IF NOT EXISTS app.qr_scans (
@@ -225,11 +247,29 @@ CREATE INDEX IF NOT EXISTS idx_qr_analytics_date ON app.qr_analytics(date DESC);
 CREATE INDEX IF NOT EXISTS idx_qr_campaigns_org ON app.qr_campaigns(organization_id);
 CREATE INDEX IF NOT EXISTS idx_qr_insights_org_period ON app.qr_insights(organization_id, period_start DESC);
 
+-- Ensure generic update trigger helper exists
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_proc p
+        JOIN pg_namespace n ON p.pronamespace = n.oid
+        WHERE p.proname = 'update_membership_updated_at'
+          AND n.nspname = 'public'
+    ) THEN
+        EXECUTE 'CREATE FUNCTION update_membership_updated_at() RETURNS TRIGGER AS $FUNC$ BEGIN NEW.updated_at = NOW(); RETURN NEW; END; $FUNC$ LANGUAGE plpgsql';
+    END IF;
+END $$;
+
 -- Update timestamps trigger
+DROP TRIGGER IF EXISTS qr_codes_updated_at ON app.qr_codes;
+
 CREATE TRIGGER qr_codes_updated_at
     BEFORE UPDATE ON app.qr_codes
     FOR EACH ROW
     EXECUTE FUNCTION update_membership_updated_at();
+
+DROP TRIGGER IF EXISTS qr_campaigns_updated_at ON app.qr_campaigns;
 
 CREATE TRIGGER qr_campaigns_updated_at
     BEFORE UPDATE ON app.qr_campaigns
@@ -262,6 +302,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS qr_scan_counter ON app.qr_scans;
+
 CREATE TRIGGER qr_scan_counter
     AFTER INSERT ON app.qr_scans
     FOR EACH ROW
@@ -281,6 +323,8 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS qr_conversion_counter ON app.qr_scans;
 
 CREATE TRIGGER qr_conversion_counter
     AFTER UPDATE ON app.qr_scans

@@ -3,6 +3,8 @@
 -- Date: 2024-01-30
 -- Version: 6
 
+SET search_path TO app, public;
+
 -- Add title field for event/campaign titles
 ALTER TABLE campaign_events 
 ADD COLUMN IF NOT EXISTS title VARCHAR(255);
@@ -19,7 +21,7 @@ CREATE INDEX IF NOT EXISTS idx_campaign_events_banner_image ON campaign_events U
 
 -- Update existing events to have title = name if title is null
 UPDATE campaign_events 
-SET title = name 
+SET title = COALESCE(event_name, title)
 WHERE title IS NULL;
 
 -- Add comment for documentation

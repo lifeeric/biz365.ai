@@ -1,13 +1,15 @@
 -- Create feedback system tables (ERROR-FREE VERSION)
 -- This migration creates tables with proper error handling and validation
 
+SET search_path TO app, public;
+
 -- Step 1: Drop existing tables if they exist (to start fresh)
 DROP TABLE IF EXISTS reviews CASCADE;
 DROP TABLE IF EXISTS feedback_templates CASCADE;
 DROP TABLE IF EXISTS feedback CASCADE;
 
 -- Step 2: Create feedback table first (no foreign keys initially)
-CREATE TABLE feedback (
+CREATE TABLE IF NOT EXISTS feedback (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id UUID NOT NULL,
     customer_id UUID,
@@ -33,7 +35,7 @@ CREATE TABLE feedback (
 );
 
 -- Step 3: Create feedback_templates table
-CREATE TABLE feedback_templates (
+CREATE TABLE IF NOT EXISTS feedback_templates (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id UUID NOT NULL,
     name VARCHAR(255) NOT NULL,
@@ -58,7 +60,7 @@ CREATE TABLE feedback_templates (
 );
 
 -- Step 4: Create reviews table
-CREATE TABLE reviews (
+CREATE TABLE IF NOT EXISTS reviews (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id UUID NOT NULL,
     customer_id UUID,
@@ -123,7 +125,8 @@ END $$;
 DO $$ 
 BEGIN
     -- Add foreign key to feedback table
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_feedback_organization') THEN
         ALTER TABLE feedback ADD CONSTRAINT fk_feedback_organization 
             FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
         RAISE NOTICE 'Added foreign key constraint to feedback.organization_id';
@@ -131,7 +134,8 @@ BEGIN
         RAISE NOTICE 'organizations table not found, skipping foreign key constraint for feedback.organization_id';
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'customers') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'customers')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_feedback_customer') THEN
         ALTER TABLE feedback ADD CONSTRAINT fk_feedback_customer 
             FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL;
         RAISE NOTICE 'Added foreign key constraint to feedback.customer_id';
@@ -143,7 +147,8 @@ END $$;
 DO $$ 
 BEGIN
     -- Add foreign key to feedback_templates table
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_feedback_templates_organization') THEN
         ALTER TABLE feedback_templates ADD CONSTRAINT fk_feedback_templates_organization 
             FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
         RAISE NOTICE 'Added foreign key constraint to feedback_templates.organization_id';
@@ -155,7 +160,8 @@ END $$;
 DO $$ 
 BEGIN
     -- Add foreign key to reviews table
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_reviews_organization') THEN
         ALTER TABLE reviews ADD CONSTRAINT fk_reviews_organization 
             FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
         RAISE NOTICE 'Added foreign key constraint to reviews.organization_id';
@@ -163,7 +169,8 @@ BEGIN
         RAISE NOTICE 'organizations table not found, skipping foreign key constraint for reviews.organization_id';
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'customers') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'customers')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_reviews_customer') THEN
         ALTER TABLE reviews ADD CONSTRAINT fk_reviews_customer 
             FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL;
         RAISE NOTICE 'Added foreign key constraint to reviews.customer_id';
@@ -171,7 +178,8 @@ BEGIN
         RAISE NOTICE 'customers table not found, skipping foreign key constraint for reviews.customer_id';
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'feedback') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'feedback')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_reviews_feedback') THEN
         ALTER TABLE reviews ADD CONSTRAINT fk_reviews_feedback 
             FOREIGN KEY (feedback_id) REFERENCES feedback(id) ON DELETE SET NULL;
         RAISE NOTICE 'Added foreign key constraint to reviews.feedback_id';
@@ -181,29 +189,29 @@ BEGIN
 END $$;
 
 -- Step 7: Create indexes for feedback table
-CREATE INDEX idx_feedback_organization_id ON feedback(organization_id);
-CREATE INDEX idx_feedback_customer_id ON feedback(customer_id);
-CREATE INDEX idx_feedback_transaction_id ON feedback(transaction_id);
-CREATE INDEX idx_feedback_rating ON feedback(rating);
-CREATE INDEX idx_feedback_sentiment ON feedback(sentiment);
-CREATE INDEX idx_feedback_created_at ON feedback(created_at);
-CREATE INDEX idx_feedback_org_created ON feedback(organization_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_organization_id ON feedback(organization_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_customer_id ON feedback(customer_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_transaction_id ON feedback(transaction_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_rating ON feedback(rating);
+CREATE INDEX IF NOT EXISTS idx_feedback_sentiment ON feedback(sentiment);
+CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_org_created ON feedback(organization_id, created_at);
 
 -- Step 8: Create indexes for feedback_templates table
-CREATE INDEX idx_feedback_templates_organization_id ON feedback_templates(organization_id);
-CREATE INDEX idx_feedback_templates_is_active ON feedback_templates(is_active);
-CREATE INDEX idx_feedback_templates_is_default ON feedback_templates(is_default);
-CREATE INDEX idx_feedback_templates_trigger_type ON feedback_templates(trigger_type);
+CREATE INDEX IF NOT EXISTS idx_feedback_templates_organization_id ON feedback_templates(organization_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_templates_is_active ON feedback_templates(is_active);
+CREATE INDEX IF NOT EXISTS idx_feedback_templates_is_default ON feedback_templates(is_default);
+CREATE INDEX IF NOT EXISTS idx_feedback_templates_trigger_type ON feedback_templates(trigger_type);
 
 -- Step 9: Create indexes for reviews table
-CREATE INDEX idx_reviews_organization_id ON reviews(organization_id);
-CREATE INDEX idx_reviews_platform ON reviews(platform);
-CREATE INDEX idx_reviews_rating ON reviews(rating);
-CREATE INDEX idx_reviews_sentiment ON reviews(sentiment);
-CREATE INDEX idx_reviews_platform_review_id ON reviews(platform_review_id);
-CREATE INDEX idx_reviews_created_at ON reviews(created_at);
-CREATE INDEX idx_reviews_org_platform ON reviews(organization_id, platform);
-CREATE INDEX idx_reviews_org_created ON reviews(organization_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_reviews_organization_id ON reviews(organization_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_platform ON reviews(platform);
+CREATE INDEX IF NOT EXISTS idx_reviews_rating ON reviews(rating);
+CREATE INDEX IF NOT EXISTS idx_reviews_sentiment ON reviews(sentiment);
+CREATE INDEX IF NOT EXISTS idx_reviews_platform_review_id ON reviews(platform_review_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_created_at ON reviews(created_at);
+CREATE INDEX IF NOT EXISTS idx_reviews_org_platform ON reviews(organization_id, platform);
+CREATE INDEX IF NOT EXISTS idx_reviews_org_created ON reviews(organization_id, created_at);
 
 -- Step 10: Create triggers for updated_at timestamps
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -214,14 +222,23 @@ BEGIN
 END;
 $$ language 'plpgsql';
 
-CREATE TRIGGER update_feedback_updated_at BEFORE UPDATE ON feedback
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_feedback_updated_at') THEN
+        CREATE TRIGGER update_feedback_updated_at BEFORE UPDATE ON feedback
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
 
-CREATE TRIGGER update_feedback_templates_updated_at BEFORE UPDATE ON feedback_templates
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_feedback_templates_updated_at') THEN
+        CREATE TRIGGER update_feedback_templates_updated_at BEFORE UPDATE ON feedback_templates
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
 
-CREATE TRIGGER update_reviews_updated_at BEFORE UPDATE ON reviews
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_reviews_updated_at') THEN
+        CREATE TRIGGER update_reviews_updated_at BEFORE UPDATE ON reviews
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+END $$;
 
 -- Step 11: Insert default feedback template for existing organizations
 DO $$

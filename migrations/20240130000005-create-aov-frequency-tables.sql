@@ -1,6 +1,8 @@
 -- Migration: Create AOV & Frequency tables
 -- Description: Creates customer_metrics and orders tables for AOV and purchase frequency calculations
 
+SET search_path TO app, public;
+
 -- Create customer_metrics table
 CREATE TABLE IF NOT EXISTS customer_metrics (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -86,13 +88,20 @@ END;
 $$ language 'plpgsql';
 
 -- Create triggers for updated_at
-CREATE TRIGGER update_customer_metrics_updated_at 
-    BEFORE UPDATE ON customer_metrics 
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_customer_metrics_updated_at') THEN
+        CREATE TRIGGER update_customer_metrics_updated_at 
+            BEFORE UPDATE ON customer_metrics 
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
 
-CREATE TRIGGER update_orders_updated_at 
-    BEFORE UPDATE ON orders 
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_orders_updated_at') THEN
+        CREATE TRIGGER update_orders_updated_at 
+            BEFORE UPDATE ON orders 
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+END $$;
 
 -- Add comments
 COMMENT ON TABLE customer_metrics IS 'Stores AOV and purchase frequency metrics for customers';

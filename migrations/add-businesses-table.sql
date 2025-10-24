@@ -31,7 +31,6 @@ CREATE INDEX IF NOT EXISTS idx_businesses_google_business_profile_id ON app.busi
 -- Create reviews table for storing review data
 CREATE TABLE IF NOT EXISTS app.reviews (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    business_id UUID NOT NULL REFERENCES app.businesses(id) ON DELETE CASCADE,
     platform VARCHAR(50) NOT NULL CHECK (platform IN ('google', 'yelp', 'facebook', 'tripadvisor', 'other')),
     platform_review_id VARCHAR(255),
     reviewer_name VARCHAR(255),
@@ -47,12 +46,59 @@ CREATE TABLE IF NOT EXISTS app.reviews (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'app' AND table_name = 'reviews' AND column_name = 'business_id'
+    ) THEN
+        ALTER TABLE app.reviews ADD COLUMN business_id UUID;
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'app' AND table_name = 'reviews' AND column_name = 'establishment_id'
+    ) THEN
+        UPDATE app.reviews SET business_id = establishment_id WHERE business_id IS NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints tc
+        JOIN information_schema.constraint_column_usage ccu
+          ON tc.constraint_name = ccu.constraint_name AND tc.constraint_schema = ccu.constraint_schema
+        WHERE tc.table_schema = 'app'
+          AND tc.table_name = 'reviews'
+          AND tc.constraint_type = 'FOREIGN KEY'
+          AND ccu.column_name = 'business_id'
+    ) THEN
+        ALTER TABLE app.reviews
+            ADD CONSTRAINT reviews_business_id_fkey
+            FOREIGN KEY (business_id) REFERENCES app.businesses(id) ON DELETE CASCADE;
+    END IF;
+END $$;
+
 -- Create indexes for reviews
-CREATE INDEX IF NOT EXISTS idx_reviews_business_id ON app.reviews(business_id);
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'app' AND table_name = 'reviews' AND column_name = 'business_id'
+    ) THEN
+        CREATE INDEX IF NOT EXISTS idx_reviews_business_id ON app.reviews(business_id);
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_reviews_platform ON app.reviews(platform);
 CREATE INDEX IF NOT EXISTS idx_reviews_rating ON app.reviews(rating);
 CREATE INDEX IF NOT EXISTS idx_reviews_sentiment ON app.reviews(sentiment);
-CREATE INDEX IF NOT EXISTS idx_reviews_review_date ON app.reviews(review_date);
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'app' AND table_name = 'reviews' AND column_name = 'review_date'
+    ) THEN
+        CREATE INDEX IF NOT EXISTS idx_reviews_review_date ON app.reviews(review_date);
+    END IF;
+END $$;
 
 -- Create business_platform_connections table for tracking platform integrations
 CREATE TABLE IF NOT EXISTS app.business_platform_connections (
@@ -80,6 +126,42 @@ ALTER TABLE app.businesses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.business_platform_connections ENABLE ROW LEVEL SECURITY;
 
+-- Ensure helper function exists for row-level security policies
+CREATE OR REPLACE FUNCTION app.get_organization_id_from_jwt()
+RETURNS UUID
+LANGUAGE plpgsql
+STABLE
+AS $$
+DECLARE
+    claims_json json;
+    organization_id_text text;
+BEGIN
+    BEGIN
+        claims_json := current_setting('request.jwt.claims', true)::json;
+    EXCEPTION
+        WHEN OTHERS THEN
+            RETURN NULL;
+    END;
+
+    IF claims_json IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    organization_id_text := claims_json->>'organization_id';
+
+    IF organization_id_text IS NULL OR organization_id_text = '' THEN
+        RETURN NULL;
+    END IF;
+
+    BEGIN
+        RETURN organization_id_text::uuid;
+    EXCEPTION
+        WHEN OTHERS THEN
+            RETURN NULL;
+    END;
+END;
+$$;
+
 -- Create RLS policies for businesses
 DROP POLICY IF EXISTS businesses_org_policy ON app.businesses;
 CREATE POLICY businesses_org_policy
@@ -90,7 +172,7 @@ CREATE POLICY businesses_org_policy
 DROP POLICY IF EXISTS reviews_org_policy ON app.reviews;
 CREATE POLICY reviews_org_policy
     ON app.reviews
-    USING (business_id IN (
+    USING (business_id IS NOT NULL AND business_id IN (
         SELECT id FROM app.businesses 
         WHERE organization_id = app.get_organization_id_from_jwt()
     ));
@@ -112,6 +194,11 @@ BEGIN
     RETURN NEW;
 END;
 $$ language 'plpgsql';
+
+-- Ensure triggers can be recreated without conflicts
+DROP TRIGGER IF EXISTS update_businesses_updated_at ON app.businesses;
+DROP TRIGGER IF EXISTS update_reviews_updated_at ON app.reviews;
+DROP TRIGGER IF EXISTS update_business_platform_connections_updated_at ON app.business_platform_connections;
 
 -- Create triggers for updated_at
 CREATE TRIGGER update_businesses_updated_at 

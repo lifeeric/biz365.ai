@@ -38,30 +38,63 @@ WHERE email IN ('dev@biz365.ai', 'admin@biz365.ai')
 -- =====================================================
 
 -- Use this if you need to create a brand new super admin account
-INSERT INTO app.users (
-  email,
-  role,
-  is_active,
-  email_verified,
-  firstname,
-  lastname,
-  created_at,
-  updated_at
-) VALUES (
-  'superadmin@biz365.ai',  -- Change this email
-  'super_admin',
-  true,
-  true,
-  'Super',
-  'Admin',
-  NOW(),
-  NOW()
-)
-ON CONFLICT (email) DO UPDATE
-SET 
-  role = 'super_admin',
-  is_active = true,
-  updated_at = NOW();
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.table_constraints tc
+             JOIN information_schema.constraint_column_usage ccu
+               ON tc.constraint_name = ccu.constraint_name
+             WHERE tc.table_schema = 'app'
+               AND tc.table_name = 'users'
+               AND tc.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
+               AND ccu.column_name = 'email') THEN
+    INSERT INTO app.users (
+      email,
+      role,
+      is_active,
+      email_verified,
+      first_name,
+      last_name,
+      created_at,
+      updated_at
+    ) VALUES (
+      'superadmin@biz365.ai',
+      'super_admin',
+      true,
+      true,
+      'Super',
+      'Admin',
+      NOW(),
+      NOW()
+    )
+    ON CONFLICT (email) DO UPDATE
+    SET 
+      role = 'super_admin',
+      is_active = true,
+      updated_at = NOW();
+  ELSE
+    INSERT INTO app.users (
+      email,
+      role,
+      is_active,
+      email_verified,
+      first_name,
+      last_name,
+      created_at,
+      updated_at
+    )
+    VALUES (
+      'superadmin@biz365.ai',
+      'super_admin',
+      true,
+      true,
+      'Super',
+      'Admin',
+      NOW(),
+      NOW()
+    )
+    ON CONFLICT DO NOTHING;
+  END IF;
+END $$;
 
 -- =====================================================
 -- STEP 4: Verify super admin assignment
@@ -70,8 +103,8 @@ SET
 SELECT 
   id,
   email,
-  firstname,
-  lastname,
+  first_name,
+  last_name,
   role,
   is_active,
   email_verified,

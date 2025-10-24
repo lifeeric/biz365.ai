@@ -215,9 +215,35 @@ CREATE TABLE IF NOT EXISTS app.loyalty_rules (
 CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_customer_id ON app.customer_loyalty_balances(customer_id);
 CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_mobile ON app.customer_loyalty_balances(customer_mobile);
 CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_org ON app.customer_loyalty_balances(organization_id);
-CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_program ON app.customer_loyalty_balances(loyalty_program_id);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 
+    FROM information_schema.columns 
+    WHERE table_schema = 'app' 
+      AND table_name = 'customer_loyalty_balances' 
+      AND column_name = 'loyalty_program_id'
+  ) THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_program ON app.customer_loyalty_balances(loyalty_program_id)';
+  ELSE
+    RAISE NOTICE 'loyalty_program_id column missing on app.customer_loyalty_balances; skipping idx_customer_loyalty_balances_program creation';
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_current_points ON app.customer_loyalty_balances(current_points);
-CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_tier ON app.customer_loyalty_balances(current_tier_id);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 
+    FROM information_schema.columns 
+    WHERE table_schema = 'app' 
+      AND table_name = 'customer_loyalty_balances' 
+      AND column_name = 'current_tier_id'
+  ) THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_tier ON app.customer_loyalty_balances(current_tier_id)';
+  ELSE
+    RAISE NOTICE 'current_tier_id column missing on app.customer_loyalty_balances; skipping idx_customer_loyalty_balances_tier creation';
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_customer_loyalty_balances_last_purchase ON app.customer_loyalty_balances(last_purchase_at);
 
 -- Loyalty Transactions Indexes
@@ -233,12 +259,38 @@ CREATE INDEX IF NOT EXISTS idx_loyalty_programs_org ON app.loyalty_programs(orga
 CREATE INDEX IF NOT EXISTS idx_loyalty_programs_active ON app.loyalty_programs(is_active);
 
 -- Loyalty Tiers Indexes
-CREATE INDEX IF NOT EXISTS idx_loyalty_tiers_program ON app.loyalty_tiers(loyalty_program_id);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 
+    FROM information_schema.columns 
+    WHERE table_schema = 'app' 
+      AND table_name = 'loyalty_tiers' 
+      AND column_name = 'loyalty_program_id'
+  ) THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_loyalty_tiers_program ON app.loyalty_tiers(loyalty_program_id)';
+  ELSE
+    RAISE NOTICE 'loyalty_program_id column missing on app.loyalty_tiers; skipping idx_loyalty_tiers_program creation';
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_loyalty_tiers_level ON app.loyalty_tiers(tier_level);
 
 -- Loyalty Rules Indexes
 CREATE INDEX IF NOT EXISTS idx_loyalty_rules_org ON app.loyalty_rules(organization_id);
-CREATE INDEX IF NOT EXISTS idx_loyalty_rules_program ON app.loyalty_rules(loyalty_program_id);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 
+    FROM information_schema.columns 
+    WHERE table_schema = 'app' 
+      AND table_name = 'loyalty_rules' 
+      AND column_name = 'loyalty_program_id'
+  ) THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_loyalty_rules_program ON app.loyalty_rules(loyalty_program_id)';
+  ELSE
+    RAISE NOTICE 'loyalty_program_id column missing on app.loyalty_rules; skipping idx_loyalty_rules_program creation';
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_loyalty_rules_type ON app.loyalty_rules(rule_type);
 CREATE INDEX IF NOT EXISTS idx_loyalty_rules_active ON app.loyalty_rules(is_active);
 
@@ -296,6 +348,8 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- Trigger to auto-update loyalty balance
+DROP TRIGGER IF EXISTS trigger_update_loyalty_balance ON app.loyalty_transactions;
+
 CREATE TRIGGER trigger_update_loyalty_balance
   AFTER INSERT ON app.loyalty_transactions
   FOR EACH ROW
@@ -319,26 +373,53 @@ WHERE NOT EXISTS (
 );
 
 -- Create default tiers for each loyalty program
-INSERT INTO app.loyalty_tiers (loyalty_program_id, tier_name, tier_level, tier_color, min_points, bonus_multiplier, special_benefits)
-SELECT 
-  lp.id as loyalty_program_id,
-  tier_data.tier_name,
-  tier_data.tier_level,
-  tier_data.tier_color,
-  tier_data.min_points,
-  tier_data.bonus_multiplier,
-  tier_data.special_benefits
-FROM app.loyalty_programs lp
-CROSS JOIN (
-  VALUES 
-    ('Bronze', 1, '#CD7F32', 0, 1.0, ARRAY['Welcome bonus', 'Basic rewards']),
-    ('Silver', 2, '#C0C0C0', 1000, 1.2, ARRAY['20% bonus points', 'Priority support']),
-    ('Gold', 3, '#FFD700', 5000, 1.5, ARRAY['50% bonus points', 'Exclusive offers', 'Free shipping']),
-    ('VIP', 4, '#8B4513', 15000, 2.0, ARRAY['100% bonus points', 'Personal manager', 'Early access', 'Special events'])
-) AS tier_data(tier_name, tier_level, tier_color, min_points, bonus_multiplier, special_benefits)
-WHERE NOT EXISTS (
-  SELECT 1 FROM app.loyalty_tiers WHERE loyalty_program_id = lp.id
-);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 
+    FROM information_schema.columns 
+    WHERE table_schema = 'app' 
+      AND table_name = 'loyalty_tiers' 
+      AND column_name = 'loyalty_program_id'
+  )
+  AND EXISTS (
+    SELECT 1 
+    FROM information_schema.columns 
+    WHERE table_schema = 'app' 
+      AND table_name = 'loyalty_tiers' 
+      AND column_name = 'min_points'
+  )
+  AND EXISTS (
+    SELECT 1 
+    FROM information_schema.columns 
+    WHERE table_schema = 'app' 
+      AND table_name = 'loyalty_tiers' 
+      AND column_name = 'bonus_multiplier'
+  ) THEN
+    INSERT INTO app.loyalty_tiers (loyalty_program_id, tier_name, tier_level, tier_color, min_points, bonus_multiplier, special_benefits)
+    SELECT 
+      lp.id as loyalty_program_id,
+      tier_data.tier_name,
+      tier_data.tier_level,
+      tier_data.tier_color,
+      tier_data.min_points,
+      tier_data.bonus_multiplier,
+      tier_data.special_benefits
+    FROM app.loyalty_programs lp
+    CROSS JOIN (
+      VALUES 
+        ('Bronze', 1, '#CD7F32', 0, 1.0, ARRAY['Welcome bonus', 'Basic rewards']),
+        ('Silver', 2, '#C0C0C0', 1000, 1.2, ARRAY['20% bonus points', 'Priority support']),
+        ('Gold', 3, '#FFD700', 5000, 1.5, ARRAY['50% bonus points', 'Exclusive offers', 'Free shipping']),
+        ('VIP', 4, '#8B4513', 15000, 2.0, ARRAY['100% bonus points', 'Personal manager', 'Early access', 'Special events'])
+    ) AS tier_data(tier_name, tier_level, tier_color, min_points, bonus_multiplier, special_benefits)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM app.loyalty_tiers WHERE loyalty_program_id = lp.id
+    );
+  ELSE
+    RAISE NOTICE 'loyalty_tiers table schema does not match expected structure; skipping default tier creation';
+  END IF;
+END $$;
 
 -- ============================================
 -- 9. COMMENTS FOR DOCUMENTATION

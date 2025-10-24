@@ -2,6 +2,8 @@
 -- This migration creates all tables needed for the comprehensive feedback and review management system
 -- Fixed: Proper table creation order and foreign key dependencies
 
+SET search_path TO app, public;
+
 -- Step 1: Create feedback table first
 CREATE TABLE IF NOT EXISTS feedback (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -116,14 +118,29 @@ BEGIN
 END;
 $$ language 'plpgsql';
 
-CREATE TRIGGER update_feedback_updated_at BEFORE UPDATE ON feedback
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_feedback_templates_updated_at BEFORE UPDATE ON feedback_templates
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_reviews_updated_at BEFORE UPDATE ON reviews
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger WHERE tgname = 'update_feedback_updated_at'
+    ) THEN
+        CREATE TRIGGER update_feedback_updated_at BEFORE UPDATE ON feedback
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+    
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger WHERE tgname = 'update_feedback_templates_updated_at'
+    ) THEN
+        CREATE TRIGGER update_feedback_templates_updated_at BEFORE UPDATE ON feedback_templates
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+    
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger WHERE tgname = 'update_reviews_updated_at'
+    ) THEN
+        CREATE TRIGGER update_reviews_updated_at BEFORE UPDATE ON reviews
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+END $$;
 
 -- Step 8: Insert default feedback template for existing organizations
 INSERT INTO feedback_templates (
@@ -161,12 +178,12 @@ SELECT
         "textColor": "#1F2937",
         "logoUrl": null
     }'::jsonb as theme,
-    '{
-        "logoUrl": null,
-        "companyName": o.name,
-        "customMessage": "Thank you for choosing us!",
-        "footerText": "We appreciate your feedback"
-    }'::jsonb as branding,
+    jsonb_build_object(
+        'logoUrl', NULL,
+        'companyName', o.name,
+        'customMessage', 'Thank you for choosing us!',
+        'footerText', 'We appreciate your feedback'
+    ) as branding,
     '[
         {
             "id": "rating",

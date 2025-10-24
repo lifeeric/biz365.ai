@@ -2,6 +2,8 @@
 -- Created: 2024-01-30
 -- Description: Stores webhook events for audit and debugging purposes
 
+SET search_path TO app, public;
+
 -- Create webhook_events table
 CREATE TABLE IF NOT EXISTS webhook_events (
     id SERIAL PRIMARY KEY,
@@ -46,10 +48,15 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trigger_update_webhook_events_updated_at
-    BEFORE UPDATE ON webhook_events
-    FOR EACH ROW
-    EXECUTE FUNCTION update_webhook_events_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trigger_update_webhook_events_updated_at') THEN
+        CREATE TRIGGER trigger_update_webhook_events_updated_at
+            BEFORE UPDATE ON webhook_events
+            FOR EACH ROW
+            EXECUTE FUNCTION update_webhook_events_updated_at();
+    END IF;
+END $$;
 
 -- Create function to clean up old webhook events (older than 30 days)
 CREATE OR REPLACE FUNCTION cleanup_old_webhook_events()

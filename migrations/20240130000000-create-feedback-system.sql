@@ -1,6 +1,8 @@
 -- Create feedback system tables
 -- This migration creates all tables needed for the comprehensive feedback and review management system
 
+SET search_path TO app, public;
+
 -- Create feedback table
 CREATE TABLE IF NOT EXISTS feedback (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -160,12 +162,12 @@ SELECT
         "textColor": "#1F2937",
         "logoUrl": null
     }'::jsonb as theme,
-    '{
-        "logoUrl": null,
-        "companyName": o.name,
-        "customMessage": "Thank you for choosing us!",
-        "footerText": "We appreciate your feedback"
-    }'::jsonb as branding,
+    jsonb_build_object(
+        'logoUrl', NULL,
+        'companyName', o.name,
+        'customMessage', 'Thank you for choosing us!',
+        'footerText', 'We appreciate your feedback'
+    ) as branding,
     '[
         {
             "id": "rating",

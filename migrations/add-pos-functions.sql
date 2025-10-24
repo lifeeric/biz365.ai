@@ -4,11 +4,14 @@
 -- Create function to get user POS integrations (with error handling)
 DO $$ 
 BEGIN
-    -- Drop and recreate function to handle return type changes
-    DROP FUNCTION IF EXISTS app.get_user_pos_integrations(TEXT);
-    
-    EXECUTE '
-    CREATE FUNCTION app.get_user_pos_integrations(user_email TEXT)
+    IF to_regclass('app.user_pos_integrations') IS NULL THEN
+        RAISE NOTICE 'app.user_pos_integrations table not present; skipping get_user_pos_integrations function';
+    ELSE
+        -- Drop and recreate function to handle return type changes
+        DROP FUNCTION IF EXISTS app.get_user_pos_integrations(TEXT);
+        
+        EXECUTE '
+        CREATE FUNCTION app.get_user_pos_integrations(user_email TEXT)
 RETURNS JSONB AS $func$
 DECLARE
     result JSONB;
@@ -45,19 +48,23 @@ BEGIN
     RETURN result;
 END;
 $func$ LANGUAGE plpgsql';
+    END IF;
     
-    EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE 'Error creating get_user_pos_integrations function: %', SQLERRM;
-    END $$;
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Error creating get_user_pos_integrations function: %', SQLERRM;
+END $$;
 
 -- Create function to get user POS clients (with error handling)
 DO $$ 
 BEGIN
-    -- Drop and recreate function to handle return type changes
-    DROP FUNCTION IF EXISTS app.get_user_pos_clients(TEXT, UUID);
-    
-    EXECUTE '
-    CREATE FUNCTION app.get_user_pos_clients(user_email TEXT, integration_id UUID DEFAULT NULL)
+    IF to_regclass('app.user_pos_integrations') IS NULL THEN
+        RAISE NOTICE 'app.user_pos_integrations table not present; skipping get_user_pos_clients function';
+    ELSE
+        -- Drop and recreate function to handle return type changes
+        DROP FUNCTION IF EXISTS app.get_user_pos_clients(TEXT, UUID);
+        
+        EXECUTE '
+        CREATE FUNCTION app.get_user_pos_clients(user_email TEXT, integration_id UUID DEFAULT NULL)
 RETURNS JSONB AS $func$
 DECLARE
     result JSONB;
@@ -98,15 +105,18 @@ BEGIN
     RETURN result;
 END;
 $func$ LANGUAGE plpgsql';
+    END IF;
     
-    EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE 'Error creating get_user_pos_clients function: %', SQLERRM;
-    END $$;
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Error creating get_user_pos_clients function: %', SQLERRM;
+END $$;
 
 -- Create POS clients table if it doesn't exist (with error handling)
 DO $$ 
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_clients') THEN
+    IF to_regclass('app.user_pos_integrations') IS NULL THEN
+        RAISE NOTICE 'app.user_pos_integrations table not present; skipping pos_clients table creation';
+    ELSIF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_clients') THEN
         EXECUTE '
         CREATE TABLE app.pos_clients (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -131,7 +141,7 @@ BEGIN
     
     EXCEPTION WHEN OTHERS THEN
         RAISE NOTICE 'Error creating pos_clients table: %', SQLERRM;
-    END $$;
+END $$;
 
 -- Create indexes for POS clients (only after table and columns are confirmed to exist)
 DO $$ 
@@ -154,7 +164,9 @@ END $$;
 -- Create POS sync logs table if it doesn't exist (with error handling)
 DO $$ 
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_sync_logs') THEN
+    IF to_regclass('app.user_pos_integrations') IS NULL THEN
+        RAISE NOTICE 'app.user_pos_integrations table not present; skipping pos_sync_logs table creation';
+    ELSIF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_sync_logs') THEN
         EXECUTE '
         CREATE TABLE app.pos_sync_logs (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -195,19 +207,23 @@ END $$;
 DO $$ 
 BEGIN
     -- Add sync_status column if it doesn't exist
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+    IF to_regclass('app.user_pos_integrations') IS NULL THEN
+        RAISE NOTICE 'app.user_pos_integrations table not present; skipping column additions';
+    ELSE
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
                    WHERE table_schema = 'app' 
                    AND table_name = 'user_pos_integrations' 
                    AND column_name = 'sync_status') THEN
-        ALTER TABLE app.user_pos_integrations ADD COLUMN sync_status VARCHAR(50) DEFAULT 'idle';
-    END IF;
-    
-    -- Add last_sync_at column if it doesn't exist
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
-                   WHERE table_schema = 'app' 
-                   AND table_name = 'user_pos_integrations' 
-                   AND column_name = 'last_sync_at') THEN
-        ALTER TABLE app.user_pos_integrations ADD COLUMN last_sync_at TIMESTAMPTZ;
+            ALTER TABLE app.user_pos_integrations ADD COLUMN sync_status VARCHAR(50) DEFAULT 'idle';
+        END IF;
+        
+        -- Add last_sync_at column if it doesn't exist
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                       WHERE table_schema = 'app' 
+                       AND table_name = 'user_pos_integrations' 
+                       AND column_name = 'last_sync_at') THEN
+            ALTER TABLE app.user_pos_integrations ADD COLUMN last_sync_at TIMESTAMPTZ;
+        END IF;
     END IF;
 END $$;
 
@@ -229,7 +245,8 @@ END $$;
 DO $$ 
 BEGIN
     -- Enable RLS for pos_clients if table exists
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_clients') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_clients')
+       AND to_regclass('app.user_pos_integrations') IS NOT NULL THEN
         ALTER TABLE app.pos_clients ENABLE ROW LEVEL SECURITY;
         
         -- Create RLS policy for pos_clients
@@ -244,10 +261,13 @@ BEGIN
                     WHERE u.email = current_setting('request.jwt.claims', true)::json->>'email'
                 )
             );
+    ELSIF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_clients') THEN
+        RAISE NOTICE 'pos_clients table present but user_pos_integrations missing; skipping RLS policy creation';
     END IF;
     
     -- Enable RLS for pos_sync_logs if table exists
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_sync_logs') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_sync_logs')
+       AND to_regclass('app.user_pos_integrations') IS NOT NULL THEN
         ALTER TABLE app.pos_sync_logs ENABLE ROW LEVEL SECURITY;
         
         -- Create RLS policy for pos_sync_logs
@@ -262,15 +282,21 @@ BEGIN
                     WHERE u.email = current_setting('request.jwt.claims', true)::json->>'email'
                 )
             );
+    ELSIF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'pos_sync_logs') THEN
+        RAISE NOTICE 'pos_sync_logs table present but user_pos_integrations missing; skipping RLS policy creation';
     END IF;
 END $$;
 
 -- Final summary
 DO $$ 
 BEGIN
-    RAISE NOTICE 'POS migration completed successfully!';
-    RAISE NOTICE 'Functions created: get_user_pos_integrations, get_user_pos_clients';
-    RAISE NOTICE 'Tables created: pos_clients, pos_sync_logs';
-    RAISE NOTICE 'Columns added: sync_status, last_sync_at to user_pos_integrations';
-    RAISE NOTICE 'Indexes and RLS policies created for all tables';
+    IF to_regclass('app.user_pos_integrations') IS NULL THEN
+        RAISE NOTICE 'POS migration skipped: app.user_pos_integrations table not present.';
+    ELSE
+        RAISE NOTICE 'POS migration completed successfully!';
+        RAISE NOTICE 'Functions ensured: get_user_pos_integrations, get_user_pos_clients';
+        RAISE NOTICE 'Tables ensured: pos_clients, pos_sync_logs';
+        RAISE NOTICE 'Columns ensured: sync_status, last_sync_at on user_pos_integrations';
+        RAISE NOTICE 'Indexes and RLS policies ensured for all relevant tables';
+    END IF;
 END $$;

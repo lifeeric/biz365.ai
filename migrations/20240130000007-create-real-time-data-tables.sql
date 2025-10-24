@@ -1,6 +1,8 @@
 -- Real-Time Data Storage Migration
 -- Creates tables for comprehensive real-time data storage
 
+SET search_path TO app, public;
+
 -- Create campaign_analytics table
 CREATE TABLE IF NOT EXISTS campaign_analytics (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -34,6 +36,18 @@ CREATE TABLE IF NOT EXISTS campaign_performance (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE campaign_performance
+    ADD COLUMN IF NOT EXISTS organization_id UUID,
+    ADD COLUMN IF NOT EXISTS reach INTEGER DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS clicks INTEGER DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS conversions INTEGER DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS revenue DECIMAL(10,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS impressions INTEGER DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS unique_visitors INTEGER DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS bounce_rate DECIMAL(5,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS average_session_duration INTEGER DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS last_updated TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
 
 -- Create whatsapp_messages table
 CREATE TABLE IF NOT EXISTS whatsapp_messages (
@@ -104,55 +118,103 @@ BEGIN
 END;
 $$ language 'plpgsql';
 
-CREATE TRIGGER update_campaign_analytics_updated_at BEFORE UPDATE ON campaign_analytics FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-CREATE TRIGGER update_campaign_performance_updated_at BEFORE UPDATE ON campaign_performance FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-CREATE TRIGGER update_whatsapp_messages_updated_at BEFORE UPDATE ON whatsapp_messages FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-CREATE TRIGGER update_memberships_updated_at BEFORE UPDATE ON memberships FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_campaign_analytics_updated_at') THEN
+        CREATE TRIGGER update_campaign_analytics_updated_at BEFORE UPDATE ON campaign_analytics FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_campaign_performance_updated_at') THEN
+        CREATE TRIGGER update_campaign_performance_updated_at BEFORE UPDATE ON campaign_performance FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_whatsapp_messages_updated_at') THEN
+        CREATE TRIGGER update_whatsapp_messages_updated_at BEFORE UPDATE ON whatsapp_messages FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_memberships_updated_at') THEN
+        CREATE TRIGGER update_memberships_updated_at BEFORE UPDATE ON memberships FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+END $$;
 
 -- Add real-time data sync triggers
 CREATE OR REPLACE FUNCTION sync_campaign_analytics()
 RETURNS TRIGGER AS $$
 BEGIN
     -- Update campaign performance when analytics change
-    INSERT INTO campaign_performance (
-        campaign_id, organization_id, reach, clicks, conversions, revenue, last_updated
-    ) VALUES (
-        NEW.campaign_id, NEW.organization_id, NEW.reach, NEW.clicks, NEW.conversions, NEW.revenue, CURRENT_TIMESTAMP
-    ) ON CONFLICT (campaign_id) DO UPDATE SET
+    UPDATE campaign_performance
+    SET
+        organization_id = NEW.organization_id,
         reach = NEW.reach,
         clicks = NEW.clicks,
         conversions = NEW.conversions,
         revenue = NEW.revenue,
-        last_updated = CURRENT_TIMESTAMP;
-    
+        last_updated = CURRENT_TIMESTAMP,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE campaign_id = NEW.campaign_id
+      AND organization_id = NEW.organization_id;
+
+    IF NOT FOUND THEN
+        INSERT INTO campaign_performance (
+            campaign_id, organization_id, reach, clicks, conversions, revenue, last_updated
+        ) VALUES (
+            NEW.campaign_id, NEW.organization_id, NEW.reach, NEW.clicks, NEW.conversions, NEW.revenue, CURRENT_TIMESTAMP
+        );
+    END IF;
+
     RETURN NEW;
 END;
 $$ language 'plpgsql';
 
-CREATE TRIGGER sync_campaign_analytics_trigger 
-    AFTER INSERT OR UPDATE ON campaign_analytics 
-    FOR EACH ROW EXECUTE FUNCTION sync_campaign_analytics();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'sync_campaign_analytics_trigger') THEN
+        CREATE TRIGGER sync_campaign_analytics_trigger 
+            AFTER INSERT OR UPDATE ON campaign_analytics 
+            FOR EACH ROW EXECUTE FUNCTION sync_campaign_analytics();
+    END IF;
+END $$;
 
 -- Add customer metrics update trigger
 CREATE OR REPLACE FUNCTION update_customer_metrics()
 RETURNS TRIGGER AS $$
 BEGIN
-    -- Update customer total spent and orders when membership changes
-    UPDATE customers SET
-        total_spent = NEW.total_spent,
-        total_orders = NEW.total_orders,
-        average_order_value = NEW.average_order_value,
-        last_order_date = NEW.last_order_date,
-        updated_at = CURRENT_TIMESTAMP
-    WHERE id = NEW.customer_id;
+    -- Update customer aggregates when membership changes
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = current_schema()
+          AND table_name = 'customers'
+          AND column_name = 'lifetime_value'
+    ) THEN
+        UPDATE customers SET
+            lifetime_value = COALESCE(NEW.total_spent, lifetime_value),
+            order_count = COALESCE(NEW.total_orders, order_count),
+            aov = COALESCE(NEW.average_order_value, aov),
+            last_order_at = COALESCE(NEW.last_order_date, last_order_at),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = NEW.customer_id;
+    ELSE
+        UPDATE customers SET
+            total_spend = COALESCE(NEW.total_spent, total_spend),
+            total_visits = COALESCE(NEW.total_orders, total_visits),
+            average_spend = COALESCE(NEW.average_order_value, average_spend),
+            last_visit_at = COALESCE(NEW.last_order_date, last_visit_at),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = NEW.customer_id;
+    END IF;
     
     RETURN NEW;
 END;
 $$ language 'plpgsql';
 
-CREATE TRIGGER update_customer_metrics_trigger 
-    AFTER INSERT OR UPDATE ON memberships 
-    FOR EACH ROW EXECUTE FUNCTION update_customer_metrics();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_customer_metrics_trigger') THEN
+        CREATE TRIGGER update_customer_metrics_trigger 
+            AFTER INSERT OR UPDATE ON memberships 
+            FOR EACH ROW EXECUTE FUNCTION update_customer_metrics();
+    END IF;
+END $$;
 
 -- Create views for real-time analytics
 CREATE OR REPLACE VIEW real_time_campaign_analytics AS
@@ -161,7 +223,7 @@ SELECT
     c.campaign_name,
     c.status,
     c.reward_type,
-    c.channels,
+    ARRAY[COALESCE(c.primary_channel, 'email')]::text[] as channels,
     COALESCE(ca.reach, 0) as reach,
     COALESCE(ca.clicks, 0) as clicks,
     COALESCE(ca.conversions, 0) as conversions,
@@ -172,7 +234,7 @@ SELECT
     c.created_at
 FROM campaigns c
 LEFT JOIN campaign_analytics ca ON c.id = ca.campaign_id
-WHERE c.deleted_at IS NULL;
+;
 
 CREATE OR REPLACE VIEW real_time_customer_analytics AS
 SELECT 
@@ -181,7 +243,7 @@ SELECT
     c.last_name,
     c.email,
     c.phone,
-    c.tier,
+    NULL::text as tier,
     COALESCE(m.total_spent, 0) as total_spent,
     COALESCE(m.total_orders, 0) as total_orders,
     COALESCE(m.average_order_value, 0) as average_order_value,
@@ -193,7 +255,7 @@ SELECT
     c.created_at
 FROM customers c
 LEFT JOIN memberships m ON c.id = m.customer_id
-WHERE c.deleted_at IS NULL;
+;
 
 CREATE OR REPLACE VIEW real_time_whatsapp_analytics AS
 SELECT 
@@ -215,19 +277,24 @@ GROUP BY wm.customer_id, c.first_name, c.last_name, c.email;
 
 -- Insert sample data for testing (optional)
 -- This can be removed in production
-INSERT INTO campaign_analytics (campaign_id, organization_id, reach, clicks, conversions, revenue, ctr, conversion_rate)
-SELECT 
-    c.id,
-    c.organization_id,
-    FLOOR(RANDOM() * 1000) + 100,
-    FLOOR(RANDOM() * 100) + 10,
-    FLOOR(RANDOM() * 20) + 1,
-    FLOOR(RANDOM() * 500) + 50,
-    FLOOR(RANDOM() * 10) + 1,
-    FLOOR(RANDOM() * 5) + 1
-FROM campaigns c
-WHERE c.status = 'live'
-LIMIT 5;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM campaign_analytics) THEN
+        INSERT INTO campaign_analytics (campaign_id, organization_id, reach, clicks, conversions, revenue, ctr, conversion_rate)
+        SELECT 
+            c.id,
+            c.organization_id,
+            FLOOR(RANDOM() * 1000) + 100,
+            FLOOR(RANDOM() * 100) + 10,
+            FLOOR(RANDOM() * 20) + 1,
+            FLOOR(RANDOM() * 500) + 50,
+            FLOOR(RANDOM() * 10) + 1,
+            FLOOR(RANDOM() * 5) + 1
+        FROM campaigns c
+        WHERE c.status = 'live'
+        LIMIT 5;
+    END IF;
+END $$;
 
 COMMENT ON TABLE campaign_analytics IS 'Real-time campaign performance analytics';
 COMMENT ON TABLE campaign_performance IS 'Detailed campaign performance metrics';

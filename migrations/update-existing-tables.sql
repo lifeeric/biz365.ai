@@ -30,20 +30,80 @@ ADD COLUMN IF NOT EXISTS conversion_count INTEGER DEFAULT 0,
 ADD COLUMN IF NOT EXISTS created_by UUID;
 
 -- Update existing data to set default values
-UPDATE app.qr_codes 
-SET 
-    objective = COALESCE(objective, 'acquire'),
-    target_type = COALESCE(target_type, 'url'),
-    status = CASE 
-        WHEN is_active = true THEN 'active' 
-        ELSE 'inactive' 
-    END,
-    target_value = COALESCE(target_url, data, ''),
-    activated_at = CASE 
-        WHEN is_active = true THEN created_at 
-        ELSE NULL 
-    END
-WHERE objective IS NULL OR target_type IS NULL OR status IS NULL;
+DO $$
+DECLARE
+    has_is_active BOOLEAN;
+    has_target_url BOOLEAN;
+    has_data BOOLEAN;
+    update_sql TEXT;
+BEGIN
+    SELECT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'app'
+          AND table_name = 'qr_codes'
+          AND column_name = 'is_active'
+    ) INTO has_is_active;
+
+    SELECT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'app'
+          AND table_name = 'qr_codes'
+          AND column_name = 'target_url'
+    ) INTO has_target_url;
+
+    SELECT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'app'
+          AND table_name = 'qr_codes'
+          AND column_name = 'data'
+    ) INTO has_data;
+
+    update_sql := '
+        UPDATE app.qr_codes
+        SET
+            objective = COALESCE(objective, ''acquire''),
+            target_type = COALESCE(target_type, ''url'')';
+
+    IF has_is_active THEN
+        update_sql := update_sql || ',
+            status = COALESCE(status, CASE WHEN is_active = true THEN ''active'' ELSE ''inactive'' END),
+            activated_at = CASE
+                WHEN activated_at IS NULL AND is_active = true THEN created_at
+                ELSE activated_at
+            END';
+    ELSE
+        update_sql := update_sql || ',
+            status = COALESCE(status, ''inactive''),
+            activated_at = COALESCE(activated_at, created_at)';
+    END IF;
+
+    IF has_target_url OR has_data THEN
+        update_sql := update_sql || ',
+            target_value = COALESCE(target_value';
+        IF has_target_url THEN
+            update_sql := update_sql || ', target_url';
+        END IF;
+        IF has_data THEN
+            update_sql := update_sql || ', data';
+        END IF;
+        update_sql := update_sql || ', '''')';
+    ELSE
+        update_sql := update_sql || ',
+            target_value = COALESCE(target_value, '''')';
+    END IF;
+
+    update_sql := update_sql || '
+        WHERE objective IS NULL
+           OR target_type IS NULL
+           OR status IS NULL
+           OR target_value IS NULL
+           OR activated_at IS NULL;';
+
+    EXECUTE update_sql;
+END $$;
 
 -- Add unique constraint on slug if not exists
 DO $$

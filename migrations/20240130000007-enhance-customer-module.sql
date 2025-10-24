@@ -1,6 +1,8 @@
 -- Migration: Enhanced Customer Module (Instruction 30)
 -- Description: Creates enhanced customer tables with comprehensive data model
 
+SET search_path TO app, public;
+
 -- Create customer_lifecycle table
 CREATE TABLE IF NOT EXISTS customer_lifecycle (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -39,9 +41,7 @@ ADD COLUMN IF NOT EXISTS last_order_at TIMESTAMP WITH TIME ZONE,
 ADD COLUMN IF NOT EXISTS order_count INTEGER DEFAULT 0,
 ADD COLUMN IF NOT EXISTS lifetime_value DECIMAL(12,2) DEFAULT 0,
 ADD COLUMN IF NOT EXISTS aov DECIMAL(10,2) DEFAULT 0,
-ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE,
-ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
+ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE;
 
 -- Rename existing columns to match new schema (smart IF-ELSE logic)
 DO $$
@@ -97,6 +97,11 @@ BEGIN
     END IF;
 END $$;
 
+-- Ensure timestamp columns exist after potential renames
+ALTER TABLE customers
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
+
 -- Migrate data from old columns to new columns (only if old columns exist)
 DO $$
 BEGIN
@@ -132,12 +137,80 @@ BEGIN
 END $$;
 
 -- Drop old columns (only if they exist)
-ALTER TABLE customers DROP COLUMN IF EXISTS total_orders_old;
-ALTER TABLE customers DROP COLUMN IF EXISTS total_spent_old;
-ALTER TABLE customers DROP COLUMN IF EXISTS average_order_value_old;
-ALTER TABLE customers DROP COLUMN IF EXISTS last_order_date_old;
-ALTER TABLE customers DROP COLUMN IF EXISTS created_at_old;
-ALTER TABLE customers DROP COLUMN IF EXISTS updated_at_old;
+DROP VIEW IF EXISTS real_time_customer_analytics;
+
+ALTER TABLE customers
+    DROP COLUMN IF EXISTS total_orders_old,
+    DROP COLUMN IF EXISTS total_spent_old,
+    DROP COLUMN IF EXISTS average_order_value_old,
+    DROP COLUMN IF EXISTS last_order_date_old,
+    DROP COLUMN IF EXISTS created_at_old,
+    DROP COLUMN IF EXISTS updated_at_old;
+
+DO $$
+DECLARE
+    first_col TEXT := 'first_name';
+    last_col  TEXT := 'last_name';
+    view_sql  TEXT;
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = current_schema()
+          AND table_name = 'customers'
+          AND column_name = 'first_name'
+    ) THEN
+        first_col := 'first_name';
+    ELSIF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = current_schema()
+          AND table_name = 'customers'
+          AND column_name = 'firstname'
+    ) THEN
+        first_col := 'firstname';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = current_schema()
+          AND table_name = 'customers'
+          AND column_name = 'last_name'
+    ) THEN
+        last_col := 'last_name';
+    ELSIF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = current_schema()
+          AND table_name = 'customers'
+          AND column_name = 'lastname'
+    ) THEN
+        last_col := 'lastname';
+    END IF;
+
+    view_sql := format(
+        'CREATE VIEW real_time_customer_analytics AS
+         SELECT 
+             c.id as customer_id,
+             c.%1$I as first_name,
+             c.%2$I as last_name,
+             c.email,
+             c.phone,
+             NULL::text as tier,
+             COALESCE(m.total_spent, 0) as total_spent,
+             COALESCE(m.total_orders, 0) as total_orders,
+             COALESCE(m.average_order_value, 0) as average_order_value,
+             COALESCE(m.points, 0) as loyalty_points,
+             m.tier as membership_tier,
+             m.status as membership_status,
+             m.joined_date,
+             m.last_order_date,
+             c.created_at
+         FROM customers c
+         LEFT JOIN memberships m ON c.id = m.customer_id;',
+         first_col,
+         last_col
+    );
+
+    EXECUTE view_sql;
+END $$;
 
 -- Create indexes for customer_lifecycle
 CREATE INDEX IF NOT EXISTS idx_customer_lifecycle_customer_id ON customer_lifecycle(customer_id);
@@ -216,9 +289,14 @@ BEGIN
     END IF;
 END $$;
 
-CREATE TRIGGER update_customer_lifecycle_updated_at 
-    BEFORE UPDATE ON customer_lifecycle 
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_customer_lifecycle_updated_at') THEN
+        CREATE TRIGGER update_customer_lifecycle_updated_at 
+            BEFORE UPDATE ON customer_lifecycle 
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+END $$;
 
 -- Add comments
 COMMENT ON TABLE customer_lifecycle IS 'Tracks customer activities, purchases, engagements, and profile changes';

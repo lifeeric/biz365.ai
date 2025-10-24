@@ -73,44 +73,6 @@ CREATE TABLE IF NOT EXISTS app.chat_threads (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Chat Messages (individual messages in threads)
-CREATE TABLE IF NOT EXISTS app.chat_messages (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    organization_id UUID NOT NULL REFERENCES app.organizations(id) ON DELETE CASCADE,
-    thread_id UUID NOT NULL REFERENCES app.chat_threads(id) ON DELETE CASCADE,
-    
-    -- Message Details
-    sender_type VARCHAR(50) NOT NULL CHECK (sender_type IN ('customer', 'agent', 'system', 'template')),
-    sender_id UUID REFERENCES app.users(id), -- NULL if customer or system
-    
-    content TEXT NOT NULL,
-    message_type VARCHAR(50) DEFAULT 'text' CHECK (message_type IN ('text', 'image', 'document', 'audio', 'video', 'template', 'location')),
-    
-    -- Attachments
-    media_url TEXT,
-    media_type VARCHAR(50),
-    media_size INTEGER,
-    thumbnail_url TEXT,
-    
-    -- Template Message (if applicable)
-    template_id UUID REFERENCES app.whatsapp_templates(id),
-    template_name VARCHAR(255),
-    template_variables JSONB,
-    
-    -- Status
-    status VARCHAR(50) DEFAULT 'sent' CHECK (status IN ('pending', 'sent', 'delivered', 'read', 'failed')),
-    delivered_at TIMESTAMPTZ,
-    read_at TIMESTAMPTZ,
-    failed_reason TEXT,
-    
-    -- External IDs (from WhatsApp)
-    whatsapp_message_id VARCHAR(255),
-    
-    -- Metadata
-    sent_at TIMESTAMPTZ DEFAULT NOW(),
-    created_at TIMESTAMPTZ DEFAULT NOW()
-);
-
 -- WhatsApp Templates (HSM - Highly Structured Messages)
 CREATE TABLE IF NOT EXISTS app.whatsapp_templates (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -154,6 +116,44 @@ CREATE TABLE IF NOT EXISTS app.whatsapp_templates (
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     
     UNIQUE(organization_id, name, language)
+);
+
+-- Chat Messages (individual messages in threads)
+CREATE TABLE IF NOT EXISTS app.chat_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    organization_id UUID NOT NULL REFERENCES app.organizations(id) ON DELETE CASCADE,
+    thread_id UUID NOT NULL REFERENCES app.chat_threads(id) ON DELETE CASCADE,
+    
+    -- Message Details
+    sender_type VARCHAR(50) NOT NULL CHECK (sender_type IN ('customer', 'agent', 'system', 'template')),
+    sender_id UUID REFERENCES app.users(id), -- NULL if customer or system
+    
+    content TEXT NOT NULL,
+    message_type VARCHAR(50) DEFAULT 'text' CHECK (message_type IN ('text', 'image', 'document', 'audio', 'video', 'template', 'location')),
+    
+    -- Attachments
+    media_url TEXT,
+    media_type VARCHAR(50),
+    media_size INTEGER,
+    thumbnail_url TEXT,
+    
+    -- Template Message (if applicable)
+    template_id UUID REFERENCES app.whatsapp_templates(id),
+    template_name VARCHAR(255),
+    template_variables JSONB,
+    
+    -- Status
+    status VARCHAR(50) DEFAULT 'sent' CHECK (status IN ('pending', 'sent', 'delivered', 'read', 'failed')),
+    delivered_at TIMESTAMPTZ,
+    read_at TIMESTAMPTZ,
+    failed_reason TEXT,
+    
+    -- External IDs (from WhatsApp)
+    whatsapp_message_id VARCHAR(255),
+    
+    -- Metadata
+    sent_at TIMESTAMPTZ DEFAULT NOW(),
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- Quick Replies (saved responses)
@@ -218,23 +218,30 @@ CREATE INDEX IF NOT EXISTS idx_quick_replies_org ON app.quick_replies(organizati
 CREATE INDEX IF NOT EXISTS idx_chat_analytics_org_date ON app.chat_analytics(organization_id, date DESC);
 
 -- Update timestamps trigger
+DROP TRIGGER IF EXISTS whatsapp_config_updated_at ON app.whatsapp_config;
+
 CREATE TRIGGER whatsapp_config_updated_at
     BEFORE UPDATE ON app.whatsapp_config
     FOR EACH ROW
     EXECUTE FUNCTION update_membership_updated_at();
+
+DROP TRIGGER IF EXISTS chat_threads_updated_at ON app.chat_threads;
 
 CREATE TRIGGER chat_threads_updated_at
     BEFORE UPDATE ON app.chat_threads
     FOR EACH ROW
     EXECUTE FUNCTION update_membership_updated_at();
 
+DROP TRIGGER IF EXISTS whatsapp_templates_updated_at ON app.whatsapp_templates;
+
 CREATE TRIGGER whatsapp_templates_updated_at
     BEFORE UPDATE ON app.whatsapp_templates
     FOR EACH ROW
     EXECUTE FUNCTION update_membership_updated_at();
 
+DROP TRIGGER IF EXISTS quick_replies_updated_at ON app.quick_replies;
+
 CREATE TRIGGER quick_replies_updated_at
     BEFORE UPDATE ON app.quick_replies
     FOR EACH ROW
     EXECUTE FUNCTION update_membership_updated_at();
-

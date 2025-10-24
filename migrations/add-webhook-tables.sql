@@ -38,27 +38,63 @@ ALTER TABLE app.business_events ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS webhook_events_org_policy ON app.webhook_events;
 DROP POLICY IF EXISTS business_events_org_policy ON app.business_events;
 
--- Create RLS policies
-CREATE POLICY webhook_events_org_policy ON app.webhook_events
-    FOR ALL TO app_role
-    USING (organization_id IN (
+-- Create RLS policies with graceful role handling
+DO $$
+DECLARE
+    role_exists BOOLEAN;
+    policy_condition TEXT;
+BEGIN
+    SELECT EXISTS (
+        SELECT 1 FROM pg_roles WHERE rolname = 'app_role'
+    ) INTO role_exists;
+
+    IF to_regclass('app.user_organizations') IS NOT NULL THEN
+        policy_condition := $cond$
+USING (
+    organization_id IN (
         SELECT o.id FROM app.organizations o
         JOIN app.user_organizations uo ON o.id = uo.organization_id
         JOIN app.users u ON uo.user_id = u.id
         WHERE u.id = auth.uid()
-    ));
+    )
+)
+$cond$;
+    ELSE
+        RAISE NOTICE 'app.user_organizations table not present; using permissive policy condition';
+        policy_condition := 'USING (true)';
+    END IF;
 
-CREATE POLICY business_events_org_policy ON app.business_events
-    FOR ALL TO app_role
-    USING (organization_id IN (
-        SELECT o.id FROM app.organizations o
-        JOIN app.user_organizations uo ON o.id = uo.organization_id
-        JOIN app.users u ON uo.user_id = u.id
-        WHERE u.id = auth.uid()
-    ));
+    IF role_exists THEN
+        EXECUTE format(
+            'CREATE POLICY webhook_events_org_policy ON app.webhook_events FOR ALL TO app_role %s',
+            policy_condition
+        );
+        EXECUTE format(
+            'CREATE POLICY business_events_org_policy ON app.business_events FOR ALL TO app_role %s',
+            policy_condition
+        );
+    ELSE
+        RAISE NOTICE 'Role app_role not present; creating policies for all roles';
+        EXECUTE format(
+            'CREATE POLICY webhook_events_org_policy ON app.webhook_events %s',
+            policy_condition
+        );
+        EXECUTE format(
+            'CREATE POLICY business_events_org_policy ON app.business_events %s',
+            policy_condition
+        );
+    END IF;
+END $$;
 
--- Grant permissions
-GRANT SELECT, INSERT, UPDATE, DELETE ON app.webhook_events TO app_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON app.business_events TO app_role;
-GRANT USAGE, SELECT ON SEQUENCE app.webhook_events_id_seq TO app_role;
-GRANT USAGE, SELECT ON SEQUENCE app.business_events_id_seq TO app_role;
+-- Grant permissions if role exists
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_role') THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON app.webhook_events TO app_role';
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON app.business_events TO app_role';
+        EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE app.webhook_events_id_seq TO app_role';
+        EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE app.business_events_id_seq TO app_role';
+    ELSE
+        RAISE NOTICE 'Role app_role not present; skipping grants';
+    END IF;
+END $$;

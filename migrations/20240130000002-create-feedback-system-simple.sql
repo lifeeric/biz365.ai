@@ -1,6 +1,8 @@
 -- Create feedback system tables (SIMPLE VERSION)
 -- This migration creates tables one by one to avoid dependency issues
 
+SET search_path TO app, public;
+
 -- Step 1: Create feedback table first
 CREATE TABLE IF NOT EXISTS feedback (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -85,12 +87,14 @@ CREATE TABLE IF NOT EXISTS reviews (
 -- Add foreign key to feedback table
 DO $$ 
 BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_feedback_organization') THEN
         ALTER TABLE feedback ADD CONSTRAINT fk_feedback_organization 
             FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'customers') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'customers')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_feedback_customer') THEN
         ALTER TABLE feedback ADD CONSTRAINT fk_feedback_customer 
             FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL;
     END IF;
@@ -99,7 +103,8 @@ END $$;
 -- Add foreign key to feedback_templates table
 DO $$ 
 BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_feedback_templates_organization') THEN
         ALTER TABLE feedback_templates ADD CONSTRAINT fk_feedback_templates_organization 
             FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
     END IF;
@@ -108,17 +113,20 @@ END $$;
 -- Add foreign key to reviews table
 DO $$ 
 BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_reviews_organization') THEN
         ALTER TABLE reviews ADD CONSTRAINT fk_reviews_organization 
             FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'customers') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'customers')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_reviews_customer') THEN
         ALTER TABLE reviews ADD CONSTRAINT fk_reviews_customer 
             FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL;
     END IF;
     
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'feedback') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'feedback')
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_reviews_feedback') THEN
         ALTER TABLE reviews ADD CONSTRAINT fk_reviews_feedback 
             FOREIGN KEY (feedback_id) REFERENCES feedback(id) ON DELETE SET NULL;
     END IF;
@@ -158,14 +166,29 @@ BEGIN
 END;
 $$ language 'plpgsql';
 
-CREATE TRIGGER update_feedback_updated_at BEFORE UPDATE ON feedback
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_feedback_templates_updated_at BEFORE UPDATE ON feedback_templates
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_reviews_updated_at BEFORE UPDATE ON reviews
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger WHERE tgname = 'update_feedback_updated_at'
+    ) THEN
+        CREATE TRIGGER update_feedback_updated_at BEFORE UPDATE ON feedback
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+    
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger WHERE tgname = 'update_feedback_templates_updated_at'
+    ) THEN
+        CREATE TRIGGER update_feedback_templates_updated_at BEFORE UPDATE ON feedback_templates
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+    
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger WHERE tgname = 'update_reviews_updated_at'
+    ) THEN
+        CREATE TRIGGER update_reviews_updated_at BEFORE UPDATE ON reviews
+            FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+    END IF;
+END $$;
 
 -- Step 9: Insert default feedback template for existing organizations
 INSERT INTO feedback_templates (
@@ -203,12 +226,12 @@ SELECT
         "textColor": "#1F2937",
         "logoUrl": null
     }'::jsonb as theme,
-    '{
-        "logoUrl": null,
-        "companyName": o.name,
-        "customMessage": "Thank you for choosing us!",
-        "footerText": "We appreciate your feedback"
-    }'::jsonb as branding,
+    jsonb_build_object(
+        'logoUrl', NULL,
+        'companyName', o.name,
+        'customMessage', 'Thank you for choosing us!',
+        'footerText', 'We appreciate your feedback'
+    ) as branding,
     '[
         {
             "id": "rating",

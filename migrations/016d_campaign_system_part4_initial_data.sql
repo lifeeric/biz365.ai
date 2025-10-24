@@ -7,6 +7,9 @@
 -- INITIAL DATA SETUP
 -- =====================================================
 
+-- Ensure we target the app schema first so prior tables are visible
+SET search_path TO app, public;
+
 -- Check prerequisites before inserting data
 DO $$
 DECLARE
@@ -343,18 +346,47 @@ COMMENT ON TABLE subscription_plans IS 'Admin-configurable subscription plans wi
 COMMENT ON TABLE user_subscriptions IS 'User plan assignments and subscription status tracking';
 COMMENT ON TABLE credit_purchases IS 'Credit purchase transactions for payment gateway integration';
 
-COMMENT ON FUNCTION generate_campaign_id IS 'Generates unique campaign IDs in format: BIZ-YYYY-MM-DD-XXX';
-COMMENT ON FUNCTION generate_link_code IS 'Generates unique 5-character link codes for campaigns';
-COMMENT ON FUNCTION update_updated_at_column IS 'Automatically updates the updated_at timestamp on record updates';
-COMMENT ON FUNCTION calculate_sms_credits IS 'Calculates SMS credits based on admin-configured characters per credit';
-COMMENT ON FUNCTION get_credit_usage_per_channel IS 'Gets credit usage per channel based on admin configuration';
-COMMENT ON FUNCTION deduct_user_credits IS 'Deducts credits from user balance with real-time validation and transaction logging';
-COMMENT ON FUNCTION update_default_credits_for_all_users IS 'Updates default credits for all users system-wide (Master Credits)';
-COMMENT ON FUNCTION calculate_credit_pricing IS 'Calculates custom credit pricing using admin-configured formula';
-COMMENT ON FUNCTION process_credit_purchase IS 'Processes credit purchase transactions for payment gateway integration';
-COMMENT ON FUNCTION complete_credit_purchase IS 'Completes credit purchase and adds credits to user account';
-COMMENT ON FUNCTION get_user_plan_details IS 'Retrieves user current subscription plan details';
-COMMENT ON FUNCTION update_plan_pricing IS 'Updates plan pricing system-wide with audit logging';
+DO $$
+DECLARE
+    func RECORD;
+    target RECORD;
+BEGIN
+    FOR func IN
+        SELECT * FROM (VALUES
+            ('generate_campaign_id', 'Generates unique campaign IDs in format: BIZ-YYYY-MM-DD-XXX'),
+            ('generate_link_code', 'Generates unique 5-character link codes for campaigns'),
+            ('update_updated_at_column', 'Automatically updates the updated_at timestamp on record updates'),
+            ('calculate_sms_credits', 'Calculates SMS credits based on admin-configured characters per credit'),
+            ('get_credit_usage_per_channel', 'Gets credit usage per channel based on admin configuration'),
+            ('deduct_user_credits', 'Deducts credits from user balance with real-time validation and transaction logging'),
+            ('update_default_credits_for_all_users', 'Updates default credits for all users system-wide (Master Credits)'),
+            ('calculate_credit_pricing', 'Calculates custom credit pricing using admin-configured formula'),
+            ('process_credit_purchase', 'Processes credit purchase transactions for payment gateway integration'),
+            ('complete_credit_purchase', 'Completes credit purchase and adds credits to user account'),
+            ('get_user_plan_details', 'Retrieves user current subscription plan details'),
+            ('update_plan_pricing', 'Updates plan pricing system-wide with audit logging')
+        ) AS v(function_name, comment_text)
+    LOOP
+        FOR target IN
+            SELECT 
+                n.nspname,
+                p.proname,
+                pg_catalog.pg_get_function_identity_arguments(p.oid) AS identity_args
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE p.proname = func.function_name
+              AND n.nspname IN ('app', 'public')
+        LOOP
+            EXECUTE format(
+                'COMMENT ON FUNCTION %I.%I(%s) IS %L',
+                target.nspname,
+                target.proname,
+                target.identity_args,
+                func.comment_text
+            );
+        END LOOP;
+    END LOOP;
+END $$;
 
 -- =====================================================
 -- COLUMN COMMENTS

@@ -27,14 +27,27 @@ BEGIN
   END IF;
 END $$;
 
--- Migrate existing data from oauth_accounts to google_id column
-UPDATE app.users u
-SET google_id = oa.provider_user_id
-FROM app.oauth_accounts oa
-WHERE oa.user_id = u.id 
-  AND oa.provider = 'google'
-  AND u.google_id IS NULL;
+-- Migrate existing data from oauth_accounts to google_id column when source table is available
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.tables
+    WHERE table_schema = 'app'
+      AND table_name = 'oauth_accounts'
+  ) THEN
+    EXECUTE $sql$
+      UPDATE app.users AS u
+      SET google_id = oa.provider_user_id
+      FROM app.oauth_accounts AS oa
+      WHERE oa.user_id = u.id 
+        AND oa.provider = 'google'
+        AND u.google_id IS NULL
+    $sql$;
+  ELSE
+    RAISE NOTICE 'app.oauth_accounts table not present; skipping google_id backfill';
+  END IF;
+END $$;
 
 -- Add comment for documentation
 COMMENT ON COLUMN app.users.google_id IS 'Google OAuth user ID for direct Google sign-in authentication';
-
